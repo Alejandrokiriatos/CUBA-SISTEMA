@@ -7,7 +7,7 @@ Este directorio contiene la primera escena 3D navegable de **CUBA: SISTEMA**. La
 ### Abrir la escena ahora
 Vista interactiva de desarrollo:
 
-https://raw.githack.com/Alejandrokiriatos/CUBA-SISTEMA/main/prototipo-habana/index.html
+https://raw.githack.com/Alejandrokiriatos/CUBA-SISTEMA/b57bf99a1ee8a8f4fe3485dcafdf59024f4906b0/prototipo-habana/index.html
 
 Este visor externo puede mostrar una confirmación antes de ejecutar el HTML. Es un servicio gratuito ajeno a GitHub y no ofrece garantía formal de disponibilidad; está pensado para revisar la escena mientras se desarrolla. Para evitar ver una versión guardada en caché, se puede añadir un parámetro de versión al enlace.
 
