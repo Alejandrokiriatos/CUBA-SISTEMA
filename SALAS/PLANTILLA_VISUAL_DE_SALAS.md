@@ -12,12 +12,12 @@ La escena debe parecer una ciudad habitada, no un decorado vacío: comercios abi
 
 ## 2. Identidad de La Habana
 
-La primera sala toma elementos de Centro Habana y del tejido urbano habanero, sin intentar reproducir un barrio real calle por calle. Su prototipo inicial se organiza en siete ejes de calles por dirección y 36 manzanas; la distribución de densidad y orientación de parcelas se refleja de forma simétrica respecto al centro, mientras que los estilos, las alturas y los colores varían para evitar repeticiones clónicas:
+La primera sala toma elementos de Centro Habana y del tejido urbano habanero, sin intentar reproducir un barrio real calle por calle. La versión ampliada conserva la estructura del primer prototipo: varias avenidas paralelas con edificios enfrentados a ambos lados y calles transversales que atraviesan la ciudad por detrás de las filas. El trazado actual tiene cinco avenidas longitudinales y cuatro calles transversales, que forman 12 manzanas rectangulares. Cada manzana contiene dos hileras de cuatro edificios, con 96 edificios generados en total. Las fachadas cambian en altura, color y detalles, pero la distribución vial y la alineación de las parcelas se mantienen regulares:
 
-- Una cuadrícula urbana de varias manzanas, con calles principales y secundarias en ambas direcciones.
-- Calles paralelas que continúan por detrás de cada hilera de edificios; los edificios no deben cerrar el mapa ni dejar una única avenida aislada.
-- Cruces transversales regulares que conectan las manzanas y generan rutas alternativas.
-- Repetición simétrica de la estructura vial, con variación en parcelas, alturas y fachadas para evitar una ciudad clónica.
+- Cinco avenidas paralelas, separadas por 25 unidades, con aceras continuas y una avenida central ligeramente más ancha.
+- Cuatro calles transversales, separadas por 50 unidades, que conectan las avenidas y delimitan 12 manzanas rectangulares.
+- Dos hileras de edificios enfrentadas por manzana, con cuatro edificios alineados en cada tramo; las calles siguen detrás de las fachadas y no terminan en fondos ciegos.
+- Repetición regular del trazado y de las parcelas, con variación de alturas, estilos y fachadas para evitar una ciudad clónica.
 - Edificios de varias plantas, alturas irregulares y mezclas de estilos.
 - Portales y galerías que generan sombra en la planta baja.
 - Balcones, barandas de hierro, rejas, persianas y molduras.
