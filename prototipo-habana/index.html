@@ -533,30 +533,28 @@
       swayingTrees.push({object:crown,phase:Math.random()*6});
       return g;
     }
-    // Vegetación en esquinas libres, sin bloquear portales ni ocupar calzadas.
+    // Vegetación colocada en esquinas de acera, nunca dentro de calzadas o fachadas.
     GRID_LINES.forEach((zLine,row)=>{
-      for(let col=0;col<CROSS_LINES.length-1;col++){
-        const mid=(CROSS_LINES[col]+CROSS_LINES[col+1])/2,side=zLine===0?6.55:5.65;
-        if((row+col)%2===0)makeTree(mid-22,zLine+side,0.72);
-        else makeTree(mid+22,zLine-side,0.72);
-      }
-    });
-    CROSS_LINES.forEach((xLine,col)=>{
-      for(let row=0;row<GRID_LINES.length-1;row++){
-        const mid=(GRID_LINES[row]+GRID_LINES[row+1])/2;
-        if((row+col)%2===0)makePalm(xLine+(col%2===0?5.65:-5.65),mid,0.68);
-      }
+      const zSide=zLine===0?6.55:5.65;
+      CROSS_LINES.forEach((xLine,col)=>{
+        const sx=(row+col)%2===0?-1:1;
+        const sz=(row*2+col)%2===0?-1:1;
+        if((row+col)%3===0) makeTree(xLine+sx*5.65,zLine+sz*zSide,0.68);
+        else if((row+col)%3===1) makePalm(xLine+sx*5.65,zLine+sz*zSide,0.64);
+      });
     });
 
-    // Jardineras sobre aceras cerca de intersecciones.
+    // Jardineras en las esquinas restantes, alternadas con árboles y palmas.
     GRID_LINES.forEach((zLine,row)=>{
-      for(let col=0;col<CROSS_LINES.length-1;col++){
-        if((row+col)%2!==0)continue;
-        const x=(CROSS_LINES[col]+CROSS_LINES[col+1])/2+(col%2===0?21:-21);
-        const z=zLine+(zLine===0?6.55:5.65);
+      const zSide=zLine===0?6.55:5.65;
+      CROSS_LINES.forEach((xLine,col)=>{
+        if((row+col)%3!==2)return;
+        const sx=(row+col)%2===0?-1:1;
+        const sz=(row*2+col)%2===0?1:-1;
+        const x=xLine+sx*5.65, z=zLine+sz*zSide;
         addBox(scene,x,0.24,z,0.76,0.42,0.68,mat('plantPot','#b66d50'));
         addCylinder(scene,x,0.72,z,0.1,0.23,0.7,mat('smallPlant','#4c805a'));
-      }
+      });
     });
 
     function addStreetLamp(x,z,rotation=0) {
@@ -571,18 +569,13 @@
       return g;
     }
     GRID_LINES.forEach((zLine,row)=>{
-      const side=zLine===0?6.55:5.65;
-      for(let col=0;col<CROSS_LINES.length-1;col++){
-        const mid=(CROSS_LINES[col]+CROSS_LINES[col+1])/2;
-        addStreetLamp(mid-22,zLine+side);
-        addStreetLamp(mid+22,zLine-side);
-      }
-    });
-    CROSS_LINES.forEach((xLine,col)=>{
-      for(let row=0;row<GRID_LINES.length-1;row++){
-        const mid=(GRID_LINES[row]+GRID_LINES[row+1])/2;
-        addStreetLamp(xLine+(col%2===0?5.65:-5.65),mid,Math.PI/2);
-      }
+      const zSide=zLine===0?6.55:5.65;
+      CROSS_LINES.forEach((xLine,col)=>{
+        if((row+col)%3!==2)return;
+        const sx=(row+col)%2===0?1:-1;
+        const sz=(row*2+col)%2===0?-1:1;
+        addStreetLamp(xLine+sx*5.65,zLine+sz*zSide);
+      });
     });
 
     function addBench(x,z,rotation=0) {
