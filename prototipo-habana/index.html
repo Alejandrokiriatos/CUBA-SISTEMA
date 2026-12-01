@@ -306,7 +306,15 @@
           addBox(scene,center,0.13,zLine+side*(half+0.05),length,0.2,0.18,curbMat,false);
         }
       }
-      for(let x=-132;x<=132;x+=12)addPlane(scene,x,0.036,zLine,3.0,0.12,roadMarkMat);
+      if(zLine===0){
+        const avenueDivider=mat('mainAvenueDivider','#d3b15f',0.72);
+        for(let x=-132;x<=132;x+=12){
+          addPlane(scene,x,0.038,zLine-0.22,5.2,0.085,avenueDivider);
+          addPlane(scene,x,0.038,zLine+0.22,5.2,0.085,avenueDivider);
+        }
+      }else{
+        for(let x=-132;x<=132;x+=12)addPlane(scene,x,0.036,zLine,3.0,0.12,roadMarkMat);
+      }
     });
 
     // Calles transversales con aceras cortadas antes de cada avenida.
@@ -564,8 +572,8 @@
     // Dos hileras de edificios por avenida, igual que en el primer diseño.
     // Cuatro casas por tramo; las calles transversales delimitan manzanas rectangulares.
     let buildingIndex=0;
-    const houseWidth=6.5, houseDepth=5.2;
-    const houseOffsets=[-15,-7.5,0,7.5,15];
+    const houseWidth=6.4, houseDepth=5.2;
+    const houseOffsets=[-14,-7,0,7,14];
     const heights=[8.2,9.6,11.3,12.8,14.4,10.4,7.7,13.4,16.2,6.8,11.8];
     for(let row=0;row<GRID_LINES.length-1;row++){
       const low=GRID_LINES[row],high=GRID_LINES[row+1];
