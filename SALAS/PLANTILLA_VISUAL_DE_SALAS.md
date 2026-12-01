@@ -12,23 +12,23 @@ La escena debe parecer una ciudad habitada, no un decorado vacío: comercios abi
 
 ## 2. Identidad de La Habana
 
-La primera sala toma elementos de Centro Habana y del tejido urbano habanero, sin intentar reproducir un barrio real calle por calle. La versión ampliada conserva la estructura del primer prototipo: varias avenidas paralelas con edificios enfrentados a ambos lados y calles transversales que atraviesan la ciudad por detrás de las filas. El trazado actual tiene cinco avenidas longitudinales y cuatro calles transversales, que forman 12 manzanas rectangulares. Cada manzana contiene dos hileras de cuatro edificios, con 96 edificios generados en total. Las fachadas cambian en altura, color y detalles, pero la distribución vial y la alineación de las parcelas se mantienen regulares:
+La primera sala toma elementos del tejido urbano habanero, sin intentar reproducir un barrio real calle por calle. La ciudad debe conservar la lectura ordenada de manzanas, pero cada calle y cada fachada tiene que aportar pequeñas diferencias para que el jugador sienta que recorre un barrio concreto y no una cuadrícula clonada.
 
-- Cinco avenidas paralelas, separadas por 25 unidades, con aceras continuas y una avenida central ligeramente más ancha.
-- Cuatro calles transversales, separadas por 50 unidades, que conectan las avenidas y delimitan 12 manzanas rectangulares.
-- Dos hileras de edificios enfrentadas por manzana, con cuatro edificios alineados en cada tramo; las calles siguen detrás de las fachadas y no terminan en fondos ciegos.
-- Repetición regular del trazado y de las parcelas, con variación de alturas, estilos y fachadas para evitar una ciudad clónica.
-- Edificios de varias plantas, alturas irregulares y mezclas de estilos.
-- Portales y galerías que generan sombra en la planta baja.
-- Balcones, barandas de hierro, rejas, persianas y molduras.
-- Pintura pastel y colores más vivos, con desgaste desigual.
-- Azoteas con depósitos de agua, antenas y pequeñas instalaciones.
-- Aceras, calzadas, cruces, luminarias y cables aéreos.
-- Vegetación tropical, palmas, árboles de sombra y jardineras.
-- Coches clásicos mezclados con transporte y vehículos cotidianos.
-- Comercios pequeños y rótulos propios del universo ficticio.
+La versión ampliada contiene **siete avenidas paralelas y seis calles transversales**, separadas por 50 unidades. Forman **30 manzanas**. Cada manzana contiene dos hileras enfrentadas de cinco edificios, con **300 edificios generados** en total.
 
-La Habana no debe ser uniformemente colonial. En futuras ampliaciones habrá que combinar edificios eclécticos, neoclásicos, Art Nouveau, Art Deco y construcciones modernas o funcionales, según el barrio.
+- La avenida central es más ancha y tiene doble señalización central en tono cálido.
+- Las calles secundarias mantienen una calzada más estrecha, con variaciones sutiles de pavimento y marcas.
+- Las aceras se dividen en tramos entre intersecciones. No deben prolongarse por encima de otra calzada ni atravesar el centro de un cruce.
+- Las esquinas se resuelven con plataformas peatonales propias, unidas a los tramos de acera.
+- Cada manzana combina dos filas de edificios, con distintas alturas, anchuras, colores y siluetas.
+- La planta baja debe variar: comercio con escaparate, portal residencial, galería sombreada, taller o almacén y negocio familiar pequeño.
+- Las entradas deben diferenciarse mediante puertas dobles, portales profundos, rejas, escalones, marquesinas, persianas y números de vivienda.
+- Los pisos superiores mezclan balcones, ventanas con persianas, molduras, galerías y terrazas.
+- Las azoteas pueden incluir depósitos, antenas, tendederos y pequeñas instalaciones.
+- Una plazoleta vecinal con vegetación, bancos y fuente sirve como punto reconocible del barrio.
+- El mobiliario, el tráfico, las palmas y las señales se distribuyen de forma irregular pero coherente, sin bloquear los recorridos peatonales.
+
+La cuadrícula es la estructura base, no una excusa para repetir el mismo módulo. La variedad debe salir de la combinación de parcelas, arquitectura, entradas, comercios, espacios públicos y detalles de cada calle.
 
 ## 3. Paleta de color
 
@@ -128,13 +128,15 @@ La plantilla visual estará lista para replicarse cuando una sala:
 
 1. Se reconozca como el lugar que representa.
 2. Tenga una cuadrícula urbana amplia, con continuidad de calles por delante, detrás y entre bloques.
-3. Las manzanas estén distribuidas de forma coherente y suficientemente simétrica, sin que todas las fachadas sean copias.
-4. Tenga una paleta equilibrada y una composición coherente.
-5. Se sienta habitada mediante actividad ambiental y objetos cotidianos.
-6. Permita leer calles, edificios, comercios y zonas de trabajo.
-5. Mantenga controles cómodos en ordenador y móvil.
-6. Funcione con rendimiento aceptable en equipos modestos.
-7. Pueda ampliarse con nuevos módulos sin rehacer toda la escena.
+3. Las manzanas estén distribuidas de forma coherente, sin que todas las calles, fachadas ni entradas parezcan copias.
+4. Las aceras no invadan las calzadas ni crucen el centro de las intersecciones.
+5. Los peatones sigan rutas válidas por las aceras y no caminen en el sitio ni atraviesen edificios.
+6. Tenga una paleta equilibrada y una composición coherente.
+7. Se sienta habitada mediante actividad ambiental y objetos cotidianos.
+8. Permita leer calles, edificios, comercios y zonas de trabajo.
+9. Mantenga controles cómodos en ordenador y móvil.
+10. Funcione con rendimiento aceptable en equipos modestos.
+11. Pueda ampliarse con nuevos módulos sin rehacer toda la escena.
 
 ## 11. Referencias de investigación
 
