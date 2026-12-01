@@ -294,10 +294,12 @@
     GRID_LINES.forEach((xLine,ix)=>{
       GRID_LINES.forEach((zLine,iz)=>{
         if((ix+iz)%2!==0) return;
+        const horizontalHalf=zLine===0?MAIN_ROAD_HALF:ROAD_HALF;
+        const verticalHalf=xLine===0?MAIN_ROAD_HALF:ROAD_HALF;
         for(let stripe=0;stripe<6;stripe++) {
           const offset=-2.2+stripe*0.88;
-          addPlane(scene,xLine+offset,0.044,zLine-(MAIN_ROAD_HALF+0.75),0.56,0.28,crossingMat);
-          addPlane(scene,xLine-(MAIN_ROAD_HALF+0.75),0.045,zLine+offset,0.28,0.56,crossingMat);
+          addPlane(scene,xLine-(verticalHalf+0.75),0.044,zLine+offset,0.56,0.28,crossingMat);
+          addPlane(scene,xLine+offset,0.045,zLine-(horizontalHalf+0.75),0.28,0.56,crossingMat);
         }
       });
     });
@@ -577,13 +579,17 @@
     makeTree(-4,6.2,0.82);
     makePalm(6,-6.2,0.78);
     // Macetas y plantas delante de algunas fachadas.
-    for(let i=0;i<8;i++) {
-      const x=-22+i*6.2;
-      const z=i%2? -8.45:8.45;
-      addBox(scene,x,0.24,z,0.76,0.42,0.68,mat('plantPot','#b66d50'));
-      const plant=addCylinder(scene,x,0.72,z,0.1,0.23,0.7,mat('smallPlant','#4c805a'));
-      plant.rotation.z=0.12;
-    }
+    // Macetas y jardineras pequeñas colocadas en aceras de distintos bloques.
+    GRID_LINES.forEach((line,index)=>{
+      for(let block=0;block<GRID_LINES.length-1;block++) {
+        if((index+block)%3!==0) continue;
+        const x=(GRID_LINES[block]+GRID_LINES[block+1])/2;
+        const z=line+(index%2===0?7.25:-7.25);
+        addBox(scene,x,0.24,z,0.76,0.42,0.68,mat('plantPot','#b66d50'));
+        const plant=addCylinder(scene,x,0.72,z,0.1,0.23,0.7,mat('smallPlant','#4c805a'));
+        plant.rotation.z=0.12;
+      }
+    });
 
     function addStreetLamp(x,z,rotation=0) {
       const g=new THREE.Group();
