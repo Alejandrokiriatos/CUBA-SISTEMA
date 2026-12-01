@@ -46,7 +46,9 @@ También se puede servir con cualquier servidor estático.
 
 ## Qué representa
 
-La escena muestra una manzana urbana ficticia inspirada principalmente en Centro Habana y en elementos de la arquitectura habanera: fachadas de colores, portales, balcones, rejas, persianas, azoteas, depósitos de agua, tendidos eléctricos, aceras, palmas, comercios y coches clásicos. Se ha añadido actividad ambiental con tráfico, peatones, bicicleta, nubes y vegetación animada.
+La escena muestra una cuadrícula urbana ficticia inspirada principalmente en Centro Habana. El mapa contiene siete ejes de calles en horizontal y siete en vertical, manzanas repetidas simétricamente, calles transversales y avenidas paralelas que continúan por detrás de las hileras de edificios. Las manzanas tienen densidades distintas y edificios con alturas, anchuras, colores y estilos de fachada diferentes: clásico, Art Déco, moderno y casas de barrio.
+
+Incluye portales, balcones, rejas, persianas, azoteas, depósitos de agua, tendidos eléctricos, aceras, palmas, comercios y coches clásicos. Se ha añadido actividad ambiental con tráfico en varias calles, peatones, bicicleta, nubes y vegetación animada.
 
 Los nombres de comercios y los indicadores de sala son de demostración. No representan empresas reales, jugadores conectados ni datos reales del servidor.
 
