@@ -1,0 +1,48 @@
+import Database from "better-sqlite3";
+import { mkdirSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+
+const filename = resolve(process.env.DATABASE_PATH ?? "data/cuba-sistema.sqlite");
+mkdirSync(dirname(filename), { recursive: true });
+
+export const db = new Database(filename);
+db.pragma("journal_mode = WAL");
+db.pragma("foreign_keys = ON");
+db.pragma("busy_timeout = 5000");
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS accounts (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS characters (
+    id TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL UNIQUE REFERENCES accounts(id) ON DELETE CASCADE,
+    display_name TEXT NOT NULL,
+    province_id TEXT NOT NULL DEFAULT 'la-habana',
+    locality_id TEXT NOT NULL DEFAULT 'centro-habana',
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
+  CREATE INDEX IF NOT EXISTS idx_sessions_expiry ON sessions(expires_at);
+  CREATE TABLE IF NOT EXISTS audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id TEXT,
+    event TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    details TEXT NOT NULL DEFAULT '{}'
+  );
+`);
+
+export function audit(accountId: string | null, event: string, details: Record<string, unknown> = {}) {
+  db.prepare("INSERT INTO audit_log (account_id, event, created_at, details) VALUES (?, ?, ?, ?)")
+    .run(accountId, event, new Date().toISOString(), JSON.stringify(details));
+}
