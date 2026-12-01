@@ -38,6 +38,11 @@
     button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
     button.primary{background:#e8bc69;color:#24353a;border-color:transparent}
     button.primary:hover{background:#f2ca7f}
+    .walk-pad{display:none;position:fixed;z-index:8;left:18px;bottom:22px;width:116px;height:116px;border-radius:50%;border:1px solid rgba(255,255,255,.28);background:rgba(21,38,40,.32);backdrop-filter:blur(8px);touch-action:none}
+    .walk-pad.active{display:block}
+    .walk-knob{position:absolute;left:38px;top:38px;width:40px;height:40px;border-radius:50%;background:rgba(239,221,186,.88);border:1px solid rgba(255,255,255,.7);box-shadow:0 3px 12px rgba(0,0,0,.2);pointer-events:none}
+    .walk-help{display:none;position:fixed;z-index:8;left:50%;bottom:22px;transform:translateX(-50%);padding:8px 12px;border-radius:10px;background:rgba(17,37,42,.78);border:1px solid var(--line);font-size:11px;color:#f7f4e9;white-space:nowrap;pointer-events:none}
+    .walk-help.active{display:block}
     .mini-caption{position:fixed;z-index:4;left:50%;bottom:22px;transform:translateX(-50%);padding:7px 12px;border-radius:999px;background:rgba(20,39,43,.48);border:1px solid rgba(255,255,255,.12);font-size:10px;letter-spacing:.08em;color:rgba(255,255,255,.8);pointer-events:none;white-space:nowrap}
     .toast{position:fixed;z-index:9;left:50%;top:88px;transform:translate(-50%,-10px);opacity:0;padding:9px 14px;background:rgba(17,37,42,.92);border:1px solid var(--line);border-radius:11px;font-size:11px;transition:opacity .25s,transform .25s;pointer-events:none}
     .toast.show{opacity:1;transform:translate(-50%,0)}
@@ -54,6 +59,9 @@
       .timebox{min-width:74px;padding:8px 10px}.time{font-size:15px}.weather{font-size:8px}
       .bottom-left{left:10px;bottom:12px}.hint{max-width:195px;font-size:9px;padding:8px 10px}.hint strong{font-size:10px}
       .controls{right:10px;bottom:12px;padding:6px;gap:5px}.controls button{font-size:9px;padding:8px 9px}
+      .walk-pad{left:12px;bottom:12px;width:104px;height:104px}
+      .walk-knob{left:33px;top:33px;width:38px;height:38px}
+      .walk-help{bottom:12px;left:auto;right:12px;transform:none;font-size:9px}
       .mini-caption{display:none}
     }
     @media(max-width:390px){.status{display:none}.brand-sub{letter-spacing:.1em}}
@@ -99,8 +107,12 @@
   <div class="mini-caption">PROTOTIPO VISUAL · DATOS DE SALA ILUSTRATIVOS</div>
   <div class="controls">
     <button id="resetView" type="button">VISTA INICIAL</button>
+    <button id="walkToggle" type="button">RECORRER</button>
     <button class="primary" id="moodToggle" type="button">ATARDECER</button>
   </div>
+
+  <div class="walk-pad" id="walkPad" aria-label="Control táctil de movimiento"><div class="walk-knob" id="walkKnob"></div></div>
+  <div class="walk-help" id="walkHelp">WASD para caminar · Ratón para mirar · ESC libera el ratón</div>
 
   <div class="loading" id="loading">
     <div class="loading-inner">
@@ -125,7 +137,7 @@
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = 0.94;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
 
@@ -137,16 +149,18 @@
     scene.background = daySky.clone();
     scene.fog = new THREE.Fog(dayFog.clone(), 42, 105);
 
-    const viewHeight = 54;
+    const viewHeight = 88;
     const aspect = window.innerWidth / window.innerHeight;
     const camera = new THREE.OrthographicCamera(
       -viewHeight * aspect / 2, viewHeight * aspect / 2,
       viewHeight / 2, -viewHeight / 2, 0.1, 180
     );
-    const initialCamera = new THREE.Vector3(66, 70, -66);
+    const initialCamera = new THREE.Vector3(92, 98, -92);
     const initialTarget = new THREE.Vector3(0, 1.8, 0);
     camera.position.copy(initialCamera);
     camera.lookAt(initialTarget);
+    const walkCamera = new THREE.PerspectiveCamera(72, aspect, 0.1, 220);
+    let activeCamera = camera;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.target.copy(initialTarget);
@@ -158,13 +172,13 @@
     controls.zoomSpeed = 0.8;
     controls.minPolarAngle = 0.32;
     controls.maxPolarAngle = 1.28;
-    controls.maxDistance = 165;
+    controls.maxDistance = 235;
     controls.minDistance = 18;
     controls.update();
 
-    const hemi = new THREE.HemisphereLight('#e8f5f2', '#8d7b61', 1.45);
+    const hemi = new THREE.HemisphereLight('#e8f5f2', '#8d7b61', 1.18);
     scene.add(hemi);
-    const sun = new THREE.DirectionalLight('#fff0ce', 3.25);
+    const sun = new THREE.DirectionalLight('#fff0ce', 2.45);
     sun.position.set(-18, 30, -16);
     sun.castShadow = true;
     sun.shadow.mapSize.set(1536, 1536);
@@ -175,13 +189,19 @@
     sun.shadow.bias = -0.00018;
     sun.shadow.normalBias = 0.025;
     scene.add(sun);
-    const fill = new THREE.DirectionalLight('#8bbbd0', 0.55);
+    const fill = new THREE.DirectionalLight('#8bbbd0', 0.36);
     fill.position.set(18, 12, 22);
     scene.add(fill);
 
     const mats = {};
     function mat(name, color, roughness = 0.86, extra = {}) {
-      if (!mats[name]) mats[name] = new THREE.MeshStandardMaterial({ color, roughness, ...extra });
+      if (!mats[name]) {
+        const mutedColor = new THREE.Color(color);
+        const hsl = {};
+        mutedColor.getHSL(hsl);
+        mutedColor.setHSL(hsl.h, hsl.s * 0.68, hsl.l);
+        mats[name] = new THREE.MeshStandardMaterial({ color: mutedColor, roughness, ...extra });
+      }
       return mats[name];
     }
     const palette = {
@@ -349,7 +369,12 @@
         animatedLaundry.push(cloth);
       }
     }
+    const buildingColliders = [];
     function buildBuilding(x,zCenter,width,height,depth,color,sign,index) {
+      buildingColliders.push({
+        minX:x-width/2-0.9,maxX:x+width/2+0.9,
+        minZ:zCenter-depth/2-1.35,maxZ:zCenter+depth/2+1.35
+      });
       const g=new THREE.Group();
       scene.add(g);
       const frontZ=zCenter+sign*depth/2;
@@ -744,6 +769,107 @@
     addBox(stop,0,2.96,0,1.55,0.7,0.12,mat('stopSign','#315c5b'));
     addSign(stop,0,2.96,0.08,'PARADA',1,1.28,'#284b4b');
 
+    // Control de recorrido a pie (WASD + ratón en PC, joystick + gesto en móvil).
+    const walkToggle=document.getElementById('walkToggle');
+    const walkPad=document.getElementById('walkPad');
+    const walkKnob=document.getElementById('walkKnob');
+    const walkHelp=document.getElementById('walkHelp');
+    const walkKeys=new Set();
+    const walkAxes={x:0,y:0};
+    let walking=false,walkYaw=-Math.PI/2,walkPitch=0;
+    let lookPointer=null,lookLastX=0,lookLastY=0,stickPointer=null;
+
+    function applyWalkLook(){
+      walkCamera.rotation.order='YXZ';
+      walkCamera.rotation.set(walkPitch,walkYaw,0);
+    }
+    function enterWalkMode(){
+      walking=true;
+      controls.enabled=false;
+      activeCamera=walkCamera;
+      walkCamera.position.set(0,1.72,-25);
+      walkYaw=-Math.PI/2; walkPitch=0; applyWalkLook();
+      walkToggle.textContent='VISTA AÉREA';
+      walkPad.classList.add('active');
+      walkHelp.classList.add('active');
+      showWalkMessage();
+    }
+    function exitWalkMode(){
+      walking=false;
+      if(document.pointerLockElement===canvas) document.exitPointerLock();
+      activeCamera=camera;
+      controls.enabled=true;
+      walkKeys.clear(); walkAxes.x=0; walkAxes.y=0;
+      walkPad.classList.remove('active'); walkHelp.classList.remove('active');
+      walkKnob.style.transform='translate(0px,0px)';
+      walkToggle.textContent='RECORRER';
+    }
+    function showWalkMessage(){
+      showToast('Recorrido a pie: WASD para caminar, ratón para mirar');
+    }
+    function canStandAt(x,z){
+      if(x < -84 || x > 84 || z < -62 || z > 62) return false;
+      return !buildingColliders.some(box=>x>box.minX&&x<box.maxX&&z>box.minZ&&z<box.maxZ);
+    }
+    walkToggle.addEventListener('click',()=>walking?exitWalkMode():enterWalkMode());
+    window.addEventListener('keydown',event=>{
+      if(!walking)return;
+      if(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','ShiftLeft','ShiftRight'].includes(event.code)){
+        event.preventDefault(); walkKeys.add(event.code);
+      }
+    });
+    window.addEventListener('keyup',event=>walkKeys.delete(event.code));
+    window.addEventListener('blur',()=>walkKeys.clear());
+
+    canvas.addEventListener('click',()=>{
+      if(walking && !('ontouchstart' in window) && document.pointerLockElement!==canvas) canvas.requestPointerLock?.();
+    });
+    document.addEventListener('mousemove',event=>{
+      if(!walking || document.pointerLockElement!==canvas)return;
+      walkYaw-=event.movementX*0.0022;
+      walkPitch=Math.max(-1.25,Math.min(1.25,walkPitch-event.movementY*0.002));
+      applyWalkLook();
+    });
+    canvas.addEventListener('pointerdown',event=>{
+      if(!walking || event.pointerType!=='touch')return;
+      lookPointer=event.pointerId; lookLastX=event.clientX; lookLastY=event.clientY;
+      canvas.setPointerCapture?.(event.pointerId);
+    });
+    canvas.addEventListener('pointermove',event=>{
+      if(!walking || lookPointer!==event.pointerId)return;
+      const dx=event.clientX-lookLastX,dy=event.clientY-lookLastY;
+      lookLastX=event.clientX; lookLastY=event.clientY;
+      walkYaw-=dx*0.004; walkPitch=Math.max(-1.25,Math.min(1.25,walkPitch-dy*0.003));
+      applyWalkLook();
+    });
+    const releaseLook=event=>{if(lookPointer===event.pointerId)lookPointer=null;};
+    canvas.addEventListener('pointerup',releaseLook);
+    canvas.addEventListener('pointercancel',releaseLook);
+
+    walkPad.addEventListener('pointerdown',event=>{
+      if(!walking)return;
+      stickPointer=event.pointerId; walkPad.setPointerCapture?.(event.pointerId);
+      updateWalkStick(event);
+    });
+    function updateWalkStick(event){
+      if(stickPointer!==event.pointerId)return;
+      const rect=walkPad.getBoundingClientRect();
+      let dx=event.clientX-(rect.left+rect.width/2);
+      let dy=event.clientY-(rect.top+rect.height/2);
+      const max=34,length=Math.hypot(dx,dy);
+      if(length>max){dx=dx/length*max;dy=dy/length*max;}
+      walkAxes.x=dx/max; walkAxes.y=-dy/max;
+      walkKnob.style.transform='translate('+dx+'px,'+dy+'px)';
+    }
+    walkPad.addEventListener('pointermove',updateWalkStick);
+    function releaseWalkStick(event){
+      if(stickPointer!==event.pointerId)return;
+      stickPointer=null; walkAxes.x=0; walkAxes.y=0;
+      walkKnob.style.transform='translate(0px,0px)';
+    }
+    walkPad.addEventListener('pointerup',releaseWalkStick);
+    walkPad.addEventListener('pointercancel',releaseWalkStick);
+
     // Interfaz de ambiente y estado de demostración.
     const toast=document.getElementById('toast');
     let toastTimer;
@@ -754,6 +880,7 @@
       toastTimer=setTimeout(()=>toast.classList.remove('show'),2100);
     }
     document.getElementById('resetView').addEventListener('click',()=>{
+      if(walking)exitWalkMode();
       camera.position.copy(initialCamera);
       camera.zoom=1;
       camera.updateProjectionMatrix();
@@ -777,6 +904,24 @@
     let minutes=9*60+42;
     let clockAccumulator=0;
     const clock=document.getElementById('clock');
+
+    function updateWalkMovement(delta){
+      const forward=new THREE.Vector3();
+      walkCamera.getWorldDirection(forward); forward.y=0; forward.normalize();
+      const right=new THREE.Vector3().crossVectors(forward,new THREE.Vector3(0,1,0)).normalize();
+      let moveX=walkAxes.x,moveY=walkAxes.y;
+      if(walkKeys.has('KeyW')||walkKeys.has('ArrowUp'))moveY+=1;
+      if(walkKeys.has('KeyS')||walkKeys.has('ArrowDown'))moveY-=1;
+      if(walkKeys.has('KeyD')||walkKeys.has('ArrowRight'))moveX+=1;
+      if(walkKeys.has('KeyA')||walkKeys.has('ArrowLeft'))moveX-=1;
+      const direction=new THREE.Vector3().addScaledVector(forward,moveY).addScaledVector(right,moveX);
+      if(direction.lengthSq()>1)direction.normalize();
+      const speed=(walkKeys.has('ShiftLeft')||walkKeys.has('ShiftRight'))?11:6;
+      const nextX=walkCamera.position.x+direction.x*speed*delta;
+      const nextZ=walkCamera.position.z+direction.z*speed*delta;
+      if(canStandAt(nextX,walkCamera.position.z))walkCamera.position.x=nextX;
+      if(canStandAt(walkCamera.position.x,nextZ))walkCamera.position.z=nextZ;
+    }
 
     // Renderizado y movimiento.
     const clock3=new THREE.Clock();
@@ -836,11 +981,11 @@
       moodBlend+=((targetMood)-moodBlend)*Math.min(1,delta*1.15);
       scene.background.copy(daySky).lerp(duskSky,moodBlend);
       scene.fog.color.copy(dayFog).lerp(duskFog,moodBlend);
-      sun.intensity=3.25-1.65*moodBlend;
+      sun.intensity=2.45-1.05*moodBlend;
       sun.color.copy(new THREE.Color('#fff0ce')).lerp(new THREE.Color('#ff9b69'),moodBlend);
-      hemi.intensity=1.45-0.38*moodBlend;
-      fill.intensity=0.55-0.18*moodBlend;
-      renderer.toneMappingExposure=1.08-0.03*moodBlend;
+      hemi.intensity=1.18-0.28*moodBlend;
+      fill.intensity=0.36-0.12*moodBlend;
+      renderer.toneMappingExposure=0.94-0.02*moodBlend;
 
       clockAccumulator+=delta;
       if(clockAccumulator>1.3) {
@@ -850,7 +995,8 @@
         const mm=String(minutes%60).padStart(2,'0');
         clock.textContent=hh+':'+mm;
       }
-      renderer.render(scene,camera);
+      if(walking) updateWalkMovement(delta);
+      renderer.render(scene,activeCamera);
       requestAnimationFrame(animate);
     }
 
@@ -859,12 +1005,14 @@
       const height=window.innerHeight;
       const ratio=width/height;
       const mobile=width<700;
-      const h=mobile?60:54;
+      const h=mobile?96:88;
       camera.left=-h*ratio/2;
       camera.right=h*ratio/2;
       camera.top=h/2;
       camera.bottom=-h/2;
       camera.updateProjectionMatrix();
+      walkCamera.aspect=ratio;
+      walkCamera.updateProjectionMatrix();
       renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));
       renderer.setSize(width,height);
     }
