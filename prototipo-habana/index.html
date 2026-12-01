@@ -316,7 +316,7 @@
     const shopNames = ['CAFÉ DEL SOL','BODEGA CENTRAL','PAN DEL BARRIO','TALLER 24','CASA MAR'];
     const shopColors = ['#244d4e','#8b493b','#45634e','#405b75','#80513d'];
     const animatedLaundry = [];
-    function addWindow(parent, x, y, frontZ, sign, balcony, shutterColor) {
+    function addWindow(parent, x, y, frontZ, sign, balcony, shutterColor, arched=true) {
       const z = frontZ + sign * 0.11;
       addBox(parent,x,y,z,1.25,1.72,0.16,mat('windowFrame','#f0dfc0',0.8));
       addBox(parent,x,y,z+sign*0.095,0.96,1.42,0.05,mat('windowGlass','#355c6a',0.34,{metalness:0.1}));
@@ -324,13 +324,15 @@
       addBox(parent,x-0.55,y,z+sign*0.19,0.18,1.48,0.1,mat('shutter',shutterColor));
       addBox(parent,x+0.55,y,z+sign*0.19,0.18,1.48,0.1,mat('shutter',shutterColor));
       addBox(parent,x,y-0.88,z+sign*0.16,1.42,0.12,0.22,mat('sill','#e8d9c0'));
-      const arch = new THREE.Mesh(
-        new THREE.TorusGeometry(0.61,0.055,6,18,Math.PI),
-        mat('arch','#ead9ba')
-      );
-      arch.position.set(x,y+0.82,z+sign*0.08);
-      if(sign<0) arch.rotation.y=Math.PI;
-      parent.add(arch);
+      if(arched) {
+        const arch = new THREE.Mesh(
+          new THREE.TorusGeometry(0.61,0.055,6,18,Math.PI),
+          mat('arch','#ead9ba')
+        );
+        arch.position.set(x,y+0.82,z+sign*0.08);
+        if(sign<0) arch.rotation.y=Math.PI;
+        parent.add(arch);
+      }
       if (balcony) {
         addBox(parent,x,y-0.98,z+sign*0.63,1.55,0.13,1.05,mat('balconySlab','#c9baa1'));
         addBox(parent,x,y-0.43,z+sign*1.12,1.58,0.09,0.08,mat('balconyRail','#293b3b'));
@@ -364,6 +366,34 @@
       addBox(g,x,0.48,zCenter,width+0.12,0.78,depth+0.12,mat('base'+index, index%2?'#b9aa91':'#c8b99e'));
       addBox(g,x,height+0.15,zCenter,width+0.48,0.28,depth+0.42,mat('cornice'+index,'#e1d3b8'));
       addBox(g,x,height-0.25,frontZ+sign*0.12,width+0.18,0.18,0.24,mat('corniceFront'+index,'#f0dfc2'));
+
+      // Cinco lenguajes de fachada: clásico, Art Déco, moderno y casas de barrio.
+      const architectureStyle=index%5;
+      if(architectureStyle===1) {
+        // Remate escalonado inspirado en edificios Art Déco.
+        addBox(g,x,height+0.52,zCenter,width*0.54,0.72,depth*0.72,mat('decoCrown'+index,'#d7c6a8'));
+        addBox(g,x,height+0.97,zCenter,width*0.32,0.22,depth*0.76,mat('decoTop'+index,'#ead9bd'));
+        addBox(g,x,height+1.13,zCenter,width*0.13,0.12,depth*0.78,mat('decoCap'+index,'#b98a67'));
+      } else if(architectureStyle===2) {
+        // Edificio funcional con balcones corridos y líneas horizontales.
+        for(let floor=1;floor<Math.floor(height/3);floor++) {
+          const yy=floor*2.9+0.9;
+          addBox(g,x,yy,frontZ+sign*0.72,width*0.86,0.12,1.05,mat('modernBalconySlab'+index,'#d9d0bc'));
+          addBox(g,x,yy+0.37,frontZ+sign*1.2,width*0.86,0.055,0.055,mat('modernBalconyRail'+index,'#40504d'));
+        }
+      } else if(architectureStyle===3) {
+        // Casa antigua con parapeto y pilares de azotea.
+        addBox(g,x,height+0.38,zCenter,width*0.9,0.48,depth*0.88,mat('oldParapet'+index,'#c8b99e'));
+        for(const side of [-1,1]) {
+          addBox(g,x+side*width*0.34,height+0.9,zCenter,0.28,0.8,depth*0.72,mat('roofPier'+index,'#e4d7bf'));
+        }
+      } else if(architectureStyle===4) {
+        // Terraza abierta con baranda superior.
+        addBox(g,x,height+0.4,zCenter,width*0.9,0.16,depth*0.88,mat('terraceSlab'+index,'#cbbca2'));
+        addBox(g,x,height+0.9,zCenter-depth*0.4,width*0.86,0.07,0.08,mat('terraceRail'+index,'#46534d'));
+        addBox(g,x,height+0.9,zCenter+depth*0.4,width*0.86,0.07,0.08,mat('terraceRail'+index,'#46534d'));
+      }
+
       // Pilastras verticales y líneas entre plantas.
       for(let p=-1;p<=1;p+=2) addBox(g,x+p*(width/2-0.13),height/2,frontZ+sign*0.12,0.2,height-0.6,0.22,mat('pilaster'+index,'#e3d2b4'));
       for(let floor=1;floor<Math.floor(height/3);floor++) {
@@ -388,8 +418,8 @@
         if(yy>height-1.6) continue;
         for(let w=0;w<count;w++) {
           const wx=x-(count-1)*1.48+w*2.96;
-          const balcony=((floor+w+index)%3)!==1;
-          addWindow(g,wx,yy,frontZ,sign,balcony,index%2?'#8a6c58':'#6d7f77');
+          const balcony=architectureStyle===2?false:(architectureStyle===0?true:((floor+w+index)%3)!==1);
+          addWindow(g,wx,yy,frontZ,sign,balcony,index%2?'#8a6c58':'#6d7f77',architectureStyle!==2);
           if(balcony && (index+w+floor)%4===0) {
             addBox(g,wx,yy-0.7,frontZ+sign*1.5,0.55,0.22,0.42,mat('flowerBox','#6d5440'));
             addCylinder(g,wx,yy-0.42,frontZ+sign*1.52,0.13,0.16,0.24,mat('flower','#5c8a5c'));
