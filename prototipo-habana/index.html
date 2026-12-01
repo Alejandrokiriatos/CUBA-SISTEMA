@@ -149,13 +149,13 @@
     scene.background = daySky.clone();
     scene.fog = new THREE.Fog(dayFog.clone(), 42, 105);
 
-    const viewHeight = 88;
+    const viewHeight = 112;
     const aspect = window.innerWidth / window.innerHeight;
     const camera = new THREE.OrthographicCamera(
       -viewHeight * aspect / 2, viewHeight * aspect / 2,
       viewHeight / 2, -viewHeight / 2, 0.1, 180
     );
-    const initialCamera = new THREE.Vector3(92, 98, -92);
+    const initialCamera = new THREE.Vector3(118, 126, -118);
     const initialTarget = new THREE.Vector3(0, 1.8, 0);
     camera.position.copy(initialCamera);
     camera.lookAt(initialTarget);
@@ -272,10 +272,11 @@
 
     // Repetición del trazado de la primera versión: avenidas, dos hileras de casas
     // y calles transversales que conectan el barrio por detrás.
-    const GRID_LINES = [-50,-25,0,25,50];
-    const CROSS_LINES = [-75,-25,25,75];
+    const GRID_LINES = [-150,-100,-50,0,50,100,150];
+    const CROSS_LINES = [-125,-75,-25,25,75,125];
     const ROAD_HALF = 4.2, MAIN_ROAD_HALF = 5.1;
-    const SPAN_X = 160, SPAN_Z = 125;
+    const SPAN_X = 270, SPAN_Z = 340;
+    const roadHalfAt = zLine => zLine === 0 ? MAIN_ROAD_HALF : ROAD_HALF;
     const roadMat=mat('cityRoad','#41494b',0.98);
     const sidewalkMat=mat('citySidewalk','#b9ad96');
     const sidewalkAltMat=mat('citySidewalkAlt','#c7b99d');
@@ -283,34 +284,74 @@
     const roadMarkMat=mat('cityRoadMark','#e6dfc9',0.75);
     const crossingMat=mat('cityCrossing','#f1e7d2',0.75);
     const groundMat=mat('cityGround','#a99d7f');
-    addPlane(scene,0,-0.12,0,180,145,groundMat);
-    GRID_LINES.forEach((zLine,i)=>{
-      const half=zLine===0?MAIN_ROAD_HALF:ROAD_HALF;
-      addPlane(scene,0,0.015,zLine,SPAN_X,half*2,roadMat);
+    addPlane(scene,0,-0.12,0,290,360,groundMat);
+
+    const xBounds=[-SPAN_X/2,...CROSS_LINES,SPAN_X/2];
+    const zBounds=[-SPAN_Z/2,...GRID_LINES,SPAN_Z/2];
+
+    // Avenidas horizontales. Las aceras se dividen en tramos y nunca atraviesan
+    // el asfalto de una calle transversal.
+    GRID_LINES.forEach((zLine,row)=>{
+      const half=roadHalfAt(zLine);
+      const streetMat=zLine===0?mat('mainAvenue','#3e4749',0.98):mat('avenueTone'+row,row%2?'#454c4d':'#40484a',0.98);
+      addPlane(scene,0,0.015,zLine,SPAN_X,half*2,streetMat);
       for(const side of [-1,1]){
-        const offset=half+1.45;
-        addPlane(scene,0,0.024,zLine+side*offset,SPAN_X,2.65,i%2?sidewalkMat:sidewalkAltMat);
-        addBox(scene,0,0.13,zLine+side*(half+0.05),SPAN_X,0.2,0.18,curbMat,false);
+        const zCenter=zLine+side*(half+1.45);
+        for(let segment=0;segment<xBounds.length-1;segment++){
+          const start=xBounds[segment]+(segment>0?ROAD_HALF:0);
+          const end=xBounds[segment+1]-(segment<CROSS_LINES.length?ROAD_HALF:0);
+          if(end-start<1)continue;
+          const center=(start+end)/2,length=end-start;
+          addPlane(scene,center,0.026,zCenter,length,2.65,(row+segment)%2?sidewalkAltMat:sidewalkMat);
+          addBox(scene,center,0.13,zLine+side*(half+0.05),length,0.2,0.18,curbMat,false);
+        }
       }
-      for(let x=-72;x<=72;x+=12)addPlane(scene,x,0.036,zLine,3.0,0.12,roadMarkMat);
+      for(let x=-132;x<=132;x+=12)addPlane(scene,x,0.036,zLine,3.0,0.12,roadMarkMat);
     });
-    CROSS_LINES.forEach((xLine,i)=>{
-      addPlane(scene,xLine,0.017,0,ROAD_HALF*2,SPAN_Z,roadMat);
+
+    // Calles transversales con aceras cortadas antes de cada avenida.
+    CROSS_LINES.forEach((xLine,col)=>{
+      const crossRoadMat=mat('crossRoadTone'+col,col%2?'#454b4b':'#41494b',0.98);
+      addPlane(scene,xLine,0.017,0,ROAD_HALF*2,SPAN_Z,crossRoadMat);
       for(const side of [-1,1]){
-        const offset=ROAD_HALF+1.45;
-        addPlane(scene,xLine+side*offset,0.026,0,2.65,SPAN_Z,i%2?sidewalkAltMat:sidewalkMat);
-        addBox(scene,xLine+side*(ROAD_HALF+0.05),0.13,0,0.18,0.2,SPAN_Z,curbMat,false);
+        const xCenter=xLine+side*(ROAD_HALF+1.45);
+        for(let segment=0;segment<zBounds.length-1;segment++){
+          const lower=zBounds[segment],upper=zBounds[segment+1];
+          const start=lower+(segment>0?roadHalfAt(lower):0);
+          const end=upper-(segment<GRID_LINES.length?roadHalfAt(upper):0);
+          if(end-start<1)continue;
+          const center=(start+end)/2,length=end-start;
+          addPlane(scene,xCenter,0.027,center,2.65,length,(col+segment)%2?sidewalkAltMat:sidewalkMat);
+          addBox(scene,xLine+side*(ROAD_HALF+0.05),0.13,center,0.18,0.2,length,curbMat,false);
+        }
       }
-      for(let z=-56;z<=56;z+=12)addPlane(scene,xLine,0.037,z,0.12,3.0,roadMarkMat);
+      for(let z=-165;z<=165;z+=12)addPlane(scene,xLine,0.037,z,0.12,3.0,roadMarkMat);
     });
-    CROSS_LINES.forEach((xLine,ix)=>{
-      GRID_LINES.forEach((zLine,iz)=>{
-        if((ix+iz)%2!==0)return;
-        const half=zLine===0?MAIN_ROAD_HALF:ROAD_HALF;
-        for(let n=0;n<6;n++){
-          const offset=-2.2+n*0.88;
-          addPlane(scene,xLine-(ROAD_HALF+0.75),0.044,zLine+offset,0.56,0.28,crossingMat);
-          addPlane(scene,xLine+offset,0.045,zLine-(half+0.75),0.28,0.56,crossingMat);
+
+    // Los cuatro descansos de cada esquina completan la acera en forma de L.
+    GRID_LINES.forEach((zLine,row)=>{
+      const half=roadHalfAt(zLine);
+      CROSS_LINES.forEach((xLine,col)=>{
+        for(const sx of [-1,1]){
+          for(const sz of [-1,1]){
+            addPlane(
+              scene,
+              xLine+sx*(ROAD_HALF+1.45),
+              0.029,
+              zLine+sz*(half+1.45),
+              2.65,
+              2.65,
+              (row+col)%2?sidewalkAltMat:sidewalkMat
+            );
+          }
+        }
+        // Pasos peatonales en los cuatro lados del cruce.
+        for(let n=0;n<8;n++){
+          const offset=-2.8+n*0.8;
+          for(const side of [-1,1]){
+            addPlane(scene,xLine+side*(ROAD_HALF+0.76),0.047,zLine+offset,0.28,0.52,crossingMat);
+            addPlane(scene,xLine+offset,0.047,zLine+side*(half+0.76),0.52,0.28,crossingMat);
+          }
         }
       });
     });
@@ -418,16 +459,67 @@
         const yy=floor*2.9+0.45;
         addBox(g,x,yy,frontZ+sign*0.14,width,0.10,0.22,mat('floorBand'+index,'#e8d9bf'));
       }
-      // Planta baja con portal, ventanas, rejas y rótulo original del juego.
-      const shopIndex=index%shopNames.length;
-      const shopX=x-width*0.17;
-      addBox(g,shopX,1.72,frontZ+sign*0.13,width*0.48,2.15,0.12,mat('shopGlass'+index,'#35535a',0.35,{metalness:0.08}));
-      addBox(g,x+width*0.31,1.55,frontZ+sign*0.14,width*0.23,1.85,0.16,mat('shopDoor'+index,'#684d3c'));
-      addBox(g,x+width*0.31,1.56,frontZ+sign*0.24,width*0.14,1.4,0.06,mat('shopDoorPanel'+index,'#a87955'));
-      for(let f=0;f<3;f++) addBox(g,shopX-width*0.19+f*width*0.19,1.75,frontZ+sign*0.23,0.07,1.95,0.08,mat('shopFrame'+index,'#e5d3b4'));
-      addBox(g,shopX,2.88,frontZ+sign*0.31,width*0.55,0.12,0.6,mat('awning'+index,['#d06f58','#e0b56d','#5f9b91'][index%3]));
-      for(let a=0;a<5;a++) addBox(g,shopX-width*0.24+a*width*0.12,2.87,frontZ+sign*0.64,width*0.09,0.13,0.035,mat('awningStripe'+index,a%2?'#f4dfbb':'#f1eee0'),false);
-      addSign(g,x,3.42,frontZ+sign*0.18,shopNames[shopIndex],sign,Math.min(width*0.74,4.7),shopColors[shopIndex]);
+      // Planta baja: cada inmueble tiene un acceso distinto; no todas las fachadas son tiendas.
+      const groundStyle=(index+Math.floor(Math.abs(x)*0.17)+Math.floor(Math.abs(z)*0.11))%5;
+      const shopIndex=(index*3+Math.floor(Math.abs(z)))%shopNames.length;
+      const front=frontZ+sign*0.19;
+      const entryX=x+width*0.22;
+      const doorMat=mat('entryWood'+index,index%2?'#76513d':'#5f4939',0.88);
+      const trimMat=mat('entryTrim'+index,index%2?'#e7d5b8':'#d6c5a8');
+
+      if(groundStyle===0){
+        const shopX=x-width*0.16,doorX=x+width*0.31;
+        addBox(g,shopX,1.72,front,width*0.53,2.15,0.12,mat('shopGlass'+index,'#35535a',0.35,{metalness:0.08}));
+        addBox(g,doorX,1.55,front+sign*0.06,width*0.2,1.85,0.16,mat('shopDoor'+index,'#684d3c'));
+        addBox(g,doorX,1.56,front+sign*0.16,width*0.12,1.4,0.06,mat('shopDoorPanel'+index,'#a87955'));
+        for(let f=0;f<3;f++)addBox(g,shopX-width*0.2+f*width*0.2,1.75,front+sign*0.14,0.07,1.95,0.08,trimMat);
+        addBox(g,shopX,2.88,front+sign*0.22,width*0.59,0.12,0.6,mat('awning'+index,['#d06f58','#e0b56d','#5f9b91'][index%3]));
+        for(let a=0;a<5;a++)addBox(g,shopX-width*0.25+a*width*0.125,2.87,front+sign*0.53,width*0.09,0.13,0.035,mat('awningStripe'+index,a%2?'#f4dfbb':'#f1eee0'),false);
+        addSign(g,x,3.42,front+sign*0.08,shopNames[shopIndex],sign,Math.min(width*0.78,4.3),shopColors[shopIndex]);
+      }else if(groundStyle===1){
+        // Portal de vivienda con puerta doble, escalones, número y ventanas protegidas.
+        addBox(g,entryX,1.66,front,width*0.31,2.22,0.18,mat('portalShadow'+index,'#283a3d'));
+        addBox(g,entryX-width*0.18,1.72,front+sign*0.16,0.17,2.45,0.25,trimMat);
+        addBox(g,entryX+width*0.18,1.72,front+sign*0.16,0.17,2.45,0.25,trimMat);
+        addBox(g,entryX,2.88,front+sign*0.16,width*0.39,0.18,0.25,trimMat);
+        addBox(g,entryX,1.25,front+sign*0.25,width*0.25,1.68,0.12,doorMat);
+        addBox(g,entryX-width*0.065,1.27,front+sign*0.33,0.035,1.45,0.04,trimMat);
+        addBox(g,entryX+width*0.065,1.27,front+sign*0.33,0.035,1.45,0.04,trimMat);
+        addCylinder(g,entryX+width*0.075,1.27,front+sign*0.39,0.045,0.045,0.025,mat('doorKnob'+index,'#c6a45e'),8);
+        addBox(g,entryX,0.2,front+sign*0.58,width*0.38,0.22,0.72,mat('entryStep'+index,'#bdae94'));
+        addBox(g,entryX+width*0.3,2.25,front+sign*0.2,0.58,0.35,0.08,mat('houseNumber'+index,'#31524e'));
+        addSign(g,entryX+width*0.3,2.25,front+sign*0.25,String(10+(index%89)),sign,0.48,'#31524e');
+        for(const sx of [-1,1]){
+          addBox(g,x+sx*width*0.32,1.72,front+sign*0.08,width*0.2,1.9,0.1,mat('homeWindow'+index,'#35545b'));
+          for(let bar=-1;bar<=1;bar++)addBox(g,x+sx*width*0.32+bar*0.28,1.7,front+sign*0.19,0.045,1.8,0.045,mat('homeGrille'+index,'#344441'));
+        }
+      }else if(groundStyle===2){
+        // Portal profundo con galería sombreada y reja interior.
+        addBox(g,entryX,1.7,front,width*0.38,2.35,0.18,mat('galleryShadow'+index,'#26383b'));
+        addBox(g,entryX-width*0.22,1.75,front+sign*0.15,0.2,2.5,0.28,trimMat);
+        addBox(g,entryX+width*0.22,1.75,front+sign*0.15,0.2,2.5,0.28,trimMat);
+        addBox(g,entryX,2.98,front+sign*0.16,width*0.48,0.18,0.26,trimMat);
+        addBox(g,entryX,1.22,front+sign*0.32,width*0.32,1.72,0.08,mat('galleryDoor'+index,'#45615a'));
+        for(let bar=-3;bar<=3;bar++)addBox(g,entryX+bar*0.19,1.2,front+sign*0.42,0.045,1.72,0.045,mat('galleryBars'+index,'#2f403d'));
+        addBox(g,entryX,0.17,front+sign*0.55,width*0.48,0.2,0.78,mat('galleryStep'+index,'#b7a88f'));
+        addBox(g,x-width*0.31,1.5,front+sign*0.1,width*0.22,1.45,0.12,mat('portalSideWindow'+index,'#47636a'));
+        addBox(g,x+width*0.31,1.5,front+sign*0.1,width*0.22,1.45,0.12,mat('portalSideWindow2'+index,'#47636a'));
+      }else if(groundStyle===3){
+        // Taller o almacén: persiana metálica, puerta lateral y rótulo corto.
+        addBox(g,x-width*0.06,1.45,front,width*0.63,2.55,0.14,mat('workshopDoor'+index,'#68716c'));
+        for(let stripe=0;stripe<8;stripe++)addBox(g,x-width*0.06,0.4+stripe*0.29,front+sign*0.1,width*0.61,0.035,0.04,mat('workshopRib'+index,'#a9a995'),false);
+        addBox(g,x+width*0.37,1.35,front+sign*0.08,width*0.16,1.85,0.14,doorMat);
+        addSign(g,x,3.12,front+sign*0.09,index%2?'TALLER':'ALMACÉN',sign,Math.min(width*0.72,3.8),shopColors[(shopIndex+2)%shopColors.length]);
+        addBox(g,x-width*0.06,2.95,front+sign*0.2,width*0.68,0.13,0.56,mat('workshopCanopy'+index,'#7b8b7c'));
+      }else{
+        // Negocio familiar pequeño con mostrador, puerta independiente y marquesina corta.
+        addBox(g,x-width*0.19,1.65,front,width*0.39,1.95,0.12,mat('smallShopGlass'+index,'#41606a',0.34));
+        addBox(g,x+width*0.25,1.4,front+sign*0.12,width*0.22,1.72,0.13,doorMat);
+        addBox(g,x-width*0.19,2.72,front+sign*0.16,width*0.47,0.12,0.52,mat('smallAwning'+index,['#bd745d','#799b89','#c6a45e'][index%3]));
+        addSign(g,x-width*0.14,3.2,front+sign*0.1,shopNames[shopIndex],sign,Math.min(width*0.58,3.5),shopColors[shopIndex]);
+        addBox(g,x+width*0.25,0.22,front+sign*0.42,width*0.29,0.18,0.6,mat('smallStep'+index,'#bdae94'));
+      }
+
       // Plantas altas: ventanas y balcones con variedad.
       const floors=Math.floor((height-3.1)/2.75);
       const count=width>8.3?3:2;
@@ -472,20 +564,21 @@
     // Dos hileras de edificios por avenida, igual que en el primer diseño.
     // Cuatro casas por tramo; las calles transversales delimitan manzanas rectangulares.
     let buildingIndex=0;
-    const houseWidth=8.2, houseDepth=4.4;
-    const houseOffsets=[-13,-4.3,4.3,13];
-    const heights=[8.2,9.6,11.3,12.8,14.4,10.4,7.7,13.4];
+    const houseWidth=6.5, houseDepth=5.2;
+    const houseOffsets=[-15,-7.5,0,7.5,15];
+    const heights=[8.2,9.6,11.3,12.8,14.4,10.4,7.7,13.4,16.2,6.8,11.8];
     for(let row=0;row<GRID_LINES.length-1;row++){
       const low=GRID_LINES[row],high=GRID_LINES[row+1];
       for(let cross=0;cross<CROSS_LINES.length-1;cross++){
         const centerX=(CROSS_LINES[cross]+CROSS_LINES[cross+1])/2;
         for(let side=0;side<2;side++){
-          const z=side===0?low+10.3:high-10.3;
+          const z=side===0?low+13:high-13;
           const sign=side===0?-1:1;
           houseOffsets.forEach((offset,slot)=>{
             const i=buildingIndex+1,v=row*17+cross*9+side*5+slot*3;
-            const width=houseWidth+((v%3)-1)*0.25;
-            const building=buildBuilding(centerX+offset,z,width,heights[v%heights.length],houseDepth,facadeColors[(v+row+cross)%facadeColors.length],sign,i);
+            const width=houseWidth+((v%3)-1)*0.3;
+            const depth=houseDepth+(v%2?0.35:0);
+            const building=buildBuilding(centerX+offset,z,width,heights[v%heights.length],depth,facadeColors[(v+row+cross)%facadeColors.length],sign,i);
             building.children.forEach((child,k)=>{if(k>0&&child.isMesh){child.castShadow=false;child.receiveShadow=false;}});
             buildingIndex++;
           });
@@ -564,8 +657,8 @@
       CROSS_LINES.forEach((xLine,col)=>{
         const sx=(row+col)%2===0?-1:1;
         const sz=(row*2+col)%2===0?-1:1;
-        if((row+col)%3===0) makeTree(xLine+sx*5.65,zLine+sz*zSide,0.68);
-        else if((row+col)%3===1) makePalm(xLine+sx*5.65,zLine+sz*zSide,0.64);
+        if((row+col)%3===0) makeTree(xLine+sx*6.35,zLine+sz*(zSide+0.65),0.68);
+        else if((row+col)%3===1) makePalm(xLine+sx*6.35,zLine+sz*(zSide+0.65),0.64);
       });
     });
 
@@ -576,7 +669,7 @@
         if((row+col)%3!==2)return;
         const sx=(row+col)%2===0?-1:1;
         const sz=(row*2+col)%2===0?1:-1;
-        const x=xLine+sx*5.65, z=zLine+sz*zSide;
+        const x=xLine+sx*6.35, z=zLine+sz*(zSide+0.65);
         addBox(scene,x,0.24,z,0.76,0.42,0.68,mat('plantPot','#b66d50'));
         addCylinder(scene,x,0.72,z,0.1,0.23,0.7,mat('smallPlant','#4c805a'));
       });
@@ -599,7 +692,7 @@
         if((row+col)%3!==2)return;
         const sx=(row+col)%2===0?1:-1;
         const sz=(row*2+col)%2===0?-1:1;
-        addStreetLamp(xLine+sx*5.65,zLine+sz*zSide);
+        addStreetLamp(xLine+sx*6.35,zLine+sz*(zSide+0.65));
       });
     });
 
@@ -611,7 +704,20 @@
         addBox(g,side,0.31,0,0.12,0.56,0.12,mat('benchLeg','#3e4a46'));
       }
     }
-    addBench(31,6.55,Math.PI/2);
+    addBench(31,7.9,Math.PI/2);
+    // Plazoleta vecinal: pequeño espacio verde y punto de encuentro del barrio.
+    addPlane(scene,0,0.035,-25,16,16,mat('plazaPaving','#b8ad96'));
+    addPlane(scene,0,0.047,-25,10.8,10.8,mat('plazaGrass','#708b69'));
+    addCylinder(scene,0,0.34,-25,0.92,1.08,0.58,mat('plazaFountainStone','#9b9b87'));
+    addCylinder(scene,0,0.65,-25,0.7,0.7,0.05,mat('plazaFountainWater','#6b9eaa',0.28,{metalness:0.12}));
+    addCylinder(scene,0,0.93,-25,0.18,0.28,0.52,mat('plazaFountainSpout','#d4c6a8'));
+    makeTree(-5.1,-29.9,0.55);
+    makeTree(5.1,-20.1,0.55);
+    addBench(-4.4,-20.2,Math.PI/2);
+    addBench(4.4,-29.8,-Math.PI/2);
+    addBox(scene,0,0.19,-32.2,2.2,0.34,0.6,mat('plazaSignBase','#4c625a'));
+    addSign(scene,0,2.5,-32.2,'PLAZA DEL BARRIO',1,3.6,'#31534d');
+
 
     // Tendido eléctrico aéreo, presente pero ordenado para no ensuciar la lectura.
     function addCable(a,b,sag=0.7) {
@@ -667,53 +773,74 @@
     // Tráfico ambiental en varias calles: carriles horizontales y transversales.
     const carColors=['#b84f43','#347e9a','#d6a64f','#6b826b','#d1d0c3','#855f51','#4e7778'];
     GRID_LINES.forEach((zLine,i)=>{
-      makeCar(carColors[i%carColors.length],-72+i*29,zLine-1.85,1,3.7+(i%3)*0.45,'x');
+      makeCar(carColors[i%carColors.length],-128+i*42.5,zLine-1.85,1,3.7+(i%3)*0.45,'x');
     });
     CROSS_LINES.forEach((xLine,i)=>{
-      if(i%2===0)makeCar(carColors[(i+3)%carColors.length],xLine+1.85,-56+i*31,1,3.2+(i%2)*0.5,'z');
+      if(i%2===0)makeCar(carColors[(i+3)%carColors.length],xLine+1.85,-160+i*62,1,3.2+(i%2)*0.5,'z');
     });
 
     // Peatones low-poly con brazos y piernas articulados.
     const pedestrians=[];
-    function makePerson(x,z,shirt,pants,dir=1,speed=0.75,axis='x') {
+    function makePerson(route,shirt,pants,speed=0.85,offset=0) {
       const g=new THREE.Group();
       scene.add(g);
       const torso=new THREE.Mesh(new THREE.CapsuleGeometry(0.22,0.48,3,7),mat('shirt'+shirt,shirt,0.84));
-      torso.position.y=1.08; torso.castShadow=true; g.add(torso);
+      torso.position.y=1.08;torso.castShadow=true;g.add(torso);
       const head=new THREE.Mesh(new THREE.SphereGeometry(0.19,9,7),mat('skin','#bc8b68',0.88));
-      head.position.y=1.72; head.castShadow=true; g.add(head);
+      head.position.y=1.72;head.castShadow=true;g.add(head);
       const hair=new THREE.Mesh(new THREE.SphereGeometry(0.195,8,6),mat('hair','#3d302a',0.96));
-      hair.scale.set(1,0.48,1); hair.position.set(0,1.82,0); g.add(hair);
+      hair.scale.set(1,0.48,1);hair.position.set(0,1.82,0);g.add(hair);
       const legMat=mat('pants'+pants,pants,0.92);
       const armMat=mat('arm'+shirt,shirt,0.9);
-      const leftLeg=new THREE.Group(); leftLeg.position.set(-0.11,0.79,0); g.add(leftLeg);
-      const rightLeg=new THREE.Group(); rightLeg.position.set(0.11,0.79,0); g.add(rightLeg);
+      const leftLeg=new THREE.Group();leftLeg.position.set(-0.11,0.79,0);g.add(leftLeg);
+      const rightLeg=new THREE.Group();rightLeg.position.set(0.11,0.79,0);g.add(rightLeg);
       const legGeo=new THREE.CapsuleGeometry(0.075,0.45,3,6);
-      const ll=new THREE.Mesh(legGeo,legMat); ll.position.y=-0.29; leftLeg.add(ll);
-      const rl=new THREE.Mesh(legGeo,legMat); rl.position.y=-0.29; rightLeg.add(rl);
-      const leftArm=new THREE.Group(); leftArm.position.set(-0.26,1.32,0); g.add(leftArm);
-      const rightArm=new THREE.Group(); rightArm.position.set(0.26,1.32,0); g.add(rightArm);
+      const ll=new THREE.Mesh(legGeo,legMat);ll.position.y=-0.29;leftLeg.add(ll);
+      const rl=new THREE.Mesh(legGeo,legMat);rl.position.y=-0.29;rightLeg.add(rl);
+      const leftArm=new THREE.Group();leftArm.position.set(-0.26,1.32,0);g.add(leftArm);
+      const rightArm=new THREE.Group();rightArm.position.set(0.26,1.32,0);g.add(rightArm);
       const armGeo=new THREE.CapsuleGeometry(0.065,0.37,3,6);
-      const la=new THREE.Mesh(armGeo,armMat); la.position.y=-0.22; leftArm.add(la);
-      const ra=new THREE.Mesh(armGeo,armMat); ra.position.y=-0.22; rightArm.add(ra);
-      g.position.set(x,0,z);
-      if(axis==='z') g.rotation.y=-Math.PI/2;
-      pedestrians.push({group:g,leftLeg,rightLeg,leftArm,rightArm,dir,speed,axis,phase:Math.random()*8,originX:x,originZ:z});
+      const la=new THREE.Mesh(armGeo,armMat);la.position.y=-0.22;leftArm.add(la);
+      const ra=new THREE.Mesh(armGeo,armMat);ra.position.y=-0.22;rightArm.add(ra);
+
+      const points=route.map(p=>({x:p[0],z:p[1]}));
+      const lengths=points.map((a,i)=>{
+        const b=points[(i+1)%points.length];
+        return Math.hypot(b.x-a.x,b.z-a.z);
+      });
+      const totalLength=lengths.reduce((sum,n)=>sum+n,0);
+      let distance=((offset%1)+1)%1*totalLength;
+      let segment=0;
+      while(segment<lengths.length-1&&distance>lengths[segment]){
+        distance-=lengths[segment];segment++;
+      }
+      const person={
+        group:g,leftLeg,rightLeg,leftArm,rightArm,
+        route:points,lengths,segment,segmentDistance:distance,
+        speed,phase:Math.random()*8
+      };
+      const a=points[segment],b=points[(segment+1)%points.length];
+      const t=lengths[segment]>0?distance/lengths[segment]:0;
+      g.position.set(a.x+(b.x-a.x)*t,0,a.z+(b.z-a.z)*t);
+      g.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);
+      pedestrians.push(person);
     }
-    // Peatones repartidos por las aceras de toda la ciudad.
+
     const shirts=['#d66e55','#e1bd70','#5d9d91','#577fa2','#d88d70','#d4d0b8','#6e9a6d','#c77d62'];
     const pants=['#405b6e','#4e665c','#594b47','#3f4b60','#59644d','#4d6378','#594d44','#425c5c'];
-    GRID_LINES.forEach((zLine,i)=>{
-      const segment=i%(CROSS_LINES.length-1);
-      const x=(CROSS_LINES[segment]+CROSS_LINES[segment+1])/2,side=zLine===0?6.55:5.65;
-      makePerson(x-12,zLine+side,shirts[i%shirts.length],pants[i%pants.length],1,0.55+(i%3)*0.09,'x');
-      makePerson(x+12,zLine-side,shirts[(i+3)%shirts.length],pants[(i+3)%pants.length],-1,0.52+(i%2)*0.1,'x');
-    });
-    CROSS_LINES.forEach((xLine,i)=>{
-      const row=i%(GRID_LINES.length-1),z=(GRID_LINES[row]+GRID_LINES[row+1])/2,side=ROAD_HALF+2;
-      makePerson(xLine+side,z-6,shirts[(i+2)%shirts.length],pants[(i+2)%pants.length],1,0.58,'z');
-      makePerson(xLine-side,z+6,shirts[(i+4)%shirts.length],pants[(i+4)%pants.length],-1,0.55,'z');
-    });
+    for(let row=0;row<GRID_LINES.length-1;row++){
+      const low=GRID_LINES[row],high=GRID_LINES[row+1];
+      for(let col=0;col<CROSS_LINES.length-1;col++){
+        const left=CROSS_LINES[col]+ROAD_HALF+1.45;
+        const right=CROSS_LINES[col+1]-ROAD_HALF-1.45;
+        const bottom=low+roadHalfAt(low)+1.45;
+        const top=high-roadHalfAt(high)-1.45;
+        const route=[[left,bottom],[left,top],[right,top],[right,bottom]];
+        const seed=row*7+col*3;
+        makePerson(route,shirts[seed%shirts.length],pants[(seed+2)%pants.length],0.78+(col%3)*0.08,0.08);
+        makePerson([...route].reverse(),shirts[(seed+4)%shirts.length],pants[(seed+5)%pants.length],0.82+(row%2)*0.07,0.56);
+      }
+    }
 
     // Bicicleta de reparto en movimiento por el paseo.
     const bicycle=new THREE.Group();
@@ -747,19 +874,23 @@
     makeCloud(3,26,14,1.15);
     makeCloud(25,21,-4,1.0);
 
-    // Baldosas colocadas únicamente sobre las aceras.
+    // Juntas de las baldosas: se saltan los tramos donde cruza otra calzada.
     const tileMat=mat('tileLine','#9d927d',0.85);
     for(const zLine of GRID_LINES){
-      const side=zLine===0?6.55:5.65;
-      for(let x=-72;x<=72;x+=6){
-        addBox(scene,x,0.044,zLine+side,0.025,0.012,2.4,tileMat,false,false);
-        addBox(scene,x,0.044,zLine-side,0.025,0.012,2.4,tileMat,false,false);
+      const side=roadHalfAt(zLine)+1.45;
+      for(let x=-132;x<=132;x+=6){
+        if(CROSS_LINES.some(cross=>Math.abs(x-cross)<4.8))continue;
+        for(const sign of [-1,1]){
+          addBox(scene,x,0.044,zLine+sign*side,0.025,0.012,2.4,tileMat,false,false);
+        }
       }
     }
     for(const xLine of CROSS_LINES){
-      for(let z=-56;z<=56;z+=6){
-        addBox(scene,xLine+5.65,0.044,z,2.4,0.012,0.025,tileMat,false,false);
-        addBox(scene,xLine-5.65,0.044,z,2.4,0.012,0.025,tileMat,false,false);
+      for(let z=-165;z<=165;z+=6){
+        if(GRID_LINES.some(line=>Math.abs(z-line)<roadHalfAt(line)+0.4))continue;
+        for(const sign of [-1,1]){
+          addBox(scene,xLine+sign*5.65,0.044,z,2.4,0.012,0.025,tileMat,false,false);
+        }
       }
     }
 
@@ -787,7 +918,7 @@
       walking=true;
       controls.enabled=false;
       activeCamera=walkCamera;
-      walkCamera.position.set(0,1.72,-25);
+      walkCamera.position.set(0,1.72,-144.35);
       walkYaw=-Math.PI/2; walkPitch=0; applyWalkLook();
       walkToggle.textContent='VISTA AÉREA';
       walkPad.classList.add('active');
@@ -808,7 +939,7 @@
       showToast('Recorrido a pie: WASD para caminar, ratón para mirar');
     }
     function canStandAt(x,z){
-      if(x < -84 || x > 84 || z < -62 || z > 62) return false;
+      if(x < -138 || x > 138 || z < -175 || z > 175) return false;
       return !buildingColliders.some(box=>x>box.minX&&x<box.maxX&&z>box.minZ&&z<box.maxZ);
     }
     walkToggle.addEventListener('click',()=>walking?exitWalkMode():enterWalkMode());
@@ -934,29 +1065,42 @@
       movingCars.forEach(car=>{
         if(car.axis==='z') {
           car.z+=car.direction*car.speed*delta;
-          if(car.z>62) car.z=-62;
-          if(car.z<-62) car.z=62;
+          if(car.z>175) car.z=-175;
+          if(car.z<-175) car.z=175;
         } else {
           car.x+=car.direction*car.speed*delta;
-          if(car.x>82) car.x=-82;
-          if(car.x<-82) car.x=82;
+          if(car.x>138) car.x=-138;
+          if(car.x<-138) car.x=138;
         }
         car.group.position.x=car.x+Math.sin(elapsed*1.2+car.phase)*0.012;
         car.group.position.z=car.z+Math.cos(elapsed*1.2+car.phase)*0.012;
         car.group.position.y=Math.sin(elapsed*1.6+car.phase)*0.012;
       });
       pedestrians.forEach(person=>{
-        const stride=elapsed*person.speed*5+person.phase;
-        if(person.axis==='z') {
-          person.group.position.z+=person.dir*person.speed*delta;
-          if(person.group.position.z>62) person.group.position.z=-62;
-          if(person.group.position.z<-62) person.group.position.z=62;
-        } else {
-          person.group.position.x+=person.dir*person.speed*delta;
-          if(person.group.position.x>82) person.group.position.x=-82;
-          if(person.group.position.x<-82) person.group.position.x=82;
+        let remaining=person.speed*delta;
+        let guard=0;
+        while(remaining>0.0001&&guard++<6){
+          const a=person.route[person.segment];
+          const b=person.route[(person.segment+1)%person.route.length];
+          const length=person.lengths[person.segment];
+          const available=Math.max(0,length-person.segmentDistance);
+          const travel=Math.min(remaining,available);
+          person.segmentDistance+=travel;
+          remaining-=travel;
+          if(person.segmentDistance>=length-0.0001){
+            person.segment=(person.segment+1)%person.route.length;
+            person.segmentDistance=0;
+          }
         }
-        const swing=Math.sin(stride)*0.52;
+        const a=person.route[person.segment];
+        const b=person.route[(person.segment+1)%person.route.length];
+        const length=person.lengths[person.segment];
+        const t=length>0?person.segmentDistance/length:0;
+        person.group.position.x=a.x+(b.x-a.x)*t;
+        person.group.position.z=a.z+(b.z-a.z)*t;
+        person.group.rotation.y=Math.atan2(b.x-a.x,b.z-a.z);
+        const stride=elapsed*person.speed*5+person.phase;
+        const swing=Math.sin(stride)*0.48;
         person.leftLeg.rotation.x=swing;
         person.rightLeg.rotation.x=-swing;
         person.leftArm.rotation.x=-swing*0.72;
@@ -964,7 +1108,7 @@
         person.group.position.y=Math.abs(Math.sin(stride*2))*0.025;
       });
       bicycle.position.x+=2.25*delta;
-      if(bicycle.position.x>82) bicycle.position.x=-82;
+      if(bicycle.position.x>138) bicycle.position.x=-138;
       swayingTrees.forEach(tree=>{
         tree.object.rotation.z=Math.sin(elapsed*0.55+tree.phase)*0.035;
         tree.object.rotation.x=Math.cos(elapsed*0.43+tree.phase)*0.025;
