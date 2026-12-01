@@ -727,3 +727,20 @@ Estas cuestiones deben resolverse antes de fijar la arquitectura o el balance de
 Este documento es la visión fundacional, no un contrato de implementación inmutable. Cada cambio importante debe actualizarse aquí o en documentos especializados enlazados desde el repositorio. Las decisiones nuevas deben distinguirse de las ideas iniciales, y las cifras ilustrativas deben mantenerse identificadas como ejemplos hasta que se prueben.
 
 **Principio rector del proyecto:** el país funciona por sí solo; los jugadores pueden hacerlo funcionar mejor, construir negocios, prosperar y cambiar la vida de sus habitantes.
+
+
+---
+
+# 21. Cambio de dirección: desarrollo primero mediante interfaces
+
+**Decisión posterior a la versión fundacional:** el desarrollo activo priorizará la simulación y las interfaces antes que la producción de arte 3D. El prototipo visual de La Habana fue retirado del árbol de trabajo para evitar que el proyecto siga invirtiendo esfuerzo en modelado antes de validar los sistemas. El historial de GitHub conserva los archivos anteriores. La plantilla visual de salas se mantiene como referencia futura, no como dependencia del prototipo de interfaces.
+
+El teléfono del jugador será un dispositivo virtual completo, con pantalla de bloqueo, inicio, barra de estado, notificaciones, ajustes, aplicaciones y modelos de distintas gamas. Su sistema tendrá una identidad ficticia propia inspirada en patrones de uso de Android, sin copiar marcas ni interfaces propietarias exactas.
+
+Los teléfonos tendrán fabricantes y modelos ficticios, capacidades diferentes y progresión por gama. El teléfono inicial permitirá comunicaciones y pocas gestiones; los modelos superiores habilitarán aplicaciones y herramientas adicionales. Comprar un dispositivo mejor no regalará dinero ni progreso económico.
+
+La batería será persistente y tendrá consumo por tiempo y uso. Los apagones provinciales afectarán la posibilidad de cargar en puntos sin energía de respaldo. Batería, cobertura y estado de internet serán variables independientes. Cuando la batería se agote, las aplicaciones normales dejarán de funcionar, pero el jugador conservará movimiento y controles esenciales para evitar un bloqueo total. Se estudiarán alternativas limitadas de emergencia y puntos de carga.
+
+La especificación completa de pantallas, modelos, aplicaciones, batería, apagones, mapa y módulos de backend se encuentra en [INTERFACES/SISTEMA_DE_TELEFONOS_Y_BACKEND.md](INTERFACES/SISTEMA_DE_TELEFONOS_Y_BACKEND.md).
+
+**Principio añadido:** el teléfono no es un menú decorativo; es un dispositivo con capacidades, limitaciones y estado persistente. La interfaz debe mostrar fielmente lo que el backend permite hacer en cada momento.
