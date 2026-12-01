@@ -1,12 +1,6 @@
 name: Publicar prototipo visual de La Habana
 
 on:
-  push:
-    branches:
-      - main
-    paths:
-      - 'prototipo-habana/**'
-      - '.github/workflows/deploy-habana-demo.yml'
   workflow_dispatch:
 
 permissions:
