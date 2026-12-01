@@ -12,7 +12,7 @@ La escena debe parecer una ciudad habitada, no un decorado vacío: comercios abi
 
 ## 2. Identidad de La Habana
 
-La primera sala toma elementos de Centro Habana y del tejido urbano habanero, sin intentar reproducir un barrio real calle por calle:
+La primera sala toma elementos de Centro Habana y del tejido urbano habanero, sin intentar reproducir un barrio real calle por calle. Su prototipo inicial se organiza en siete ejes de calles por dirección y 36 manzanas; la distribución de densidad y orientación de parcelas se refleja de forma simétrica respecto al centro, mientras que los estilos, las alturas y los colores varían para evitar repeticiones clónicas:
 
 - Una cuadrícula urbana de varias manzanas, con calles principales y secundarias en ambas direcciones.
 - Calles paralelas que continúan por detrás de cada hilera de edificios; los edificios no deben cerrar el mapa ni dejar una única avenida aislada.
