@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#101827"><title>CUBA: SISTEMA</title>
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<main class="shell">
+  <header><div class="mark">CS</div><div><p class="eyebrow">SIMULACIÓN SOCIAL · MULTIJUGADOR</p><h1>CUBA: SISTEMA</h1></div><span class="status"><i></i> SERVIDOR</span></header>
+  <section class="hero">
+    <p class="eyebrow">UN PAÍS. MUCHAS HISTORIAS.</p>
+    <h2>Tu vida empieza<br><em>en Cuba.</em></h2>
+    <p class="intro">Construye tu futuro, encuentra trabajo y participa en una sociedad donde las decisiones de cada jugador dejan huella.</p>
+  </section>
+  <section class="panel" id="auth-panel">
+    <div class="tabs"><button class="tab active" data-mode="login">Iniciar sesión</button><button class="tab" data-mode="register">Crear cuenta</button></div>
+    <form id="auth-form">
+      <label>Correo electrónico<input name="email" type="email" placeholder="tu@correo.com" autocomplete="email" required></label>
+      <label>Contraseña<input name="password" type="password" minlength="10" placeholder="Mínimo 10 caracteres" autocomplete="current-password" required></label>
+      <button class="primary" type="submit" id="submit">Entrar al país <span>→</span></button>
+      <p class="feedback" id="feedback" role="status"></p>
+    </form>
+  </section>
+  <section class="panel profile hidden" id="profile-panel">
+    <div class="profile-top"><div class="avatar">CS</div><div><p class="eyebrow">CIUDADANO</p><h3 id="player-name">Tu personaje</h3><p id="player-email" class="muted"></p></div></div>
+    <label>Nombre del personaje<input id="display-name" maxlength="24" minlength="3"></label>
+    <button class="primary" id="save-name">Guardar personaje <span>→</span></button>
+    <div class="world" id="world-summary">Conectado al mundo.</div>
+    <button class="quiet" id="logout">Cerrar sesión</button>
+  </section>
+  <footer><span>PROTOTIPO 0.1</span><span>EL MUNDO SIGUE VIVO.</span></footer>
+</main>
+<script src="/app.js"></script>
+</body></html>
