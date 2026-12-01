@@ -492,13 +492,19 @@ La plataforma objetivo es el navegador web, sin exigir una instalación tradicio
 
 ## 15.1 Primera sala de referencia: La Habana
 
-Se ha creado una escena 3D navegable en `prototipo-habana/index.html`, inspirada en Centro Habana. Tras revisar la distribución, se descartó la cuadrícula anterior porque rompía la alineación del primer barrio. La escena se reorganizó tomando como base la primera versión: avenidas paralelas con edificios enfrentados a ambos lados y calles transversales que conectan el barrio y continúan por detrás de las hileras. El trazado actual contiene cinco avenidas longitudinales y cuatro calles transversales, que forman 12 manzanas rectangulares. Cada manzana contiene dos hileras de cuatro edificios: 96 edificios generados en total. Las fachadas varían en alturas, anchuras, colores y estilos, pero las calles y las parcelas mantienen una alineación regular.
+Se ha ampliado la escena 3D navegable en prototipo-habana/index.html, manteniendo el estilo gráfico 3D estilizado y la cámara de recorrido en primera persona. El barrio se reorganizó en siete avenidas paralelas y seis calles transversales, separadas por 50 unidades. La cuadrícula forma 30 manzanas, cada una con dos hileras de cinco edificios: **300 edificios generados**.
 
-La escena incorpora fachadas, portales, balcones, rejas, persianas, rótulos ficticios, azoteas, depósitos de agua, tendidos eléctricos, aceras, palmas, comercios, peatones, tráfico en ambos ejes, bicicleta, nubes y transición de luz de día a atardecer. La cámara aérea inicial se ha abierto para mostrar más tejido urbano y la paleta se ha desaturado para reducir el aspecto excesivamente intenso.
+La avenida central es más ancha y tiene doble señalización central. Las vías secundarias poseen variaciones sutiles de pavimento y marcas. Las aceras y los bordillos se generan por tramos para que se interrumpan antes de las intersecciones; las esquinas se conectan con superficies peatonales propias. El objetivo es que ninguna acera atraviese el centro de otra calzada.
 
-Se añadió un modo de recorrido en primera persona separado de la vista aérea: WASD y ratón en PC, joystick y gesto táctil en móvil, velocidad de carrera y bloqueo básico frente a edificios. Este modo mueve una cámara a altura humana; todavía no representa a un avatar visible ni equivale al controlador definitivo del jugador. La comprobación realizada hasta ahora es de sintaxis JavaScript, no una prueba visual completa en navegador ni una medición de rendimiento.
+La planta baja utiliza cinco variantes de entrada: escaparate comercial, portal residencial, galería sombreada, taller/almacén y pequeño negocio familiar. Se añadieron diferencias de puertas, rejas, escalones, marquesinas y números de vivienda, además de una plazoleta vecinal con fuente, bancos y vegetación. Esto busca que el conjunto tenga identidad de barrio y no parezca una repetición de la misma calle.
 
-La escena sirve como prueba de dirección artística y como base de una futura biblioteca modular. La guía `SALAS/PLANTILLA_VISUAL_DE_SALAS.md` define qué elementos se comparten y cómo debe diferenciarse la identidad de cada provincia.
+Hay 60 peatones ambientales. Cada uno recorre un circuito cerrado por las aceras de su manzana y cambia de dirección al llegar a las esquinas. Son recorridos predefinidos para dar vida a la escena, no IA de navegación ni NPC interactivos.
+
+El recorrido en primera persona conserva WASD y ratón en PC, joystick y gesto táctil en móvil, velocidad de carrera y bloqueo básico frente a edificios. Sigue moviendo una cámara a altura humana: todavía no representa a un avatar visible ni equivale al controlador definitivo del jugador.
+
+La comprobación técnica realizada después de estos cambios es de sintaxis JavaScript y de presencia de los nuevos sistemas en el archivo. **Todavía no se ha hecho una inspección visual real en navegador ni se han medido los FPS**, por lo que la geometría, los cruces y el rendimiento deberán revisarse al abrir la nueva versión.
+
+La guía SALAS/PLANTILLA_VISUAL_DE_SALAS.md recoge la dirección visual actualizada y los criterios para distinguir los barrios y provincias.
 
 **Importante:** sigue siendo una maqueta visual local, no un mapa multijugador. Faltan avatar y animaciones definitivos, IA, interiores interactivos, sincronización, economía y validación de rendimiento en dispositivos reales. Los datos de sala de la interfaz son ilustrativos.
 
