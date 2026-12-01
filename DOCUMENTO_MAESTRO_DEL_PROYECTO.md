@@ -492,7 +492,9 @@ La plataforma objetivo es el navegador web, sin exigir una instalación tradicio
 
 ## 15.1 Primera sala de referencia: La Habana
 
-Se ha creado una primera escena 3D navegable en `prototipo-habana/index.html`, con cámara ortográfica ajustable y una manzana urbana ficticia inspirada en Centro Habana. Incluye fachadas de colores, portales, balcones, rejas, persianas, rótulos ficticios, azoteas, depósitos de agua, tendidos eléctricos, aceras, palmas, comercios, peatones, tráfico, bicicleta, nubes y transición de luz de día a atardecer.
+Se ha creado una escena 3D navegable en `prototipo-habana/index.html`, inspirada en Centro Habana. La primera versión de una sola calle se amplió a una cuadrícula urbana simétrica de siete ejes de calles en cada dirección, con manzanas repetidas, calles transversales y vías paralelas que continúan por detrás de las hileras de edificios. Las manzanas tienen densidad variable y edificios de distintas alturas, anchuras, colores y lenguajes de fachada (clásico, Art Déco, moderno y casas de barrio).
+
+La escena incorpora fachadas de colores, portales, balcones, rejas, persianas, rótulos ficticios, azoteas, depósitos de agua, tendidos eléctricos, aceras, palmas, comercios, peatones, tráfico en ambos sentidos, calles transversales, bicicleta, nubes y transición de luz de día a atardecer. La cámara inicial se ha abierto para mostrar más tejido urbano.
 
 La escena sirve como prueba de dirección artística y como base de una futura biblioteca modular. La guía `SALAS/PLANTILLA_VISUAL_DE_SALAS.md` define qué elementos se comparten y cómo debe diferenciarse la identidad de cada provincia.
 
