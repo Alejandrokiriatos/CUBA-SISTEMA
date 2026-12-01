@@ -1,5 +1,7 @@
 import Fastify from "fastify";
 import cookie from "@fastify/cookie";
+import fastifyStatic from "@fastify/static";
+import { resolve } from "node:path";
 import argon2 from "argon2";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { db, audit } from "./database.js";
@@ -11,6 +13,7 @@ const SESSION_DAYS = 14;
 const secureCookie = process.env.NODE_ENV === "production";
 
 await app.register(cookie);
+await app.register(fastifyStatic, { root: resolve("public"), prefix: "/" });
 
 type AccountRow = { id: string; email: string; created_at: string };
 type CharacterRow = { id: string; display_name: string; province_id: string; locality_id: string };
@@ -40,6 +43,7 @@ function issueSession(reply: any, accountId: string) {
     path: "/", httpOnly: true, secure: secureCookie, sameSite: "lax",
     expires: new Date(expires)
   });
+  return getSession(token);
 }
 
 app.get("/api/health", async () => ({ ok: true, service: "cuba-sistema-api", version: "0.1.0" }));
@@ -70,8 +74,8 @@ app.post<{ Body: { email?: string; password?: string } }>("/api/auth/register", 
     request.log.error(error);
     return reply.code(409).send({ error: "No se pudo crear la cuenta. Comprueba si el correo ya está registrado." });
   }
-  issueSession(reply, accountId);
-  return reply.code(201).send(getSession(reply.request.cookies[COOKIE_NAME]));
+  const session = issueSession(reply, accountId);
+  return reply.code(201).send(session);
 });
 
 app.post<{ Body: { email?: string; password?: string } }>("/api/auth/login", async (request, reply) => {
@@ -81,9 +85,9 @@ app.post<{ Body: { email?: string; password?: string } }>("/api/auth/login", asy
     { id: string; password_hash: string } | undefined;
   if (!row || !(await argon2.verify(row.password_hash, password)))
     return reply.code(401).send({ error: "Correo o contraseña incorrectos." });
-  issueSession(reply, row.id);
+  const session = issueSession(reply, row.id);
   audit(row.id, "account.login");
-  return getSession(reply.request.cookies[COOKIE_NAME]);
+  return session;
 });
 
 app.get("/api/auth/me", async (request, reply) => {
