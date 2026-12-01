@@ -86,14 +86,15 @@ Estos ejemplos son orientaciones visuales, no diseños de mapa aprobados.
 
 ## 7. Cámara y lectura
 
-La primera prueba utiliza cámara ortográfica con perspectiva isométrica ajustable. La cámara inicial debe mostrar varias manzanas y más de una calle paralela, dejando claro que la ciudad continúa detrás de las fachadas. Debe permitir:
+La escena de referencia incorpora dos modos de cámara: vista aérea ortográfica para leer la distribución de varias manzanas y recorrido en primera persona para caminar a nivel de calle. En la vista aérea, el encuadre inicial debe mostrar varias avenidas y calles transversales. En el recorrido, la cámara debe moverse a altura humana, con controles de teclado y ratón en PC y controles táctiles en móvil. Ambos modos deben permitir:
 
 - Entender la distribución del barrio sin perder la sensación de volumen.
-- Girar y acercar la vista para observar edificios, personajes y comercios.
-- Mantener una lectura cómoda en pantallas pequeñas.
+- Girar y acercar la vista aérea para observar edificios, personajes y comercios.
+- Recorrer las calles a pie sin atravesar edificios.
+- Mantener una lectura y controles cómodos en pantallas pequeñas.
 - Evitar que los edificios o los elementos de interfaz tapen lo importante.
 
-La cámara definitiva se aprobará después de probar movimiento real del jugador, interacción con edificios y navegación en móvil.
+El control de cámara no sustituye al sistema definitivo de personaje: falta añadir avatar visible, animaciones, colisiones completas con mobiliario y límites de circulación, y probar rendimiento en dispositivos reales.
 
 ## 8. Rendimiento y producción
 
