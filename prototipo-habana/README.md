@@ -9,7 +9,7 @@ Vista interactiva de desarrollo:
 
 https://raw.githack.com/Alejandrokiriatos/CUBA-SISTEMA/main/prototipo-habana/index.html
 
-Este visor externo puede mostrar una confirmación antes de ejecutar el HTML. Es un servicio gratuito ajeno a GitHub y no ofrece garantía formal de disponibilidad; está pensado para revisar la escena mientras se desarrolla. Los cambios de la rama principal se reflejan tras actualizar su caché.
+Este visor externo puede mostrar una confirmación antes de ejecutar el HTML. Es un servicio gratuito ajeno a GitHub y no ofrece garantía formal de disponibilidad; está pensado para revisar la escena mientras se desarrolla. Para evitar ver una versión guardada en caché, se puede añadir un parámetro de versión al enlace.
 
 ### Publicación propia en GitHub Pages (opcional)
 La dirección prevista sería:
@@ -37,12 +37,12 @@ También se puede servir con cualquier servidor estático.
 
 ## Controles
 
-- Arrastrar con el ratón o el dedo: girar la cámara.
-- Rueda o gesto de pellizco: acercar y alejar.
-- Arrastrar con botón secundario: desplazar la vista.
-- **Vista inicial**: restablecer la cámara.
+- Vista aérea: arrastrar para girar, rueda o pellizco para acercar, y botón secundario para desplazar.
+- **Vista inicial**: volver a la cámara aérea amplia.
+- **Recorrer**: entrar en primera persona a nivel de calle.
+- En PC, **WASD** mueve, **Mayús** corre y el ratón mira (haz clic en la escena para capturar el ratón; **Esc** lo libera).
+- En móvil, el joystick izquierdo mueve y arrastrar sobre la escena cambia la dirección de la mirada.
 - **Atardecer**: cambiar gradualmente la iluminación y el cielo.
-- Doble clic: restablecer la vista.
 
 ## Qué representa
 
@@ -54,7 +54,7 @@ Los nombres de comercios y los indicadores de sala son de demostración. No repr
 
 ## Estado y límites
 
-Es una **prueba de dirección artística y renderizado**, no una sala multijugador terminada. Todavía no incluye movimiento controlado de un jugador, sincronización, NPC con IA, colisiones, economía, física de vehículos ni sistemas de provincia. La ciudad está construida con geometría procedural y materiales generados en el navegador; todavía no utiliza modelos 3D de producción.
+Es una **prueba de dirección artística y navegación**, no una sala multijugador terminada. Incluye una cámara aérea y un modo de recorrido en primera persona, con desplazamiento básico y bloqueo sencillo frente a edificios. Todavía no incluye un avatar visible, animaciones de personaje, sincronización multijugador, NPC con IA, interiores interactivos, economía ni física de vehículos. La ciudad está construida con geometría procedural y materiales generados en el navegador; todavía no utiliza modelos 3D de producción.
 
 La escena carga Three.js desde CDN y fija la versión `0.187.0` para que el resultado no cambie silenciosamente entre visitas. Para distribuir una versión de producción habrá que decidir si se empaqueta la librería y se optimiza la geometría.
 
