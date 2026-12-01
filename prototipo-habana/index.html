@@ -471,7 +471,9 @@
       const zCenter=(GRID_LINES[row]+GRID_LINES[row+1])/2;
       for(let col=0;col<GRID_LINES.length-1;col++) {
         const xCenter=(GRID_LINES[col]+GRID_LINES[col+1])/2;
-        const denseBlock=(row*3+col)%4===0;
+        const mirroredRow=Math.min(row,GRID_LINES.length-2-row);
+        const mirroredCol=Math.min(col,GRID_LINES.length-2-col);
+        const denseBlock=(mirroredRow*3+mirroredCol)%4===0;
         const slots=denseBlock?[-5.0,5.0]:[0];
         slots.forEach((slot,slotIndex)=>{
           const x=xCenter+slot;
@@ -481,7 +483,7 @@
           const height=heights[variation%heights.length];
           const depth=denseBlock?7.2:8.0;
           const color=facadeColors[(variation+row+col*2)%facadeColors.length];
-          const sign=(row+col+slotIndex)%2===0?-1:1;
+          const sign=(mirroredRow+mirroredCol+slotIndex)%2===0?-1:1;
           const building=buildBuilding(x,zCenter,width,height,depth,color,sign,buildingIndex+1);
           // La estructura principal conserva sombra; los detalles pequeños no duplican sombras.
           building.children.forEach((child,index)=>{
@@ -491,7 +493,7 @@
             }
           });
           // Algunos edificios giran para abrir fachadas hacia las calles transversales.
-          if((row+col+slotIndex)%5===0) {
+          if((mirroredRow+mirroredCol+slotIndex)%5===0) {
             orientBuildingAroundAnchor(building,x,zCenter,Math.PI/2);
           }
           buildingIndex++;
