@@ -46,7 +46,7 @@ También se puede servir con cualquier servidor estático.
 
 ## Qué representa
 
-La escena muestra una cuadrícula urbana ficticia inspirada principalmente en Centro Habana. El mapa contiene siete ejes de calles en horizontal y siete en vertical, manzanas repetidas simétricamente, calles transversales y avenidas paralelas que continúan por detrás de las hileras de edificios. Las manzanas tienen densidades distintas y edificios con alturas, anchuras, colores y estilos de fachada diferentes: clásico, Art Déco, moderno y casas de barrio.
+La escena muestra una cuadrícula urbana ficticia inspirada principalmente en Centro Habana. El mapa contiene siete ejes de calles en horizontal y siete en vertical, que forman 36 manzanas. La distribución de las manzanas se refleja simétricamente alrededor del centro, con densidades distintas y calles transversales; las avenidas paralelas continúan por detrás de las hileras de edificios. Los edificios varían en alturas, anchuras, colores y estilos de fachada: clásico, Art Déco, moderno y casas de barrio.
 
 Incluye portales, balcones, rejas, persianas, azoteas, depósitos de agua, tendidos eléctricos, aceras, palmas, comercios y coches clásicos. Se ha añadido actividad ambiental con tráfico en varias calles, peatones, bicicleta, nubes y vegetación animada.
 
