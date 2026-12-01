@@ -46,15 +46,19 @@ También se puede servir con cualquier servidor estático.
 
 ## Qué representa
 
-La escena muestra una cuadrícula urbana ficticia inspirada principalmente en Centro Habana. La ampliación conserva el planteamiento de la primera versión: avenidas paralelas con edificios a ambos lados y calles transversales que conectan el barrio y continúan por detrás de las hileras. El trazado actual contiene cinco avenidas longitudinales y cuatro calles transversales, que organizan 12 manzanas rectangulares. En cada manzana se generan dos filas enfrentadas de cuatro edificios (96 edificios en total). Las fachadas varían en altura, anchura, color y estilo: clásico, Art Déco, moderno y casas de barrio. La distribución es regular y no gira edificios al azar.
+La escena muestra un barrio ficticio inspirado en Centro Habana, ampliado a **30 manzanas**: siete avenidas paralelas y seis calles transversales, con separaciones regulares de 50 unidades. Cada manzana contiene dos hileras de cinco inmuebles, para un total de **300 edificios**. La avenida central es más ancha y tiene una señalización propia; las demás calles alternan ligeras diferencias de pavimento y aceras.
 
-Incluye portales, balcones, rejas, persianas, azoteas, depósitos de agua, tendidos eléctricos, aceras, palmas, comercios y coches clásicos. Se ha añadido actividad ambiental con tráfico en varias calles, peatones, bicicleta, nubes y vegetación animada.
+Las fachadas conservan el estilo 3D de la versión anterior, pero la planta baja ya no repite una misma entrada: hay cinco familias de acceso, entre ellas comercios, portales residenciales, galerías, talleres/almacenes y pequeños negocios familiares. También se añadió una plazoleta vecinal como punto reconocible del barrio.
+
+Las aceras y los bordillos se construyen por tramos, se interrumpen antes de las calzadas transversales y se conectan mediante superficies de esquina. La intención es que no aparezcan franjas de acera cruzando el centro de las calles.
+
+La escena incluye balcones, rejas, persianas, azoteas, depósitos de agua, tendidos eléctricos, palmas, jardineras, farolas, comercios ficticios, vehículos y peatones. Hay 60 peatones ambientales distribuidos por las manzanas; cada uno sigue una ruta cerrada por las aceras y gira al llegar a las esquinas, en vez de avanzar indefinidamente por una línea recta.
 
 Los nombres de comercios y los indicadores de sala son de demostración. No representan empresas reales, jugadores conectados ni datos reales del servidor.
 
 ## Estado y límites
 
-Es una **prueba de dirección artística y navegación**, no una sala multijugador terminada. Incluye una cámara aérea y un modo de recorrido en primera persona, con desplazamiento básico y bloqueo sencillo frente a edificios. Todavía no incluye un avatar visible, animaciones de personaje, sincronización multijugador, NPC con IA, interiores interactivos, economía ni física de vehículos. La ciudad está construida con geometría procedural y materiales generados en el navegador; todavía no utiliza modelos 3D de producción.
+Es una **prueba de dirección artística y navegación**, no una sala multijugador terminada. Incluye una cámara aérea y un modo de recorrido en primera persona, con desplazamiento básico y bloqueo sencillo frente a edificios. Los peatones son animaciones ambientales con recorridos predefinidos, no NPC con IA ni personajes interactivos. Todavía no incluye un avatar visible para el jugador, sincronización multijugador, interiores interactivos, economía ni física de vehículos. La ciudad está construida con geometría procedural y materiales generados en el navegador; todavía no utiliza modelos 3D de producción.
 
 La escena carga Three.js desde CDN y fija la versión `0.187.0` para que el resultado no cambie silenciosamente entre visitas. Para distribuir una versión de producción habrá que decidir si se empaqueta la librería y se optimiza la geometría.
 
