@@ -14,7 +14,10 @@ La escena debe parecer una ciudad habitada, no un decorado vacío: comercios abi
 
 La primera sala toma elementos de Centro Habana y del tejido urbano habanero, sin intentar reproducir un barrio real calle por calle:
 
-- Manzanas relativamente densas y fachadas alineadas.
+- Una cuadrícula urbana de varias manzanas, con calles principales y secundarias en ambas direcciones.
+- Calles paralelas que continúan por detrás de cada hilera de edificios; los edificios no deben cerrar el mapa ni dejar una única avenida aislada.
+- Cruces transversales regulares que conectan las manzanas y generan rutas alternativas.
+- Repetición simétrica de la estructura vial, con variación en parcelas, alturas y fachadas para evitar una ciudad clónica.
 - Edificios de varias plantas, alturas irregulares y mezclas de estilos.
 - Portales y galerías que generan sombra en la planta baja.
 - Balcones, barandas de hierro, rejas, persianas y molduras.
@@ -83,7 +86,7 @@ Estos ejemplos son orientaciones visuales, no diseños de mapa aprobados.
 
 ## 7. Cámara y lectura
 
-La primera prueba utiliza cámara ortográfica con perspectiva isométrica ajustable. Debe permitir:
+La primera prueba utiliza cámara ortográfica con perspectiva isométrica ajustable. La cámara inicial debe mostrar varias manzanas y más de una calle paralela, dejando claro que la ciudad continúa detrás de las fachadas. Debe permitir:
 
 - Entender la distribución del barrio sin perder la sensación de volumen.
 - Girar y acercar la vista para observar edificios, personajes y comercios.
@@ -123,9 +126,11 @@ Los valores de capacidad y rendimiento no se considerarán aprobados hasta medir
 La plantilla visual estará lista para replicarse cuando una sala:
 
 1. Se reconozca como el lugar que representa.
-2. Tenga una paleta equilibrada y una composición coherente.
-3. Se sienta habitada mediante actividad ambiental y objetos cotidianos.
-4. Permita leer calles, edificios, comercios y zonas de trabajo.
+2. Tenga una cuadrícula urbana amplia, con continuidad de calles por delante, detrás y entre bloques.
+3. Las manzanas estén distribuidas de forma coherente y suficientemente simétrica, sin que todas las fachadas sean copias.
+4. Tenga una paleta equilibrada y una composición coherente.
+5. Se sienta habitada mediante actividad ambiental y objetos cotidianos.
+6. Permita leer calles, edificios, comercios y zonas de trabajo.
 5. Mantenga controles cómodos en ordenador y móvil.
 6. Funcione con rendimiento aceptable en equipos modestos.
 7. Pueda ampliarse con nuevos módulos sin rehacer toda la escena.
