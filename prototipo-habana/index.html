@@ -447,8 +447,8 @@
     // Dos hileras de edificios por avenida, igual que en el primer diseño.
     // Cuatro casas por tramo; las calles transversales delimitan manzanas rectangulares.
     let buildingIndex=0;
-    const houseWidth=8.8, houseDepth=4.4;
-    const houseOffsets=[-17.2,-5.7,5.7,17.2];
+    const houseWidth=8.2, houseDepth=4.4;
+    const houseOffsets=[-13,-4.3,4.3,13];
     const heights=[8.2,9.6,11.3,12.8,14.4,10.4,7.7,13.4];
     for(let row=0;row<GRID_LINES.length-1;row++){
       const low=GRID_LINES[row],high=GRID_LINES[row+1];
@@ -536,7 +536,7 @@
     // Vegetación en esquinas libres, sin bloquear portales ni ocupar calzadas.
     GRID_LINES.forEach((zLine,row)=>{
       for(let col=0;col<CROSS_LINES.length-1;col++){
-        const mid=(CROSS_LINES[col]+CROSS_LINES[col+1])/2,side=zLine===0?8.2:7.3;
+        const mid=(CROSS_LINES[col]+CROSS_LINES[col+1])/2,side=zLine===0?6.55:5.65;
         if((row+col)%2===0)makeTree(mid-22,zLine+side,0.72);
         else makeTree(mid+22,zLine-side,0.72);
       }
@@ -544,7 +544,7 @@
     CROSS_LINES.forEach((xLine,col)=>{
       for(let row=0;row<GRID_LINES.length-1;row++){
         const mid=(GRID_LINES[row]+GRID_LINES[row+1])/2;
-        if((row+col)%2===0)makePalm(xLine+(col%2===0?7.3:-7.3),mid,0.68);
+        if((row+col)%2===0)makePalm(xLine+(col%2===0?5.65:-5.65),mid,0.68);
       }
     });
 
@@ -553,7 +553,7 @@
       for(let col=0;col<CROSS_LINES.length-1;col++){
         if((row+col)%2!==0)continue;
         const x=(CROSS_LINES[col]+CROSS_LINES[col+1])/2+(col%2===0?21:-21);
-        const z=zLine+(zLine===0?7.1:6.4);
+        const z=zLine+(zLine===0?6.55:5.65);
         addBox(scene,x,0.24,z,0.76,0.42,0.68,mat('plantPot','#b66d50'));
         addCylinder(scene,x,0.72,z,0.1,0.23,0.7,mat('smallPlant','#4c805a'));
       }
@@ -571,7 +571,7 @@
       return g;
     }
     GRID_LINES.forEach((zLine,row)=>{
-      const side=zLine===0?8.2:7.3;
+      const side=zLine===0?6.55:5.65;
       for(let col=0;col<CROSS_LINES.length-1;col++){
         const mid=(CROSS_LINES[col]+CROSS_LINES[col+1])/2;
         addStreetLamp(mid-22,zLine+side);
@@ -581,7 +581,7 @@
     CROSS_LINES.forEach((xLine,col)=>{
       for(let row=0;row<GRID_LINES.length-1;row++){
         const mid=(GRID_LINES[row]+GRID_LINES[row+1])/2;
-        addStreetLamp(xLine+(col%2===0?7.3:-7.3),mid,Math.PI/2);
+        addStreetLamp(xLine+(col%2===0?5.65:-5.65),mid,Math.PI/2);
       }
     });
 
@@ -593,7 +593,7 @@
         addBox(g,side,0.31,0,0.12,0.56,0.12,mat('benchLeg','#3e4a46'));
       }
     }
-    addBench(31,8.2,Math.PI/2);
+    addBench(31,6.55,Math.PI/2);
 
     // Tendido eléctrico aéreo, presente pero ordenado para no ensuciar la lectura.
     function addCable(a,b,sag=0.7) {
@@ -687,7 +687,7 @@
     const pants=['#405b6e','#4e665c','#594b47','#3f4b60','#59644d','#4d6378','#594d44','#425c5c'];
     GRID_LINES.forEach((zLine,i)=>{
       const segment=i%(CROSS_LINES.length-1);
-      const x=(CROSS_LINES[segment]+CROSS_LINES[segment+1])/2,side=zLine===0?8.2:7.3;
+      const x=(CROSS_LINES[segment]+CROSS_LINES[segment+1])/2,side=zLine===0?6.55:5.65;
       makePerson(x-12,zLine+side,shirts[i%shirts.length],pants[i%pants.length],1,0.55+(i%3)*0.09,'x');
       makePerson(x+12,zLine-side,shirts[(i+3)%shirts.length],pants[(i+3)%pants.length],-1,0.52+(i%2)*0.1,'x');
     });
@@ -732,7 +732,7 @@
     // Baldosas colocadas únicamente sobre las aceras.
     const tileMat=mat('tileLine','#9d927d',0.85);
     for(const zLine of GRID_LINES){
-      const side=zLine===0?8.2:7.3;
+      const side=zLine===0?6.55:5.65;
       for(let x=-72;x<=72;x+=6){
         addBox(scene,x,0.044,zLine+side,0.025,0.012,2.4,tileMat,false,false);
         addBox(scene,x,0.044,zLine-side,0.025,0.012,2.4,tileMat,false,false);
@@ -740,13 +740,13 @@
     }
     for(const xLine of CROSS_LINES){
       for(let z=-56;z<=56;z+=6){
-        addBox(scene,xLine+7.3,0.044,z,2.4,0.012,0.025,tileMat,false,false);
-        addBox(scene,xLine-7.3,0.044,z,2.4,0.012,0.025,tileMat,false,false);
+        addBox(scene,xLine+5.65,0.044,z,2.4,0.012,0.025,tileMat,false,false);
+        addBox(scene,xLine-5.65,0.044,z,2.4,0.012,0.025,tileMat,false,false);
       }
     }
 
     // Un cartel de parada y un banco de transporte local.
-    const stop=new THREE.Group(); stop.position.set(31,8.2,0); scene.add(stop);
+    const stop=new THREE.Group(); stop.position.set(30.65,0,0); scene.add(stop);
     addCylinder(stop,0,1.65,0,0.045,0.055,3.3,mat('stopPost','#40544e'));
     addBox(stop,0,2.96,0,1.55,0.7,0.12,mat('stopSign','#315c5b'));
     addSign(stop,0,2.96,0.08,'PARADA',1,1.28,'#284b4b');
