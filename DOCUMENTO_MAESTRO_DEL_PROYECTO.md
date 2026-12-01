@@ -490,6 +490,14 @@ La dirección visual acordada inicialmente es:
 
 La plataforma objetivo es el navegador web, sin exigir una instalación tradicional. El rendimiento en equipos modestos y conexiones variables será una prioridad.
 
+## 15.1 Primera sala de referencia: La Habana
+
+Se ha creado una primera escena 3D navegable en `prototipo-habana/index.html`, con cámara ortográfica ajustable y una manzana urbana ficticia inspirada en Centro Habana. Incluye fachadas de colores, portales, balcones, rejas, persianas, rótulos ficticios, azoteas, depósitos de agua, tendidos eléctricos, aceras, palmas, comercios, peatones, tráfico, bicicleta, nubes y transición de luz de día a atardecer.
+
+La escena sirve como prueba de dirección artística y como base de una futura biblioteca modular. La guía `SALAS/PLANTILLA_VISUAL_DE_SALAS.md` define qué elementos se comparten y cómo debe diferenciarse la identidad de cada provincia.
+
+**Importante:** es una maqueta visual con actividad ambiental simulada. Todavía no es un mapa multijugador, no tiene controles de personaje, colisiones, IA, interiores interactivos ni sincronización. Los datos de sala que aparecen en la interfaz son ilustrativos. No se debe considerar cerrada la cámara ni el rendimiento hasta probarlo en dispositivos reales.
+
 El estilo exacto, la cámara definitiva, el nivel de realismo y los requisitos de dispositivos deberán validarse con prototipos.
 
 # 16. Arquitectura técnica: hipótesis inicial, no decisión cerrada
@@ -567,11 +575,12 @@ El desarrollo debe hacerse por etapas, validando cada bloque antes de ampliar el
 **Criterio de salida:** visión coherente, alcance inicial y decisiones técnicas documentadas.
 
 ## Fase 1 — Prueba técnica del mundo web
-- Crear una escena 3D pequeña.
-- Probar cámara, movimiento y controles.
-- Medir rendimiento en navegador.
-- Probar conexión y sincronización de varios jugadores.
-- Evaluar Three.js y alternativas.
+- Primera escena 3D de referencia de La Habana: `prototipo-habana/`.
+- Definir una plantilla visual compartida para las salas: `SALAS/PLANTILLA_VISUAL_DE_SALAS.md`.
+- Probar cámara y controles de observación en escritorio y móvil.
+- Añadir actividad ambiental básica (peatones, tráfico, vegetación y cielo animados).
+- Siguiente: control de personaje, colisiones, optimización, pruebas de rendimiento y conexión multijugador.
+- Comparar Three.js y alternativas con pruebas técnicas reales.
 
 **Criterio de salida:** prototipo navegable y multijugador básico medido.
 
