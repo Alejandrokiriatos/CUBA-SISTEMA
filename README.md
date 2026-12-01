@@ -1,37 +1,53 @@
 # CUBA: SISTEMA — prototipo inicial
 
-Primera base ejecutable del juego: aplicación web con API de servidor, registro, inicio de sesión, personaje persistente y sesiones almacenadas en SQLite.
+Primera versión ejecutable de la **Etapa 1**: interfaz web, API de servidor, registro, inicio/cierre de sesión y personaje persistente.
 
 ## Requisitos
 - Node.js 22 o superior
 - npm
 
-## Ejecutar en desarrollo
+## Ejecutar
 ```bash
 npm install
 npm run dev
 ``
-Abrir `http://localhost:3000` (la interfaz web se incorporará en el siguiente bloque). La API queda disponible en `/api`.
+Abrir `http://localhost:3000`.
 
-## Comprobación
+## Compilar y ejecutar
 ```bash
-curl http://localhost:3000/api/health
+npm run typecheck
+npm run build
+npm start
 ``
 
-## Endpoints iniciales
-- `POST /api/auth/register` — { "email": "...", "password": "..." }
-- `POST /api/auth/login` — inicia sesión.
-- `GET /api/auth/me` — cuenta y personaje autenticados.
-- `POST /api/auth/logout` — cierra la sesión actual.
-- `PATCH /api/character` — { "displayName": "..." }
-- `GET /api/world/summary` — resumen inicial del mundo.
+## API inicial
+- `GET /api/health` — estado del servidor.
+- `POST /api/auth/register` — { "email": "...", "password": "..." }.
+- `POST /api/auth/login` — inicio de sesión.
+- `GET /api/auth/me` — cuenta y personaje de la sesión.
+- `POST /api/auth/logout` — cierre de sesión.
+- `PATCH /api/character` — { "displayName": "..." }.
+- `GET /api/world/summary` — resumen inicial del mundo (requiere sesión).
 
 ## Decisiones técnicas
-- TypeScript + Fastify para el servidor.
-- SQLite en desarrollo, con WAL y claves foráneas; el diseño de repositorios permitirá migrar a PostgreSQL cuando se prepare un entorno multiinstancia.
-- Contraseñas con Argon2id.
-- Tokens de sesión aleatorios, guardados como hash y con expiración.
-- La identidad y el personaje se guardan en servidor. El navegador no puede asignar IDs ni modificar el estado directamente.
+- TypeScript + Fastify.
+- SQLite con WAL y claves foráneas para el prototipo local.
+- Argon2id para contraseñas.
+- Tokens aleatorios de sesión; la base de datos almacena su hash, no el token.
+- Cookie HttpOnly, SameSite=Lax y Secure en producción.
+- La identidad y el personaje se validan y guardan en servidor.
 
-## Estado
-Etapa 1 en construcción. Esto es una base de backend, no una versión pública ni un servidor preparado todavía para miles de jugadores. Antes de desplegar en producción se añadirán límites de peticiones, verificación de correo, recuperación segura, protección CSRF/origen, migraciones versionadas, pruebas automatizadas y PostgreSQL.
+## Estado real
+- [x] Estructura inicial del servidor.
+- [x] Registro y autenticación.
+- [x] Sesiones persistentes con expiración.
+- [x] Creación automática del personaje inicial.
+- [x] Cambio de nombre del personaje.
+- [x] Interfaz web adaptable de acceso y perfil.
+- [x] Registro de auditoría básico.
+- [ ] Pruebas automatizadas de API y concurrencia.
+- [ ] Recuperación/verificación de correo y límites antiabuso.
+- [ ] PostgreSQL para despliegue multiinstancia.
+- [ ] Primera presencia multijugador en tiempo real.
+
+**Importante:** esto es un prototipo de desarrollo, no un servidor público preparado para miles de jugadores. SQLite es únicamente la base local inicial; antes de ejecutar varias instancias se migrará a PostgreSQL y se añadirán controles de producción.
