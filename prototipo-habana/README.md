@@ -5,9 +5,11 @@ Este directorio contiene la primera escena 3D navegable de **CUBA: SISTEMA**. La
 ## Abrir la escena
 
 ### Vista publicada
-Cuando el flujo de GitHub Pages termine correctamente, la escena estará disponible en:
+La dirección prevista es:
 
 https://alejandrokiriatos.github.io/CUBA-SISTEMA/
+
+**Configuración inicial pendiente:** GitHub no permitió que el token del flujo crease por sí solo el sitio Pages. Para activar la publicación una sola vez, entra en **Settings → Pages → Build and deployment**, selecciona **GitHub Actions** como origen y guarda. Después abre **Actions** y vuelve a ejecutar el flujo fallido. Los siguientes cambios en `prototipo-habana/` se publicarán automáticamente.
 
 El estado de publicación se puede comprobar en la pestaña **Actions** del repositorio.
 
