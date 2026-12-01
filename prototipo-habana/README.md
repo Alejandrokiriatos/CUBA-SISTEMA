@@ -4,12 +4,19 @@ Este directorio contiene la primera escena 3D navegable de **CUBA: SISTEMA**. La
 
 ## Abrir la escena
 
-### Vista publicada
-La dirección prevista es:
+### Abrir la escena ahora
+Vista interactiva de desarrollo:
+
+https://raw.githack.com/Alejandrokiriatos/CUBA-SISTEMA/main/prototipo-habana/index.html
+
+Este visor externo puede mostrar una confirmación antes de ejecutar el HTML. Es un servicio gratuito ajeno a GitHub y no ofrece garantía formal de disponibilidad; está pensado para revisar la escena mientras se desarrolla. Los cambios de la rama principal se reflejan tras actualizar su caché.
+
+### Publicación propia en GitHub Pages (opcional)
+La dirección prevista sería:
 
 https://alejandrokiriatos.github.io/CUBA-SISTEMA/
 
-**Configuración inicial pendiente:** GitHub no permitió que el token del flujo crease por sí solo el sitio Pages. Para activar la publicación una sola vez, entra en **Settings → Pages → Build and deployment**, selecciona **GitHub Actions** como origen y guarda. Después abre **Actions** y vuelve a ejecutar el flujo fallido. Los siguientes cambios en `prototipo-habana/` se publicarán automáticamente.
+Para activarla una sola vez, entra en **Settings → Pages → Build and deployment**, selecciona **GitHub Actions** como origen y guarda. Después abre **Actions** y ejecuta manualmente «Publicar prototipo visual de La Habana». El flujo está preparado, pero el token conectado no tiene permiso para crear el sitio Pages por primera vez.
 
 El estado de publicación se puede comprobar en la pestaña **Actions** del repositorio.
 
