@@ -52,11 +52,12 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Inventario personal por pilas y entrega local de objetos entre contactos, con límites y protección contra duplicados.
 - Catálogo inicial de empresas públicas, solicitudes de empleo, aprobación administrativa, turnos y pagos de nómina.
 - Incidencias eléctricas y de red móvil por localidad que empleados cualificados pueden reparar con aportaciones registradas durante turnos.
-- Mercado local con inventario de tiendas compartido por localidad, compras con cargo bancario y actualización transaccional del stock/inventario.
+- Mercado local con inventario de tiendas compartido por localidad, pagos desde banco o efectivo y actualización transaccional del stock/inventario.
+- Negocios privados con solicitud de licencia, revisión administrativa, invitaciones de personal y aportes de capital a una caja empresarial.
 - Interfaz de Mercado accesible desde la navegación principal y desde la aplicación Mercado del teléfono.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
-La mensajería directa, el banco inicial, las entregas de inventario y las solicitudes de empleo ya tienen operaciones conectadas. Llamadas, SMS independientes, turnos laborales, nóminas y consumo de objetos todavía están pendientes.
+La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas todavía no venden ni registran gastos; los roles de empleados son informativos por ahora. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
 
 ## API
 
@@ -97,9 +98,21 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 
 ### Mercado local
 - `GET /api/market` — tiendas, productos, stock compartido de la localidad y recibos recientes.
-- `POST /api/market/purchase` — comprar: `{ "itemId": "agua-embotellada", "quantity": 2, "idempotencyKey": "compra-unica-0001" }`.
+- `POST /api/market/purchase` — comprar desde banco o efectivo:
+  `{ "itemId": "agua-embotellada", "quantity": 2, "paymentMethod": "bank", "idempotencyKey": "compra-unica-0001" }`.
+  Para efectivo, `paymentMethod` se establece en `"cash"`.
 - `POST /api/admin/market/restock` — reponer stock y opcionalmente ajustar el precio, protegido por `WORLD_ADMIN_TOKEN`.
 
+### Empresas privadas
+- `GET /api/businesses` — solicitudes, negocios activos, rol, invitaciones y caja empresarial.
+- `POST /api/businesses/apply` — solicitar licencia: `{ "name": "Mi negocio", "type": "local", "sector": "commerce", "description": "..." }`.
+- `POST /api/admin/businesses/review` — aprobar/rechazar una solicitud, protegido por `WORLD_ADMIN_TOKEN`.
+- `POST /api/businesses/:businessId/invitations` — invitar a un contacto como `worker`, `cashier` o `manager`.
+- `POST /api/business-invitations/:invitationId/respond` — aceptar/rechazar: `{ "decision": "accept" }`.
+- `POST /api/businesses/:businessId/capital` — aportar capital desde el banco personal:
+  `{ "amountCents": 1500, "note": "Capital inicial", "idempotencyKey": "capital-unico-0001" }`.
+
+En esta primera versión solo el propietario puede invitar personal y aportar capital. Los empleados todavía no tienen permisos operativos sobre la caja.
 ### Cajero automático
 - `GET /api/atm` — disponibilidad del cajero en la localidad actual y requisitos de conexión.
 - `POST /api/atm/operate` — depósito o retiro: `{ "operation": "deposit", "amountCents": 2000, "idempotencyKey": "atm-unico-0001" }`.
@@ -142,6 +155,6 @@ Las rutas protegidas requieren una sesión iniciada.
 
 Este es un prototipo local/de desarrollo, no un servidor público preparado para miles de jugadores.
 
-La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. La mensajería y las notificaciones de lectura usan solicitudes HTTP periódicas, no WebSockets. No hay llamadas reales, SMS independientes, formación ni ascensos. Los turnos iniciales, la nómina y la reparación de averías eléctricas/móviles por contribución de empleados ya se registran en el servidor. El mercado local permite compras persistentes con stock compartido por localidad; la reposición sigue siendo administrativa y no hay proveedores NPC ni negocios privados. La red inicial dispone de un cajero por capital provincial y otro en Nueva Gerona; cada operación requiere teléfono encendido y red móvil. Todavía no hay cajeros en municipios secundarios ni pagos en efectivo en las tiendas. La carga funciona por ahora en la vivienda inicial de Centro Habana; el apagón simulado desconecta ese cargador. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
+La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. La mensajería y las notificaciones de lectura usan solicitudes HTTP periódicas, no WebSockets. No hay llamadas reales, SMS independientes, formación ni ascensos. Los turnos iniciales, la nómina y la reparación de averías eléctricas/móviles por contribución de empleados ya se registran en el servidor. El mercado local permite compras persistentes con stock compartido por localidad y pagos desde banco o efectivo; la reposición sigue siendo administrativa y no hay proveedores NPC. La base de empresas privadas ya permite solicitudes, aprobación, invitaciones y aportes de capital, pero todavía no registra ventas, gastos, nóminas privadas ni permisos configurables por rol. La red inicial dispone de un cajero por capital provincial y otro en Nueva Gerona; cada operación requiere teléfono encendido y red móvil. Todavía no hay cajeros en municipios secundarios ni pagos en efectivo en las tiendas. La carga funciona por ahora en la vivienda inicial de Centro Habana; el apagón simulado desconecta ese cargador. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
 
 Consulta el [estado detallado de interfaces y sistemas](INTERFACES/ESTADO_ACTUAL.md) y el [plan maestro de 10 etapas](INTERFACES/PLAN_MAESTRO_10_ETAPAS.md).
