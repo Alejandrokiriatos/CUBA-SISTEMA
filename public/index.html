@@ -444,6 +444,20 @@
               </section>
 
               <section class="business-tool-card">
+                <div class="business-panel-heading"><div><p class="eyebrow">CONTABILIDAD</p><h4>Registrar gasto</h4></div></div>
+                <form id="business-expense-form">
+                  <label>Importe (CUP)
+                    <input id="business-expense-amount" type="number" inputmode="decimal" min="0.01" max="1000000" step="0.01" placeholder="0,00" required>
+                  </label>
+                  <label>Motivo del gasto
+                    <input id="business-expense-note" type="text" minlength="3" maxlength="120" placeholder="Ej. Compra de suministros" required>
+                  </label>
+                  <button class="primary-button" id="business-expense-submit" type="submit">Pagar desde la caja <span aria-hidden="true">→</span></button>
+                  <p class="feedback" id="business-expense-feedback" role="status" aria-live="polite"></p>
+                </form>
+              </section>
+
+              <section class="business-tool-card">
                 <div class="business-panel-heading"><div><p class="eyebrow">EQUIPO</p><h4>Invitar empleado</h4></div></div>
                 <form id="business-invite-form">
                   <label>Ciudadano
