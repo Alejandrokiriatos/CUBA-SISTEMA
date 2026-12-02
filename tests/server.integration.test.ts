@@ -943,6 +943,9 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(cashBusinessPurchase.json().cashCents, 0);
   assert.equal(cashBusinessPurchase.json().bankCents, 7000);
 
+  // Replenish one unit only for the insufficient-cash edge case so stock validation does not mask the balance check.
+  db.prepare("UPDATE business_inventory SET quantity = 1 WHERE business_id = ? AND item_id = 'kit-herramientas'")
+    .run(businessId);
   const businessPurchaseInsufficientCash = await request(
     "POST",
     "/api/business-market/purchase",
@@ -957,6 +960,8 @@ test("two accounts share server-managed presence, travel and phone charging rule
   );
   assert.equal(businessPurchaseInsufficientCash.statusCode, 409);
   assert.match(businessPurchaseInsufficientCash.json().error, /efectivo/);
+  db.prepare("UPDATE business_inventory SET quantity = 0 WHERE business_id = ? AND item_id = 'kit-herramientas'")
+    .run(businessId);
 
   const carolInventoryAfterPurchase = await request("GET", "/api/inventory", carol.cookie);
   assert.equal(carolInventoryAfterPurchase.json().items.find((item: { id: string }) => item.id === "kit-herramientas").quantity, 3);
