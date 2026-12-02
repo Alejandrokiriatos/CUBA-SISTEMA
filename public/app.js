@@ -3422,7 +3422,9 @@ function startPresenceStream() {
 async function syncPresence() {
   try {
     await heartbeatPresence();
-    if (presenceEventSource && presenceEventSource.readyState === EventSource.OPEN) {
+    if (window.EventSource
+        && presenceEventSource
+        && presenceEventSource.readyState === window.EventSource.OPEN) {
       return;
     }
     const data = await api("/api/presence/locality");
@@ -3863,7 +3865,11 @@ setInterval(() => {
 }, 15_000);
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && !gamePanel.classList.contains("hidden")) {
+  if (document.visibilityState === "hidden") {
+    stopPresenceStream();
+    return;
+  }
+  if (!gamePanel.classList.contains("hidden")) {
     if (!presenceEventSource || presenceEventSource.readyState === EventSource.CLOSED) {
       startPresenceStream();
     }
