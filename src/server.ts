@@ -1491,14 +1491,14 @@ app.get("/api/market", async (request, reply) => {
   });
 
   const purchases = db.prepare(`SELECT id, shop_id, item_id, quantity, unit_price_cents,
-      total_price_cents, created_at
+      total_price_cents, payment_method, created_at
     FROM market_transactions
     WHERE character_id = ?
     ORDER BY created_at DESC
     LIMIT 15`)
     .all(session.character.id) as {
       id: string; shop_id: string; item_id: string; quantity: number;
-      unit_price_cents: number; total_price_cents: number; created_at: string;
+      unit_price_cents: number; total_price_cents: number; payment_method: "bank" | "cash"; created_at: string;
     }[];
 
   return {
@@ -1517,6 +1517,7 @@ app.get("/api/market", async (request, reply) => {
       quantity: purchase.quantity,
       unitPriceCents: purchase.unit_price_cents,
       totalPriceCents: purchase.total_price_cents,
+      paymentMethod: purchase.payment_method,
       createdAt: purchase.created_at
     }))
   };
@@ -1525,6 +1526,7 @@ app.get("/api/market", async (request, reply) => {
 app.post<{ Body: {
   itemId?: string;
   quantity?: number;
+  paymentMethod?: string;
   idempotencyKey?: string;
 } }>("/api/market/purchase", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
@@ -1532,24 +1534,27 @@ app.post<{ Body: {
 
   const itemId = String(request.body?.itemId ?? "").trim();
   const quantity = request.body?.quantity;
+  const paymentMethod = String(request.body?.paymentMethod ?? "bank");
   const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
   const product = findMarketProduct(itemId);
   if (!product) return reply.code(400).send({ error: "Este producto no está disponible en el mercado." });
   if (!Number.isSafeInteger(quantity) || Number(quantity) < 1 || Number(quantity) > product.stackLimit)
     return reply.code(400).send({ error: "La cantidad no es válida para este producto." });
+  if (paymentMethod !== "bank" && paymentMethod !== "cash")
+    return reply.code(400).send({ error: "Selecciona un método de pago válido." });
   if (suppliedKey.length < 8 || suppliedKey.length > 100)
     return reply.code(400).send({ error: "No se pudo validar la clave de compra." });
 
   const idempotencyKey = "market:" + session.character.id + ":" + suppliedKey;
   const previous = db.prepare(`SELECT id, province_id, locality_id, shop_id, item_id,
-      quantity, unit_price_cents, total_price_cents
+      quantity, unit_price_cents, total_price_cents, payment_method
     FROM market_transactions WHERE idempotency_key = ?`)
     .get(idempotencyKey) as {
       id: string; province_id: string; locality_id: string; shop_id: string; item_id: string;
-      quantity: number; unit_price_cents: number; total_price_cents: number;
+      quantity: number; unit_price_cents: number; total_price_cents: number; payment_method: "bank" | "cash";
     } | undefined;
   if (previous) {
-    if (previous.item_id !== itemId || previous.quantity !== quantity || previous.shop_id !== product.shopId)
+    if (previous.item_id !== itemId || previous.quantity !== quantity || previous.shop_id !== product.shopId || previous.payment_method !== paymentMethod)
       return reply.code(409).send({ error: "La clave de esta compra ya se utilizó con otros datos." });
     const wallet = ensureWallet(session.character.id);
     const stock = db.prepare(`SELECT stock FROM locality_market_stock
@@ -1557,8 +1562,8 @@ app.post<{ Body: {
       .get(previous.province_id, previous.locality_id, previous.shop_id, previous.item_id) as { stock: number } | undefined;
     return {
       ok: true, replayed: true, transactionId: previous.id,
-      itemId, quantity, totalPriceCents: previous.total_price_cents,
-      bankCents: wallet.bank_cents, remainingStock: stock?.stock ?? 0
+      itemId, quantity, totalPriceCents: previous.total_price_cents, paymentMethod,
+      bankCents: wallet.bank_cents, cashCents: wallet.cash_cents, remainingStock: stock?.stock ?? 0
     };
   }
 
@@ -1596,12 +1601,13 @@ app.post<{ Body: {
       transactionId: string;
       remainingStock: number;
       bankCents: number;
+      cashCents: number;
     } => {
-      const duplicate = db.prepare(`SELECT id, item_id, quantity, total_price_cents
+      const duplicate = db.prepare(`SELECT id, item_id, quantity, total_price_cents, payment_method
         FROM market_transactions WHERE idempotency_key = ?`)
-        .get(idempotencyKey) as { id: string; item_id: string; quantity: number; total_price_cents: number } | undefined;
+        .get(idempotencyKey) as { id: string; item_id: string; quantity: number; total_price_cents: number; payment_method: "bank" | "cash" } | undefined;
       if (duplicate) {
-        if (duplicate.item_id !== itemId || duplicate.quantity !== quantity)
+        if (duplicate.item_id !== itemId || duplicate.quantity !== quantity || duplicate.payment_method !== paymentMethod)
           throw new Error("IDEMPOTENCY_CONFLICT");
         const wallet = ensureWallet(session.character!.id);
         const currentStock = db.prepare(`SELECT stock FROM locality_market_stock
@@ -1611,14 +1617,18 @@ app.post<{ Body: {
           replayed: true,
           transactionId: duplicate.id,
           remainingStock: currentStock?.stock ?? 0,
-          bankCents: wallet.bank_cents
+          bankCents: wallet.bank_cents,
+          cashCents: wallet.cash_cents
         };
       }
 
       ensureWallet(session.character!.id);
-      const debit = db.prepare("UPDATE player_wallets SET bank_cents = bank_cents - ?, updated_at = ? WHERE character_id = ? AND bank_cents >= ?")
-        .run(totalPriceCents, timestamp, session.character!.id, totalPriceCents);
-      if (debit.changes !== 1) throw new Error("INSUFFICIENT_FUNDS");
+      const debit = paymentMethod === "bank"
+        ? db.prepare("UPDATE player_wallets SET bank_cents = bank_cents - ?, updated_at = ? WHERE character_id = ? AND bank_cents >= ?")
+            .run(totalPriceCents, timestamp, session.character!.id, totalPriceCents)
+        : db.prepare("UPDATE player_wallets SET cash_cents = cash_cents - ?, updated_at = ? WHERE character_id = ? AND cash_cents >= ?")
+            .run(totalPriceCents, timestamp, session.character!.id, totalPriceCents);
+      if (debit.changes !== 1) throw new Error(paymentMethod === "bank" ? "INSUFFICIENT_BANK" : "INSUFFICIENT_CASH");
 
       const stockDebit = db.prepare(`UPDATE locality_market_stock
         SET stock = stock - ?, updated_at = ?
@@ -1637,11 +1647,11 @@ app.post<{ Body: {
 
       db.prepare(`INSERT INTO market_transactions
         (id, idempotency_key, character_id, province_id, locality_id, shop_id, item_id,
-          quantity, unit_price_cents, total_price_cents, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          quantity, unit_price_cents, total_price_cents, payment_method, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(transactionId, idempotencyKey, session.character!.id, character.province_id,
           character.locality_id, product.shopId, itemId, quantity, stock.unit_price_cents,
-          totalPriceCents, timestamp);
+          totalPriceCents, paymentMethod, timestamp);
 
       const wallet = ensureWallet(session.character!.id);
       const remainingStock = db.prepare(`SELECT stock FROM locality_market_stock
@@ -1652,22 +1662,26 @@ app.post<{ Body: {
         replayed: false,
         transactionId,
         remainingStock: remainingStock.stock,
-        bankCents: wallet.bank_cents
+        bankCents: wallet.bank_cents,
+        cashCents: wallet.cash_cents
       };
     });
 
     const result = purchase();
     audit(session.account.id, result.replayed ? "market.purchase_replayed" : "market.purchase_completed", {
-      transactionId: result.transactionId, itemId, quantity, totalPriceCents
+      transactionId: result.transactionId, itemId, quantity, totalPriceCents, paymentMethod
     });
     return reply.code(result.replayed ? 200 : 201).send({
       ok: true, replayed: result.replayed, transactionId: result.transactionId,
-      itemId, quantity, totalPriceCents, bankCents: result.bankCents,
+      itemId, quantity, totalPriceCents, paymentMethod,
+      bankCents: result.bankCents, cashCents: result.cashCents,
       remainingStock: result.remainingStock, createdAt: timestamp
     });
   } catch (error) {
-    if (error instanceof Error && error.message === "INSUFFICIENT_FUNDS")
+    if (error instanceof Error && error.message === "INSUFFICIENT_BANK")
       return reply.code(409).send({ error: "No tienes saldo bancario suficiente para esta compra." });
+    if (error instanceof Error && error.message === "INSUFFICIENT_CASH")
+      return reply.code(409).send({ error: "No tienes efectivo suficiente para esta compra." });
     if (error instanceof Error && error.message === "MARKET_OUT_OF_STOCK")
       return reply.code(409).send({ error: "La tienda no tiene existencias suficientes." });
     if (error instanceof Error && error.message === "INVENTORY_STACK_FULL")
