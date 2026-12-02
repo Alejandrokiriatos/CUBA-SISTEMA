@@ -241,6 +241,26 @@ app.get("/api/world/services", async (request, reply) => {
     electricityStabilityPercent: services.electricity_stability_percent,
     gridHealthPercent: services.grid_health_percent,
     electricityDemandPercent: services.demand_percent,
+    powerSystem: {
+      plantName: services.power_plant_name,
+      plantType: services.power_plant_type,
+      capacityMw: services.power_capacity_mw,
+      outputMw: services.power_output_mw,
+      loadMw: services.power_load_mw,
+      supplyPercent: services.power_supply_percent,
+      conditionPercent: services.power_condition_percent,
+      fuelReserveHours: services.power_fuel_reserve_hours,
+      fuelCapacityHours: services.power_fuel_capacity_hours
+    },
+    localGrid: {
+      substationName: services.substation_name,
+      feederName: services.feeder_name,
+      transformerName: services.transformer_name,
+      healthPercent: services.distribution_health_percent,
+      substationHealthPercent: services.substation_health_percent,
+      feederHealthPercent: services.feeder_health_percent,
+      transformerHealthPercent: services.transformer_health_percent
+    },
     mobileNetworkAvailable: Boolean(services.mobile_network_available),
     internetAvailable: Boolean(services.internet_available),
     internetQualityPercent: services.internet_quality_percent,
@@ -250,6 +270,19 @@ app.get("/api/world/services", async (request, reply) => {
     towerHealthPercent: services.tower_health_percent,
     backhaulHealthPercent: services.backhaul_health_percent,
     towerBackupPercent: services.tower_backup_percent,
+    telecomProvider: {
+      name: services.telecom_provider_name,
+      backboneName: services.telecom_backbone_name,
+      backboneHealthPercent: services.telecom_backbone_health_percent,
+      capacityGbps: services.telecom_capacity_gbps,
+      estimatedLoadGbps: services.telecom_estimated_load_gbps,
+      loadPercent: services.telecom_load_percent,
+      latencyFloorMs: services.telecom_latency_floor_ms,
+      accessNodeName: services.access_node_name,
+      towerName: services.tower_name,
+      towerCount: services.tower_count,
+      fiberRouteKm: services.fiber_route_km
+    },
     environment: {
       condition: services.condition,
       label: weatherConditionLabel(services.condition),
@@ -425,6 +458,47 @@ app.post<{ Body: {
     internetAvailable: Boolean(services.internet_available),
     internetQualityPercent: services.internet_quality_percent,
     impact: services.environmental_impact
+  };
+});
+
+app.post<{ Body: {
+  provinceId?: string;
+  fuelHours?: number;
+}>}>("/api/admin/province-power/refuel", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Control de generación eléctrica no habilitado." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "");
+  const fuelHours = request.body?.fuelHours;
+  const { PROVINCES } = await import("./world-data.js");
+  if (!PROVINCES.some((province) => province.id === provinceId))
+    return reply.code(400).send({ error: "La provincia indicada no existe." });
+  if (!Number.isSafeInteger(fuelHours) || Number(fuelHours) < 1 || Number(fuelHours) > 240)
+    return reply.code(400).send({ error: "fuelHours debe ser un número entero entre 1 y 240." });
+
+  const timestamp = now();
+  const result = db.prepare(`UPDATE province_power_systems
+    SET fuel_reserve_hours = MIN(fuel_capacity_hours, fuel_reserve_hours + ?), updated_at = ?
+    WHERE province_id = ?`)
+    .run(Number(fuelHours), timestamp, provinceId);
+  if (result.changes !== 1)
+    return reply.code(404).send({ error: "No existe una central eléctrica registrada para esa provincia." });
+
+  const plant = db.prepare(`SELECT plant_name, fuel_reserve_hours, fuel_capacity_hours,
+      condition_percent FROM province_power_systems WHERE province_id = ?`)
+    .get(provinceId) as {
+      plant_name: string; fuel_reserve_hours: number; fuel_capacity_hours: number; condition_percent: number;
+    };
+  audit(null, "province.power_refueled", { provinceId, fuelHoursAdded: fuelHours });
+  return {
+    ok: true,
+    provinceId,
+    plantName: plant.plant_name,
+    fuelReserveHours: plant.fuel_reserve_hours,
+    fuelCapacityHours: plant.fuel_capacity_hours,
+    conditionPercent: plant.condition_percent
   };
 });
 
