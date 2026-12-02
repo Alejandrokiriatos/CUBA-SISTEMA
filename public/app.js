@@ -84,6 +84,7 @@ function setScreen(name) {
     loadContacts();
     loadEconomy();
     loadInventory();
+    loadAtm();
   }
 }
 
@@ -842,9 +843,13 @@ async function loadEconomy() {
       const details = document.createElement("span");
       details.className = "transaction-details";
       const title = document.createElement("strong");
-      title.textContent = transaction.direction === "outgoing"
-        ? "Enviado a " + transaction.otherPlayer
-        : transaction.kind === "grant" ? "Abono del sistema" : "Recibido de " + transaction.otherPlayer;
+      title.textContent = transaction.kind === "deposit"
+        ? "Depósito en cajero"
+        : transaction.kind === "withdraw"
+          ? "Retiro de efectivo"
+          : transaction.direction === "outgoing"
+            ? "Enviado a " + transaction.otherPlayer
+            : transaction.kind === "grant" ? "Abono del sistema" : "Recibido de " + transaction.otherPlayer;
       const note = document.createElement("small");
       const date = new Date(transaction.createdAt);
       const time = Number.isNaN(date.getTime())
@@ -869,6 +874,79 @@ async function loadEconomy() {
     list.append(message);
   }
 }
+
+const pendingAtmKeys = new Map();
+
+async function loadAtm() {
+  try {
+    const data = await api("/api/atm");
+    const locationName = data.atm?.name || "Cajero automático";
+    $("#atm-location-name").textContent = locationName;
+    $("#atm-location-note").textContent = data.available
+      ? "Disponible en tu localidad"
+      : (data.reason || "Servicio no disponible");
+    $("#atm-service-state").textContent = data.available ? "Disponible" : "No disponible";
+    $("#atm-service-state").classList.toggle("available", Boolean(data.available));
+    $("#atm-service-state").classList.toggle("unavailable", !data.available);
+    $("#atm-submit").disabled = !data.available;
+    return data;
+  } catch (error) {
+    $("#atm-service-state").textContent = "Sin conexión";
+    $("#atm-service-state").classList.remove("available");
+    $("#atm-service-state").classList.add("unavailable");
+    $("#atm-location-note").textContent = error.message || "No se pudo consultar el cajero.";
+    $("#atm-submit").disabled = true;
+    return null;
+  }
+}
+
+$("#refresh-atm").addEventListener("click", loadAtm);
+
+$("#atm-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const operation = $("#atm-operation").value;
+  const amount = Number($("#atm-amount").value);
+  const amountCents = Math.round(amount * 100);
+  if (!Number.isFinite(amount) || !Number.isSafeInteger(amountCents) || amountCents < 100) {
+    $("#atm-feedback").textContent = "Introduce un importe válido de al menos 1 CUP.";
+    return;
+  }
+
+  const keyId = operation + ":" + amountCents;
+  let idempotencyKey = pendingAtmKeys.get(keyId);
+  if (!idempotencyKey) {
+    idempotencyKey = crypto.randomUUID?.()
+      || ("atm-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+    pendingAtmKeys.set(keyId, idempotencyKey);
+  }
+
+  const button = $("#atm-submit");
+  button.disabled = true;
+  $("#atm-feedback").style.color = "var(--muted)";
+  $("#atm-feedback").textContent = operation === "deposit"
+    ? "Registrando depósito..."
+    : "Procesando retiro...";
+  try {
+    const result = await api("/api/atm/operate", {
+      method: "POST",
+      body: JSON.stringify({ operation, amountCents, idempotencyKey })
+    });
+    pendingAtmKeys.delete(keyId);
+    $("#atm-feedback").style.color = "var(--mint)";
+    $("#atm-feedback").textContent = result.replayed
+      ? "La operación ya estaba registrada; no se volvió a ejecutar."
+      : operation === "deposit"
+        ? "Depósito realizado. El efectivo se añadió a tu cuenta bancaria."
+        : "Retiro completado. El dinero está disponible en efectivo.";
+    $("#atm-amount").value = "";
+    await Promise.allSettled([loadEconomy(), loadAtm()]);
+  } catch (error) {
+    $("#atm-feedback").style.color = "var(--danger)";
+    $("#atm-feedback").textContent = error.message || "No se pudo completar la operación.";
+    if (!(error instanceof TypeError)) pendingAtmKeys.delete(keyId);
+    button.disabled = false;
+  }
+});
 
 $("#bank-transfer-form").addEventListener("submit", async (event) => {
   event.preventDefault();
