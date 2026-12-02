@@ -1498,6 +1498,8 @@ app.get("/api/presence/stream", async (request, reply) => {
   let closed = false;
   let updateTimer: NodeJS.Timeout | null = null;
   let pingTimer: NodeJS.Timeout | null = null;
+  let lastServicesSignature = "";
+  let lastAlertsSignature = "";
   const cleanup = () => {
     if (closed) return;
     closed = true;
@@ -1537,6 +1539,56 @@ app.get("/api/presence/stream", async (request, reply) => {
         cleanup();
         response.end();
         return;
+      }
+
+      const servicesSignature = JSON.stringify({
+        electricity: network.electricity_available,
+        mobile: network.mobile_network_available,
+        internet: network.internet_available,
+        internetQuality: network.internet_quality_percent,
+        gridHealth: network.grid_health_percent,
+        towerHealth: network.tower_health_percent,
+        backhaulHealth: network.backhaul_health_percent,
+        towerBackup: network.tower_backup_percent,
+        demand: network.demand_percent,
+        weather: network.condition,
+        temperature: network.temperature_c,
+        wind: network.wind_kmh,
+        rainfall: network.rainfall_mm_per_hour,
+        powerFuel: network.power_fuel_reserve_hours,
+        powerSupply: network.power_supply_percent,
+        providerLoad: network.telecom_load_percent,
+        outageReason: network.outage_reason
+      });
+      if (servicesSignature !== lastServicesSignature) {
+        lastServicesSignature = servicesSignature;
+        send("services", {
+          provinceId: character.province_id,
+          localityId: character.locality_id,
+          refreshedAt: now()
+        });
+      }
+
+      const incidentCutoff = new Date(Date.now() - 10 * 60_000).toISOString();
+      const incidents = db.prepare(`SELECT id, service_type, status, completed_work,
+          required_work, resolved_at
+        FROM locality_service_incidents
+        WHERE province_id = ? AND locality_id = ?
+          AND (status = 'open' OR resolved_at >= ?)
+        ORDER BY created_at DESC LIMIT 12`)
+        .all(character.province_id, character.locality_id, incidentCutoff) as Array<{
+          id: string; service_type: string; status: string; completed_work: number;
+          required_work: number; resolved_at: string | null;
+        }>;
+      const alertsSignature = JSON.stringify(incidents);
+      if (alertsSignature !== lastAlertsSignature) {
+        lastAlertsSignature = alertsSignature;
+        send("alerts", {
+          provinceId: character.province_id,
+          localityId: character.locality_id,
+          activeCount: incidents.filter((incident) => incident.status === "open").length,
+          refreshedAt: now()
+        });
       }
 
       const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
