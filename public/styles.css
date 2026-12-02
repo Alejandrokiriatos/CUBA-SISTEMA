@@ -713,3 +713,41 @@ input:focus, select:focus { border-color: var(--mint); }
 }
 .charge-button.charging { border-color: rgba(134,173,255,.35); background: rgba(40,61,91,.38); color: #a9c5ff; }
 .charge-button:disabled { opacity: .38; cursor: not-allowed; }
+
+
+.explorer-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 20px 0 9px; }
+.explorer-heading .eyebrow { margin: 0; }
+.region-tabs { display: flex; flex-wrap: wrap; gap: 7px; }
+.region-tab {
+  min-height: 36px;
+  padding: 8px 11px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0c1724;
+  color: #a9bacb;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.region-tab.active { border-color: rgba(120,223,189,.4); background: rgba(23,61,56,.55); color: var(--mint); }
+.province-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 10px 0 16px; }
+.province-card {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #101c2a;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.province-card strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.province-card small { color: #8296aa; font-size: 9px; }
+.province-card.selected { border-color: rgba(120,223,189,.55); background: rgba(23,61,56,.28); }
+.province-card.selected strong { color: var(--mint); }
+@media (max-width: 520px) {
+  .province-list { grid-template-columns: 1fr; }
+  .region-tab { flex: 1 1 30%; }
+}
