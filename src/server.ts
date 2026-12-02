@@ -343,6 +343,8 @@ app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/travel", 
   if (!origin) return reply.code(404).send({ error: "Personaje no encontrado." });
   if (origin.province_id === provinceId && origin.locality_id === localityId)
     return reply.code(400).send({ error: "Ya te encuentras en ese destino." });
+  // Apply any charging/consumption accumulated before departure, then disconnect the home charger.
+  updatePhoneBattery(origin.id);
   const durationSeconds = getTravelDurationSeconds(origin.province_id, provinceId);
   const departure = new Date();
   const arrival = new Date(departure.getTime() + durationSeconds * 1000);
