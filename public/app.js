@@ -328,6 +328,10 @@ function renderContacts() {
   unreadBadge.textContent = unreadTotal > 99 ? "99+" : String(unreadTotal);
   unreadBadge.classList.toggle("hidden", unreadTotal === 0);
   unreadBadge.setAttribute("aria-label", unreadTotal + " mensajes sin leer");
+  const phoneUnreadBadge = $("#phone-unread-badge");
+  phoneUnreadBadge.textContent = unreadTotal > 99 ? "99+" : String(unreadTotal);
+  phoneUnreadBadge.classList.toggle("hidden", unreadTotal === 0);
+  phoneUnreadBadge.setAttribute("aria-label", unreadTotal + " mensajes sin leer");
   if (!contacts.length) {
     const empty = document.createElement("p");
     empty.className = "presence-empty";
