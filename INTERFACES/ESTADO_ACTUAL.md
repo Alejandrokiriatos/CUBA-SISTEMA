@@ -385,7 +385,7 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 - El panel muestra incidencias activas y reparaciones recientes de la localidad, con progreso y estado restaurado/en curso/pendiente.
 - El panel de logística energética muestra las últimas entregas de combustible realizadas por transportistas de esa provincia, con nombre del ciudadano, cantidad y hora.
 - Cada incidencia abierta permite saltar a Empleo para consultar las tareas; la autorización real para reparar sigue validándose en el servidor.
-- La caché PWA se actualiza al cambiar la interfaz; esta rama usa la versión v13 tras los ajustes del panel de Servicios y logística.
+- La caché PWA se actualiza al cambiar la interfaz; esta rama usa la versión v14 tras añadir mantenimiento preventivo a la interfaz de Empleo.
 
 
 
