@@ -324,6 +324,16 @@ async function loadFuelLogistics() {
     setInfrastructureText("fuel-delivery-capacity",
       Math.max(0, Math.floor(data.maxDeliveryHours ?? 0)) + " h por entrega");
     setInfrastructureText("fuel-terminal-name", data.terminalName || "Terminal nacional de combustible");
+    const routeStage = data.cargoHours > 0 && data.atDepot && data.unloadCapacityHours > 0
+      ? "PASO 3 · DESCARGAR EN DEPÓSITO"
+      : data.cargoHours > 0 && !data.atDepot
+        ? "PASO 2 · VIAJAR AL DESTINO"
+        : data.atDepot && data.depotStockHours > 0 && data.maxDeliveryHours > 0
+          ? "PASO 4 · ABASTECER CENTRAL"
+          : data.atTerminal
+            ? "PASO 1 · CARGAR EN MATANZAS"
+            : "RUTA DE ABASTECIMIENTO";
+    setInfrastructureText("fuel-route-stage", routeStage);
     setInfrastructureText("fuel-terminal-stock",
       Math.floor(data.terminalStockHours ?? 0) + " / " + (data.terminalCapacityHours ?? "—") + " h");
     setInfrastructureText("fuel-truck-cargo", Math.floor(data.cargoHours ?? 0) + " / 24 h");
