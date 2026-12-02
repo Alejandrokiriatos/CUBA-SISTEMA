@@ -1477,6 +1477,108 @@ app.get("/api/presence/locality", async (request, reply) => {
   };
 });
 
+// Server-sent events keep the local player list fresh without polling the
+// locality endpoint from every browser every few seconds.
+app.get("/api/presence/stream", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character)
+    return reply.code(401).send({ error: "Inicia sesión para recibir presencia en tiempo real." });
+
+  const characterId = session.character.id;
+  const response = reply.raw;
+  reply.hijack();
+  response.writeHead(200, {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache, no-transform",
+    "Connection": "keep-alive",
+    "X-Accel-Buffering": "no"
+  });
+  response.write("retry: 10000\n\n");
+
+  let closed = false;
+  let updateTimer: NodeJS.Timeout | null = null;
+  let pingTimer: NodeJS.Timeout | null = null;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    if (updateTimer) clearInterval(updateTimer);
+    if (pingTimer) clearInterval(pingTimer);
+  };
+  const send = (event: string, payload: unknown) => {
+    if (closed || response.destroyed || response.writableEnded) return;
+    response.write("event: " + event + "\n");
+    response.write("data: " + JSON.stringify(payload) + "\n\n");
+  };
+
+  const publishPresence = () => {
+    if (closed || response.destroyed || response.writableEnded) return;
+    try {
+      const travel = refreshTravel(characterId);
+      if (travel.status === "in_transit") {
+        send("presence", { scope: "travel", onlineCount: 0, refreshedAt: now(), players: [] });
+        return;
+      }
+
+      const character = db.prepare("SELECT id, province_id, locality_id FROM characters WHERE id = ?")
+        .get(characterId) as { id: string; province_id: string; locality_id: string } | undefined;
+      if (!character) {
+        send("network", { available: false, reason: "Personaje no encontrado." });
+        cleanup();
+        response.end();
+        return;
+      }
+
+      const network = getLocalityInfrastructure(character.province_id, character.locality_id);
+      if (!network.internet_available) {
+        send("network", {
+          available: false,
+          reason: network.outage_reason || "La conexión a internet de la localidad está interrumpida."
+        });
+        cleanup();
+        response.end();
+        return;
+      }
+
+      const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+      const onlineCount = db.prepare(`SELECT COUNT(*) AS count
+        FROM player_presence WHERE province_id = ? AND locality_id = ? AND last_seen >= ?`)
+        .get(character.province_id, character.locality_id, cutoff) as { count: number };
+      const rows = db.prepare(`SELECT c.id, c.display_name, p.last_seen
+        FROM player_presence p JOIN characters c ON c.id = p.character_id
+        WHERE p.province_id = ? AND p.locality_id = ? AND p.last_seen >= ?
+        ORDER BY p.last_seen DESC LIMIT 30`)
+        .all(character.province_id, character.locality_id, cutoff) as
+        { id: string; display_name: string; last_seen: string }[];
+
+      send("presence", {
+        scope: "locality",
+        onlineCount: onlineCount.count,
+        refreshedAt: now(),
+        players: rows.map((player) => ({
+          id: player.id,
+          displayName: player.display_name,
+          lastSeen: player.last_seen,
+          isSelf: player.id === character.id
+        }))
+      });
+    } catch (error) {
+      request.log.error(error);
+      send("network", { available: false, reason: "Se perdió la actualización de presencia." });
+      cleanup();
+      response.end();
+    }
+  };
+
+  response.on("close", cleanup);
+  updateTimer = setInterval(publishPresence, 5_000);
+  pingTimer = setInterval(() => {
+    if (!closed && !response.destroyed && !response.writableEnded)
+      response.write(": keepalive\\n\\n");
+  }, 15_000);
+  publishPresence();
+});
+
+
 type WalletRow = {
   character_id: string;
   cash_cents: number;
