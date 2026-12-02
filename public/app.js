@@ -300,7 +300,8 @@ async function loadFuelLogistics() {
   try {
     const data = await api("/api/world/fuel-logistics");
     setInfrastructureText("fuel-logistics-role",
-      data.canDeliver ? "Transportista habilitado" : "Logística provincial");
+      (data.atDepot ? "En el depósito" : "Depósito provincial")
+      + " · " + (data.depotLocalityName || "Capital provincial"));
     setInfrastructureText("fuel-depot-name", data.depotName || "Depósito provincial");
     setInfrastructureText("fuel-plant-name", data.plantName || "Central generadora");
     setInfrastructureText("fuel-depot-stock",
