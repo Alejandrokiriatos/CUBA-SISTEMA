@@ -439,6 +439,36 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
     && !alreadyLoadedThisShift && loadCapacity > 0 && travel.status !== "in_transit");
   const canUnloadCargo = Boolean(qualified && atDepot && elapsedSeconds >= 60
     && !alreadyUnloadedThisShift && unloadCapacity > 0 && travel.status !== "in_transit");
+  const loadReason = travel.status === "in_transit"
+    ? "No puedes cargar combustible mientras viajas."
+    : !qualified
+      ? "Necesitas el empleo y turno activo de transportista de combustible."
+      : !atTerminal
+        ? "Debes acudir al terminal nacional de importación en Matanzas."
+        : alreadyLoadedThisShift
+          ? "Ya cargaste combustible durante este turno."
+          : elapsedSeconds < 60
+            ? "Completa un minuto de turno para cargar el camión."
+            : !terminal || terminal.stock_hours <= 0
+              ? "El terminal nacional no tiene combustible disponible."
+              : cargoHours >= 24
+                ? "El camión ya lleva su carga máxima de 24 horas."
+                : "Puedes cargar hasta " + loadCapacity + " horas.";
+  const unloadReason = travel.status === "in_transit"
+    ? "No puedes descargar combustible mientras viajas."
+    : !qualified
+      ? "Necesitas el empleo y turno activo de transportista de combustible."
+      : !atDepot
+        ? "Debes acudir al depósito de la capital provincial de destino."
+        : !cargoHours
+          ? "El camión está vacío; recoge combustible en el terminal de Matanzas."
+          : alreadyUnloadedThisShift
+            ? "Ya descargaste combustible durante este turno."
+            : elapsedSeconds < 60
+              ? "Completa un minuto de turno para descargar."
+              : unloadCapacity <= 0
+                ? "El depósito provincial está lleno."
+                : "Puedes descargar hasta " + unloadCapacity + " horas.";
   const recentDeliveries = db.prepare(`SELECT d.id, d.fuel_hours, d.delivered_at, c.display_name
     FROM province_fuel_deliveries d
     JOIN characters c ON c.id = d.character_id
@@ -495,6 +525,8 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
     unloadCapacityHours: unloadCapacity,
     canLoadCargo,
     canUnloadCargo,
+    loadReason,
+    unloadReason,
     alreadyLoadedThisShift,
     alreadyUnloadedThisShift,
     recentDeliveries: recentDeliveries.map((delivery) => ({
