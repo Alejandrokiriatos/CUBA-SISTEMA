@@ -345,6 +345,76 @@ app.get("/api/world/service-alerts", async (request, reply) => {
   };
 });
 
+app.get("/api/world/infrastructure-overview", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character)
+    return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  refreshTravel(session.character.id);
+  const { PROVINCES } = await import("./world-data.js");
+  const provinces = PROVINCES.map((province) => {
+    const localities = province.localities.map((locality) => {
+      const services = getLocalityInfrastructure(province.id, locality.id);
+      return {
+        id: locality.id,
+        name: locality.name,
+        kind: locality.kind,
+        electricityAvailable: Boolean(services.electricity_available),
+        electricityStabilityPercent: services.electricity_stability_percent,
+        gridHealthPercent: services.grid_health_percent,
+        internetAvailable: Boolean(services.internet_available),
+        internetQualityPercent: services.internet_quality_percent,
+        networkMode: services.network_mode,
+        towerBackupPercent: services.tower_backup_percent,
+        weatherLabel: weatherConditionLabel(services.condition),
+        temperatureC: services.temperature_c,
+        outageReason: services.outage_reason
+      };
+    });
+    const first = getLocalityInfrastructure(province.id, province.localities[0].id);
+    const electricityOnline = localities.filter((place) => place.electricityAvailable).length;
+    const internetOnline = localities.filter((place) => place.internetAvailable).length;
+    return {
+      id: province.id,
+      name: province.name,
+      region: province.region,
+      localityCount: localities.length,
+      electricityOnline,
+      electricityOutages: localities.length - electricityOnline,
+      internetOnline,
+      internetOutages: localities.length - internetOnline,
+      powerSystem: {
+        plantName: first.power_plant_name,
+        capacityMw: first.power_capacity_mw,
+        outputMw: first.power_output_mw,
+        loadMw: first.power_load_mw,
+        supplyPercent: first.power_supply_percent,
+        fuelReserveHours: first.power_fuel_reserve_hours,
+        conditionPercent: first.power_condition_percent
+      },
+      telecomProvider: {
+        name: first.telecom_provider_name,
+        backboneHealthPercent: first.telecom_backbone_health_percent,
+        capacityGbps: first.telecom_capacity_gbps
+      },
+      localities
+    };
+  });
+
+  return {
+    updatedAt: now(),
+    summary: {
+      provinceCount: provinces.length,
+      localityCount: provinces.reduce((sum, province) => sum + province.localityCount, 0),
+      electricityOnline: provinces.reduce((sum, province) => sum + province.electricityOnline, 0),
+      internetOnline: provinces.reduce((sum, province) => sum + province.internetOnline, 0),
+      electricityOutages: provinces.reduce((sum, province) => sum + province.electricityOutages, 0),
+      internetOutages: provinces.reduce((sum, province) => sum + province.internetOutages, 0)
+    },
+    provinces
+  };
+});
+
 app.post<{ Body: {
   provinceId?: string;
   localityId?: string;
