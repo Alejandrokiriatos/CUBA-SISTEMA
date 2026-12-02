@@ -277,6 +277,8 @@ app.get("/api/world/services", async (request, reply) => {
       capacityGbps: services.telecom_capacity_gbps,
       estimatedLoadGbps: services.telecom_estimated_load_gbps,
       loadPercent: services.telecom_load_percent,
+      congestionFactor: services.telecom_congestion_factor,
+      congestionLatencyPenaltyMs: services.telecom_congestion_latency_ms,
       latencyFloorMs: services.telecom_latency_floor_ms,
       accessNodeName: services.access_node_name,
       towerName: services.tower_name,
