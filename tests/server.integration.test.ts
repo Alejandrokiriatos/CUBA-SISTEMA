@@ -302,6 +302,39 @@ test("two accounts share server-managed presence, travel and phone charging rule
   });
   assert.equal(identityTransfer.statusCode, 403);
 
+  const fillBobStack = await app.inject({
+    method: "POST",
+    url: "/api/admin/inventory/grant",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      characterId: bob.session.character.id,
+      itemId: "agua-embotellada",
+      quantity: 48,
+      idempotencyKey: "fill-bob-water-stack-0001"
+    }
+  });
+  assert.equal(fillBobStack.statusCode, 200);
+  assert.equal(fillBobStack.json().quantity, 50);
+  const stackLimitTransfer = await request("POST", "/api/inventory/transfer", alice.cookie, {
+    recipientId: bob.session.character.id,
+    itemId: "agua-embotellada",
+    quantity: 1,
+    idempotencyKey: "alice-water-stack-limit-0001"
+  });
+  assert.equal(stackLimitTransfer.statusCode, 409);
+  const aliceAfterStackLimit = await request("GET", "/api/inventory", alice.cookie);
+  assert.equal(aliceAfterStackLimit.json().items.find((item: { id: string }) => item.id === "agua-embotellada").quantity, 3);
+
+  db.prepare("UPDATE characters SET locality_id = 'vedado' WHERE id = ?").run(bob.session.character.id);
+  const remoteLocalityTransfer = await request("POST", "/api/inventory/transfer", alice.cookie, {
+    recipientId: bob.session.character.id,
+    itemId: "agua-embotellada",
+    quantity: 1,
+    idempotencyKey: "alice-water-different-locality-0001"
+  });
+  assert.equal(remoteLocalityTransfer.statusCode, 409);
+  db.prepare("UPDATE characters SET locality_id = 'centro-habana' WHERE id = ?").run(bob.session.character.id);
+
   // Drain a test character's battery, connect the starter-home charger and
   // move the persisted timestamp back to verify server-calculated charging.
   db.prepare("UPDATE player_phones SET battery_percent = 45, last_battery_update = ?, is_powered_on = 1 WHERE character_id = ?")
