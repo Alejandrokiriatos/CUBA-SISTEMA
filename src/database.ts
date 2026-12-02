@@ -220,3 +220,34 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_inventory_transactions_recipient
     ON inventory_transactions(recipient_character_id, created_at);
 `);
+
+
+// Initial public-sector recruitment module.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS job_applications (
+    id TEXT PRIMARY KEY,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    company_id TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    message TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending', 'approved', 'rejected', 'withdrawn')),
+    applied_at TEXT NOT NULL,
+    reviewed_at TEXT,
+    review_note TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_job_applications_character
+    ON job_applications(character_id, applied_at);
+  CREATE INDEX IF NOT EXISTS idx_job_applications_status
+    ON job_applications(status, applied_at);
+
+  CREATE TABLE IF NOT EXISTS player_employments (
+    character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    company_id TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active'
+      CHECK (status IN ('active', 'terminated')),
+    hired_at TEXT NOT NULL,
+    terminated_at TEXT
+  );
+`);
