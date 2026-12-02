@@ -32,6 +32,8 @@ let activePhoneApp = null;
 let lastArrivalNotice = "";
 let lastKnownLocation = "";
 let pendingFuelDeliveryKey = null;
+let pendingFuelTerminalLoadKey = null;
+let pendingFuelDepotUnloadKey = null;
 
 const landing = $("#landing");
 const gamePanel = $("#game-panel");
@@ -310,6 +312,34 @@ async function loadFuelLogistics() {
       Math.floor(data.plantFuelReserveHours ?? 0) + " / " + (data.plantFuelCapacityHours ?? "—") + " h");
     setInfrastructureText("fuel-delivery-capacity",
       Math.max(0, Math.floor(data.maxDeliveryHours ?? 0)) + " h por entrega");
+    setInfrastructureText("fuel-terminal-stock",
+      Math.floor(data.terminalStockHours ?? 0) + " / " + (data.terminalCapacityHours ?? "—") + " h");
+    setInfrastructureText("fuel-truck-cargo", Math.floor(data.cargoHours ?? 0) + " / 24 h");
+
+    const loadInput = $("#fuel-cargo-load-hours");
+    const loadMaximum = Math.max(1, Math.min(24, Math.floor(data.loadCapacityHours ?? 0)));
+    if (loadInput) {
+      loadInput.max = String(loadMaximum);
+      if (Number(loadInput.value) > loadMaximum) loadInput.value = String(loadMaximum);
+    }
+    const loadButton = $("#fuel-cargo-load-submit");
+    const unloadButton = $("#fuel-cargo-unload-submit");
+    if (loadButton) loadButton.disabled = !data.canLoadCargo;
+    if (unloadButton) unloadButton.disabled = !data.canUnloadCargo;
+    setInfrastructureText("fuel-cargo-load-reason",
+      data.canLoadCargo
+        ? "Estás en el terminal de Matanzas. Puedes cargar hasta " + data.loadCapacityHours + " horas."
+        : data.atTerminal
+          ? "Para cargar necesitas empleo, turno activo y un minuto de trabajo en el terminal."
+          : "Debes acudir al terminal nacional de Matanzas para recoger combustible.");
+    setInfrastructureText("fuel-cargo-unload-reason",
+      data.canUnloadCargo
+        ? "Depósito de destino disponible: puedes descargar " + data.unloadCapacityHours + " horas."
+        : !data.cargoHours
+          ? "Tu camión está vacío. Carga combustible en el terminal nacional."
+          : !data.atDepot
+            ? "Viaja a la capital de la provincia donde deseas abastecer el depósito."
+            : "Para descargar necesitas turno activo, un minuto de trabajo y espacio en el depósito.");
 
     const history = $("#fuel-delivery-history");
     if (history) {
@@ -354,6 +384,10 @@ async function loadFuelLogistics() {
     return data;
   } catch (error) {
     if (button) button.disabled = true;
+    const loadButton = $("#fuel-cargo-load-submit");
+    const unloadButton = $("#fuel-cargo-unload-submit");
+    if (loadButton) loadButton.disabled = true;
+    if (unloadButton) unloadButton.disabled = true;
     setInfrastructureText("fuel-logistics-role", "No disponible");
     setInfrastructureText("fuel-logistics-reason", error.message || "No se pudo consultar la logística.");
     if (feedback) feedback.textContent = error.message || "No se pudo consultar la logística energética.";
@@ -3560,6 +3594,67 @@ function updateDeviceClock() {
 }
 
 $("#services-refresh")?.addEventListener("click", () => loadInfrastructureDetails());
+
+$("#fuel-cargo-load-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("#fuel-cargo-load-submit");
+  const feedback = $("#fuel-cargo-feedback");
+  const fuelHours = Number($("#fuel-cargo-load-hours").value);
+  if (!Number.isSafeInteger(fuelHours) || fuelHours < 1 || fuelHours > 24) {
+    feedback.textContent = "Selecciona entre 1 y 24 horas para cargar.";
+    return;
+  }
+  button.disabled = true;
+  feedback.textContent = "Cargando el camión en el terminal nacional...";
+  if (!pendingFuelTerminalLoadKey) {
+    pendingFuelTerminalLoadKey = globalThis.crypto?.randomUUID
+      ? globalThis.crypto.randomUUID()
+      : "fuel-load-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+  }
+  try {
+    const result = await api("/api/jobs/fuel-cargo/load", {
+      method: "POST",
+      body: JSON.stringify({ fuelHours, idempotencyKey: pendingFuelTerminalLoadKey })
+    });
+    pendingFuelTerminalLoadKey = null;
+    feedback.textContent = "Camión cargado: +" + result.fuelHoursLoaded
+      + " h. Carga total: " + result.cargoHours + " h. Termina el turno y viaja al depósito de destino.";
+    await loadInfrastructureDetails();
+  } catch (error) {
+    feedback.textContent = error.message || "No se pudo cargar el camión.";
+    await loadFuelLogistics();
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#fuel-cargo-unload-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("#fuel-cargo-unload-submit");
+  const feedback = $("#fuel-cargo-feedback");
+  button.disabled = true;
+  feedback.textContent = "Descargando combustible en el depósito provincial...";
+  if (!pendingFuelDepotUnloadKey) {
+    pendingFuelDepotUnloadKey = globalThis.crypto?.randomUUID
+      ? globalThis.crypto.randomUUID()
+      : "fuel-unload-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+  }
+  try {
+    const result = await api("/api/jobs/fuel-cargo/unload", {
+      method: "POST",
+      body: JSON.stringify({ idempotencyKey: pendingFuelDepotUnloadKey })
+    });
+    pendingFuelDepotUnloadKey = null;
+    feedback.textContent = "Descarga completada: +" + result.fuelHoursDelivered
+      + " h al depósito. Quedan " + result.truckCargoRemainingHours + " h en el camión.";
+    await loadInfrastructureDetails();
+  } catch (error) {
+    feedback.textContent = error.message || "No se pudo descargar el combustible.";
+    await loadFuelLogistics();
+  } finally {
+    button.disabled = false;
+  }
+});
 $("#fuel-delivery-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = $("#fuel-delivery-submit");
