@@ -340,7 +340,19 @@ function renderContacts() {
     return;
   }
 
-  for (const contact of contacts) {
+  const query = $("#contact-search").value.trim().toLocaleLowerCase("es");
+  const visibleContacts = contacts.filter((contact) =>
+    contact.displayName.toLocaleLowerCase("es").includes(query)
+  );
+  if (!visibleContacts.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "No hay contactos que coincidan con esa búsqueda.";
+    list.append(empty);
+    return;
+  }
+
+  for (const contact of visibleContacts) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "contact-item" + (selectedContactId === contact.id ? " active" : "");
@@ -427,6 +439,7 @@ async function loadConversation() {
 }
 
 $("#refresh-contacts").addEventListener("click", loadContacts);
+$("#contact-search").addEventListener("input", renderContacts);
 
 $("#chat-form").addEventListener("submit", async (event) => {
   event.preventDefault();
