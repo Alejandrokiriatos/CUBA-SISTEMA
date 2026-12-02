@@ -204,11 +204,14 @@ async function loadServices() {
       : (services.outageReason || "La red eléctrica está interrumpida");
     $("#home-network").textContent = !internetAvailable ? "Sin internet"
       : services.internetMode + " · " + networkQualityPercent + "%";
+    const internetReason = String(services.outageReason || "")
+      .split(" · ")
+      .find((part) => part.startsWith("Internet:"));
     $("#home-network-note").textContent = internetAvailable
       ? services.downloadMbps + " Mbps · latencia " + services.latencyMs + " ms"
-      : mobileNetworkAvailable
+      : internetReason || (mobileNetworkAvailable
         ? "La antena sigue encendida, pero no puede transportar datos."
-        : (services.outageReason || "Sin señal en esta localidad");
+        : "Sin señal en esta localidad");
 
     const environment = services.environment || {};
     $("#home-weather").textContent = environment.label || "Sin datos";
