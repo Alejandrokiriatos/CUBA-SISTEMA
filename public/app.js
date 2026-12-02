@@ -1665,15 +1665,17 @@ function renderBusinessLedger(business) {
     const copy = document.createElement("div");
     copy.className = "business-ledger-copy";
     const title = document.createElement("strong");
-    title.textContent = transaction.kind === "capital_contribution" ? "Aporte de capital" : transaction.kind;
+    title.textContent = transaction.kind === "capital_contribution" ? "Aporte de capital"
+      : transaction.kind === "expense" ? "Gasto de empresa" : "Venta";
     const detail = document.createElement("small");
     detail.textContent = (transaction.note || "Movimiento empresarial") + " · "
       + new Date(transaction.createdAt).toLocaleString("es-ES");
     copy.append(title, detail);
     info.append(copy);
     const amount = document.createElement("span");
-    amount.className = "business-ledger-amount";
-    amount.textContent = "+" + formatCUP(transaction.amountCents);
+    const debit = transaction.kind === "expense";
+    amount.className = "business-ledger-amount" + (debit ? " debit" : "");
+    amount.textContent = (debit ? "−" : "+") + formatCUP(transaction.amountCents);
     row.append(info, amount);
     list.append(row);
   });
