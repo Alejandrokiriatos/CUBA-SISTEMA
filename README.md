@@ -52,7 +52,7 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Inventario personal por pilas y entrega local de objetos entre contactos, con límites y protección contra duplicados.
 - Catálogo de empresas públicas, solicitudes de empleo, aprobación administrativa, turnos, pagos de nómina y una empresa provincial de logística energética con entregas de combustible.
 - Clima local simulado (tormenta, lluvia, calor, nubes y despejado) que afecta la demanda eléctrica, el tendido, las antenas y los enlaces de internet.
-- Una central generadora por provincia, con capacidad en MW, estado de mantenimiento y reserva de combustible; la generación compartida se compara con la demanda agregada de sus localidades.
+- Una central generadora por provincia, con capacidad en MW, estado de mantenimiento y reserva de combustible; la generación compartida se compara con la demanda agregada de sus localidades. La demanda también aumenta con negocios locales/digitales activos, jugadores conectados y tiendas públicas.
 - Red eléctrica desglosada por localidad: subestación, alimentador y transformador con salud independiente; tormentas y sobrecargas desgastan esos activos.
 - Operadores provinciales de telecomunicaciones, anillos troncales de fibra, nodos locales, estaciones de radio y rutas de fibra hasta las antenas.
 - La falta de combustible reduce la capacidad de generación y puede provocar un apagón; la saturación estimada del proveedor se muestra junto a su capacidad.
