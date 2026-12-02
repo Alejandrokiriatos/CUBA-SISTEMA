@@ -51,6 +51,14 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(firstAliceHeartbeat.statusCode, 200);
   assert.equal(firstBobHeartbeat.statusCode, 200);
 
+  const forbiddenTeleport = await request("POST", "/api/world/location", alice.cookie, {
+    provinceId: "matanzas",
+    localityId: "varadero"
+  });
+  assert.equal(forbiddenTeleport.statusCode, 410);
+  const initialLocation = await request("GET", "/api/world/location", alice.cookie);
+  assert.equal(initialLocation.json().locality.id, "centro-habana");
+
   const sameLocality = await request("GET", "/api/presence/locality", alice.cookie);
   assert.equal(sameLocality.statusCode, 200);
   assert.equal(sameLocality.json().onlineCount, 2);
@@ -551,6 +559,21 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const presenceDuringTrip = await request("GET", "/api/presence/locality", alice.cookie);
   assert.equal(presenceDuringTrip.json().scope, "travel");
 
+  const aliceSendDuringTrip = await request("POST", "/api/messages", alice.cookie, {
+    recipientId: bob.session.character.id,
+    text: "No debería poder escribir desde el viaje."
+  });
+  assert.equal(aliceSendDuringTrip.statusCode, 409);
+  const bobMessageDuringTravel = await request("POST", "/api/messages", bob.cookie, {
+    recipientId: aliceId,
+    text: "Te escribo mientras estás de camino."
+  });
+  assert.equal(bobMessageDuringTravel.statusCode, 200, bobMessageDuringTravel.body);
+  assert.equal(bobMessageDuringTravel.json().message.status, "sent");
+  assert.equal(bobMessageDuringTravel.json().message.deliveredAt, null);
+  const aliceReadDuringTrip = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
+  assert.equal(aliceReadDuringTrip.statusCode, 409);
+
   const bobAfterDeparture = await request("GET", "/api/presence/locality", bob.cookie);
   assert.equal(bobAfterDeparture.json().onlineCount, 1);
   assert.equal(bobAfterDeparture.json().players[0].displayName, "Nuevo ciudadano");
@@ -558,9 +581,24 @@ test("two accounts share server-managed presence, travel and phone charging rule
   // Complete the trip deterministically without making the test sleep.
   db.prepare("UPDATE player_travel SET arrival_at = ? WHERE character_id = ?")
     .run(new Date(Date.now() - 1_000).toISOString(), aliceId);
+  // A location query completes the trip and must use the destination, not the
+  // stale session snapshot or the origin locality's roster.
+  const destinationBeforeHeartbeat = await request("GET", "/api/presence/locality", alice.cookie);
+  assert.equal(destinationBeforeHeartbeat.json().scope, "locality");
+  assert.equal(destinationBeforeHeartbeat.json().onlineCount, 0);
+
   const arrivalHeartbeat = await request("POST", "/api/presence/heartbeat", alice.cookie);
   assert.equal(arrivalHeartbeat.statusCode, 200);
   assert.equal(arrivalHeartbeat.json().scope, "locality");
+
+  const aliceReadsAfterArrival = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
+  assert.equal(aliceReadsAfterArrival.statusCode, 200, aliceReadsAfterArrival.body);
+  const deliveredAfterArrival = aliceReadsAfterArrival.json().messages.at(-1);
+  assert.equal(deliveredAfterArrival.text, "Te escribo mientras estás de camino.");
+  assert.ok(deliveredAfterArrival.deliveredAt);
+  assert.ok(deliveredAfterArrival.readAt);
+  const bobSeesReadAfterArrival = await request("GET", "/api/messages/" + aliceId, bob.cookie);
+  assert.ok(bobSeesReadAfterArrival.json().messages.at(-1).readAt);
 
   const aliceAtDestination = await request("GET", "/api/presence/locality", alice.cookie);
   assert.equal(aliceAtDestination.json().onlineCount, 1);
