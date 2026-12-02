@@ -1,53 +1,85 @@
-# CUBA: SISTEMA — prototipo inicial
+# CUBA: SISTEMA
 
-Primera versión ejecutable de la **Etapa 1**: interfaz web, API de servidor, registro, inicio/cierre de sesión y personaje persistente.
+Prototipo web de un mundo social y económico multijugador inspirado en la Cuba contemporánea ficticia. El desarrollo prioriza interfaces funcionales y sistemas de servidor antes de ampliar el entorno 3D.
 
-## Requisitos
-- Node.js 22 o superior
-- npm
+## Ejecutar localmente
 
-## Ejecutar
+Requisitos: Node.js 22 o superior y npm.
+
 ```bash
 npm install
 npm run dev
-``
-Abrir `http://localhost:3000`.
+```
 
-## Compilar y ejecutar
+Abre `http://localhost:3000`.
+
+## Comprobar y compilar
+
 ```bash
+npm test
 npm run typecheck
 npm run build
 npm start
-``
+```
 
-## API inicial
+La base SQLite local se crea en `data/cuba-sistema.sqlite`. Se puede cambiar mediante la variable de entorno `DATABASE_PATH`.
+
+## Funciones conectadas actualmente
+
+- Registro, inicio y cierre de sesión.
+- Sesión persistente y personaje inicial.
+- Cambio de nombre del personaje.
+- Catálogo inicial de 16 territorios (15 provincias y la Isla de la Juventud).
+- Selección de localidad y viajes con tiempo controlado por el servidor.
+- Teléfono básico con encendido/apagado y batería persistente.
+- Presencia inicial de jugadores por localidad mediante señales periódicas.
+- Aplicación web instalable (PWA) con caché de interfaz estática.
+
+La interfaz muestra también las próximas secciones. Chat, llamadas, SMS e inventario todavía no tienen operaciones jugables.
+
+## API
+
+### Salud y cuenta
 - `GET /api/health` — estado del servidor.
-- `POST /api/auth/register` — { "email": "...", "password": "..." }.
+- `POST /api/auth/register` — registro: `{ "email": "...", "password": "..." }`.
 - `POST /api/auth/login` — inicio de sesión.
 - `GET /api/auth/me` — cuenta y personaje de la sesión.
 - `POST /api/auth/logout` — cierre de sesión.
-- `PATCH /api/character` — { "displayName": "..." }.
-- `GET /api/world/summary` — resumen inicial del mundo (requiere sesión).
+- `PATCH /api/character` — cambio de nombre: `{ "displayName": "..." }`.
 
-## Decisiones técnicas
-- TypeScript + Fastify.
+### Mundo y viajes
+- `GET /api/world/summary` — resumen y presencia provincial.
+- `GET /api/world/provinces` — catálogo de provincias y localidades.
+- `GET /api/world/location` — ubicación actual del personaje.
+- `POST /api/travel` — iniciar viaje a un destino válido.
+- `GET /api/travel` — estado y hora estimada de llegada.
+
+### Teléfono y presencia
+- `GET /api/phone` — modelo, batería y aplicaciones disponibles.
+- `POST /api/phone/power` — encender/apagar: `{ "poweredOn": true }`.
+- `POST /api/presence/heartbeat` — señal de conexión del personaje.
+- `GET /api/presence/locality` — ciudadanos activos de la misma localidad.
+
+Las rutas protegidas requieren una sesión iniciada.
+
+## Decisiones técnicas actuales
+
+- TypeScript y Fastify.
 - SQLite con WAL y claves foráneas para el prototipo local.
 - Argon2id para contraseñas.
-- Tokens aleatorios de sesión; la base de datos almacena su hash, no el token.
+- Tokens de sesión aleatorios; la base de datos conserva su hash, no el token.
 - Cookie HttpOnly, SameSite=Lax y Secure en producción.
-- La identidad y el personaje se validan y guardan en servidor.
+- Ubicación, viaje, batería y presencia se validan en el servidor.
+- Los datos de API no se sirven desde la caché del service worker.
 
-## Estado real
-- [x] Estructura inicial del servidor.
-- [x] Registro y autenticación.
-- [x] Sesiones persistentes con expiración.
-- [x] Creación automática del personaje inicial.
-- [x] Cambio de nombre del personaje.
-- [x] Interfaz web adaptable de acceso y perfil.
-- [x] Registro de auditoría básico.
-- [ ] Pruebas automatizadas de API y concurrencia.
-- [ ] Recuperación/verificación de correo y límites antiabuso.
-- [ ] PostgreSQL para despliegue multiinstancia.
-- [ ] Primera presencia multijugador en tiempo real.
+## Pruebas automáticas
 
-**Importante:** esto es un prototipo de desarrollo, no un servidor público preparado para miles de jugadores. SQLite es únicamente la base local inicial; antes de ejecutar varias instancias se migrará a PostgreSQL y se añadirán controles de producción.
+`npm test` comprueba el catálogo de territorios, identificadores, búsqueda de localidades, tiempos de viaje y reglas de batería. GitHub Actions añade comprobaciones de sintaxis de JavaScript, manifest PWA, typecheck y compilación.
+
+## Estado y límites
+
+Este es un prototipo local/de desarrollo, no un servidor público preparado para miles de jugadores.
+
+La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. No hay WebSockets, salas espaciales distribuidas, chat, llamadas reales, carga de batería ni simulación de apagones. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
+
+Consulta el [estado detallado de interfaces y sistemas](INTERFACES/ESTADO_ACTUAL.md) y el [plan maestro de 10 etapas](INTERFACES/PLAN_MAESTRO_10_ETAPAS.md).
