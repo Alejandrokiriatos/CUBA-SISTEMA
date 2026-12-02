@@ -695,11 +695,12 @@ function renderMarket() {
       title.textContent = purchase.productName + " × " + purchase.quantity;
       const time = document.createElement("small");
       const date = new Date(purchase.createdAt);
-      time.textContent = Number.isNaN(date.getTime())
+      const paymentLabel = purchase.paymentMethod === "cash" ? "Efectivo" : "Banco";
+      time.textContent = (Number.isNaN(date.getTime())
         ? purchase.shopId
         : purchase.shopId + " · " + date.toLocaleString("es-ES", {
           day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"
-        });
+        })) + " · " + paymentLabel;
       const total = document.createElement("strong");
       total.className = "market-receipt-total";
       total.textContent = formatCUP(purchase.totalPriceCents);
@@ -758,7 +759,8 @@ async function purchaseMarketProduct(product, quantityInput, button) {
     return;
   }
 
-  const keyId = product.id + ":" + quantity;
+  const paymentMethod = $("#market-payment-method").value || "bank";
+  const keyId = product.id + ":" + quantity + ":" + paymentMethod;
   let idempotencyKey = pendingMarketKeys.get(keyId);
   if (!idempotencyKey) {
     idempotencyKey = crypto.randomUUID?.()
@@ -772,13 +774,13 @@ async function purchaseMarketProduct(product, quantityInput, button) {
   try {
     const result = await api("/api/market/purchase", {
       method: "POST",
-      body: JSON.stringify({ itemId: product.id, quantity, idempotencyKey })
+      body: JSON.stringify({ itemId: product.id, quantity, paymentMethod, idempotencyKey })
     });
     pendingMarketKeys.delete(keyId);
     $("#market-feedback").style.color = "var(--mint)";
     $("#market-feedback").textContent = result.replayed
       ? "Esta compra ya estaba registrada; no se volvió a cobrar."
-      : "Compra realizada. Se añadieron " + quantity + " × " + product.name + " a tu inventario.";
+      : "Compra realizada con " + (paymentMethod === "cash" ? "efectivo" : "saldo bancario") + ". Se añadieron " + quantity + " × " + product.name + " a tu inventario.";
     await Promise.allSettled([loadMarket(), loadEconomy(), loadInventory()]);
   } catch (error) {
     $("#market-feedback").style.color = "var(--danger)";
