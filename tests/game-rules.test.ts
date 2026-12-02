@@ -54,3 +54,10 @@ test("phone battery consumption is persistent, bounded, and pauses while powered
   assert.equal(calculateBatteryPercent(60, -10, true), 60);
   assert.equal(calculateBatteryPercent(60, Number.NaN, true), 60);
 });
+
+test("phone charging increases battery and respects the 100 percent cap", () => {
+  assert.equal(calculateBatteryPercent(20, 2, false, true), 30);
+  assert.equal(calculateBatteryPercent(20, 2, true, true), 26);
+  assert.equal(calculateBatteryPercent(98, 3, false, true), 100);
+  assert.equal(calculateBatteryPercent(90, 0, false, true), 90);
+});
