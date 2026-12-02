@@ -333,6 +333,85 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const aliceAfterStackLimit = await request("GET", "/api/inventory", alice.cookie);
   assert.equal(aliceAfterStackLimit.json().items.find((item: { id: string }) => item.id === "agua-embotellada").quantity, 3);
 
+  // Local shops share stock within a locality and charge purchases atomically.
+  const marketBefore = await request("GET", "/api/market", alice.cookie);
+  assert.equal(marketBefore.statusCode, 200, marketBefore.body);
+  const localWaterBefore = marketBefore.json().shops
+    .flatMap((shop: { items: { id: string; stock: number }[] }) => shop.items)
+    .find((item: { id: string }) => item.id === "agua-embotellada");
+  assert.equal(localWaterBefore.stock, 120);
+
+  const marketPurchasePayload = {
+    itemId: "agua-embotellada",
+    quantity: 2,
+    idempotencyKey: "alice-market-water-0001"
+  };
+  const marketPurchase = await request("POST", "/api/market/purchase", alice.cookie, marketPurchasePayload);
+  assert.equal(marketPurchase.statusCode, 201, marketPurchase.body);
+  assert.equal(marketPurchase.json().totalPriceCents, 2400);
+  assert.equal(marketPurchase.json().bankCents, 5100);
+  assert.equal(marketPurchase.json().remainingStock, 118);
+
+  const marketPurchaseAgain = await request("POST", "/api/market/purchase", alice.cookie, marketPurchasePayload);
+  assert.equal(marketPurchaseAgain.statusCode, 200);
+  assert.equal(marketPurchaseAgain.json().replayed, true);
+  assert.equal(marketPurchaseAgain.json().bankCents, 5100);
+  assert.equal(marketPurchaseAgain.json().remainingStock, 118);
+
+  const bobMarket = await request("GET", "/api/market", bob.cookie);
+  const bobLocalWater = bobMarket.json().shops
+    .flatMap((shop: { items: { id: string; stock: number }[] }) => shop.items)
+    .find((item: { id: string }) => item.id === "agua-embotellada");
+  assert.equal(bobLocalWater.stock, 118, "Both accounts must see the same shop stock in the same locality.");
+
+  const bobMarketPayload = {
+    itemId: "agua-embotellada",
+    quantity: 1,
+    idempotencyKey: "bob-market-water-concurrent-0001"
+  };
+  const concurrentMarketPurchases = await Promise.all([
+    request("POST", "/api/market/purchase", bob.cookie, bobMarketPayload),
+    request("POST", "/api/market/purchase", bob.cookie, bobMarketPayload)
+  ]);
+  assert.ok(concurrentMarketPurchases.every((response) => [200, 201].includes(response.statusCode)));
+  assert.equal(concurrentMarketPurchases.filter((response) => response.json().replayed === false).length, 1);
+  assert.equal(concurrentMarketPurchases.filter((response) => response.json().replayed === true).length, 1);
+  const bobWalletAfterMarket = await request("GET", "/api/economy", bob.cookie);
+  assert.equal(bobWalletAfterMarket.json().bankCents, 1300, "A concurrent retry must debit the buyer only once.");
+  const bobInventoryAfterMarket = await request("GET", "/api/inventory", bob.cookie);
+  assert.equal(bobInventoryAfterMarket.json().items.find((item: { id: string }) => item.id === "agua-embotellada").quantity, 3);
+
+  const marketOutage = await app.inject({
+    method: "POST",
+    url: "/api/admin/locality-services",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "la-habana",
+      localityId: "centro-habana",
+      mobileNetworkAvailable: false,
+      reason: "Prueba de red para el mercado"
+    }
+  });
+  assert.equal(marketOutage.statusCode, 200);
+  const blockedMarketPurchase = await request("POST", "/api/market/purchase", alice.cookie, {
+    itemId: "pan",
+    quantity: 1,
+    idempotencyKey: "alice-market-offline-0001"
+  });
+  assert.equal(blockedMarketPurchase.statusCode, 503);
+
+  const restoreMarketNetwork = await app.inject({
+    method: "POST",
+    url: "/api/admin/locality-services",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "la-habana",
+      localityId: "centro-habana",
+      mobileNetworkAvailable: true
+    }
+  });
+  assert.equal(restoreMarketNetwork.statusCode, 200);
+
   // Job applications are stored and only the protected employer review can activate a position.
   const aliceJobApplication = await request("POST", "/api/jobs/apply", alice.cookie, {
     jobId: "operario-electrico",
