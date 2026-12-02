@@ -3624,7 +3624,7 @@ $("#fuel-cargo-load-form")?.addEventListener("submit", async (event) => {
     feedback.textContent = error.message || "No se pudo cargar el camión.";
     await loadFuelLogistics();
   } finally {
-    button.disabled = false;
+    await loadFuelLogistics();
   }
 });
 
@@ -3652,7 +3652,7 @@ $("#fuel-cargo-unload-form")?.addEventListener("submit", async (event) => {
     feedback.textContent = error.message || "No se pudo descargar el combustible.";
     await loadFuelLogistics();
   } finally {
-    button.disabled = false;
+    await loadFuelLogistics();
   }
 });
 $("#fuel-delivery-form")?.addEventListener("submit", async (event) => {
