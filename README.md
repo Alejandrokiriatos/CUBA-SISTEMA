@@ -47,11 +47,13 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Servicios compartidos de electricidad y red móvil por localidad; los apagones desconectan la carga.
 - Presencia inicial de jugadores por localidad mediante señales periódicas.
 - Contactos mutuos y mensajes privados persistentes, con estados enviado/entregado/leído y dependencia de red móvil.
-- Billetera CUP y transferencias bancarias entre contactos, con libro de movimientos e idempotencia.
+- Billetera CUP con efectivo, cuenta bancaria y transferencias entre contactos.
+- Cajero inicial en Centro Habana para depositar o retirar efectivo; operaciones persistentes, con saldo validado y claves de idempotencia.
 - Inventario personal por pilas y entrega local de objetos entre contactos, con límites y protección contra duplicados.
 - Catálogo inicial de empresas públicas, solicitudes de empleo, aprobación administrativa, turnos y pagos de nómina.
 - Incidencias eléctricas y de red móvil por localidad que empleados cualificados pueden reparar con aportaciones registradas durante turnos.
 - Mercado local con inventario de tiendas compartido por localidad, compras con cargo bancario y actualización transaccional del stock/inventario.
+- Interfaz de Mercado accesible desde la navegación principal y desde la aplicación Mercado del teléfono.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
 La mensajería directa, el banco inicial, las entregas de inventario y las solicitudes de empleo ya tienen operaciones conectadas. Llamadas, SMS independientes, turnos laborales, nóminas y consumo de objetos todavía están pendientes.
@@ -98,6 +100,9 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 - `POST /api/market/purchase` — comprar: `{ "itemId": "agua-embotellada", "quantity": 2, "idempotencyKey": "compra-unica-0001" }`.
 - `POST /api/admin/market/restock` — reponer stock y opcionalmente ajustar el precio, protegido por `WORLD_ADMIN_TOKEN`.
 
+### Cajero automático
+- `GET /api/atm` — disponibilidad del cajero en la localidad actual y requisitos de conexión.
+- `POST /api/atm/operate` — depósito o retiro: `{ "operation": "deposit", "amountCents": 2000, "idempotencyKey": "atm-unico-0001" }`.
 ### Economía personal
 - `GET /api/economy` — saldos y movimientos.
 - `POST /api/economy/transfer` — transferencia a un contacto:
@@ -137,6 +142,6 @@ Las rutas protegidas requieren una sesión iniciada.
 
 Este es un prototipo local/de desarrollo, no un servidor público preparado para miles de jugadores.
 
-La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. La mensajería y las notificaciones de lectura usan solicitudes HTTP periódicas, no WebSockets. No hay llamadas reales, SMS independientes, formación ni ascensos. Los turnos iniciales, la nómina y la reparación de averías eléctricas/móviles por contribución de empleados ya se registran en el servidor. El mercado local ya permite compras persistentes con stock compartido por localidad; todavía no hay reposición automática, proveedores NPC ni negocios privados. La carga funciona por ahora en la vivienda inicial de Centro Habana; el apagón simulado desconecta ese cargador. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
+La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. La mensajería y las notificaciones de lectura usan solicitudes HTTP periódicas, no WebSockets. No hay llamadas reales, SMS independientes, formación ni ascensos. Los turnos iniciales, la nómina y la reparación de averías eléctricas/móviles por contribución de empleados ya se registran en el servidor. El mercado local permite compras persistentes con stock compartido por localidad; la reposición sigue siendo administrativa y no hay proveedores NPC ni negocios privados. El cajero inicial solo existe en Centro Habana y requiere teléfono encendido y red móvil; todavía no hay cajeros en otras provincias ni pagos en efectivo en las tiendas. La carga funciona por ahora en la vivienda inicial de Centro Habana; el apagón simulado desconecta ese cargador. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
 
 Consulta el [estado detallado de interfaces y sistemas](INTERFACES/ESTADO_ACTUAL.md) y el [plan maestro de 10 etapas](INTERFACES/PLAN_MAESTRO_10_ETAPAS.md).
