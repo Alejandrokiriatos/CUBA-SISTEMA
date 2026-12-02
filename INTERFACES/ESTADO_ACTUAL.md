@@ -323,14 +323,14 @@ Esta rama amplía la simulación local de servicios. El clima es ficticio y se g
 - Los técnicos de telecomunicaciones pueden reparar incidencias de antena/enlace, y los operarios eléctricos las de suministro. La reparación mejora de nuevo la salud de la infraestructura.
 
 ### Tiempo de simulación
-Un minuto real equivale a una hora simulada. La meteorología se conserva por localidad y la recuperación del servidor procesa como máximo 24 horas simuladas pendientes por ejecución. El estado se persiste en SQLite.
+Un minuto real equivale a una hora simulada. La meteorología se conserva por localidad y la recuperación del servidor procesa como máximo 24 horas simuladas pendientes por ejecución. Al arrancar, el servidor inicializa las localidades del catálogo nacional y el temporizador avanza su simulación aunque no haya jugadores presentes. El estado se persiste en SQLite.
 
 ### Herramientas administrativas
 Con `WORLD_ADMIN_TOKEN`:
 - `POST /api/admin/locality-weather` permite forzar una condición ambiental de prueba: `clear`, `cloudy`, `rain`, `storm` o `heatwave`.
 - `POST /api/admin/locality-services` conserva la capacidad de forzar una interrupción/restauración de electricidad o red móvil.
 
-La ruta de clima es para pruebas y administración, no para el jugador normal.
+La ruta de clima es para pruebas y administración, no para el jugador normal. Una condición forzada dura cuatro horas simuladas (aproximadamente cuatro minutos reales); después vuelve el patrón meteorológico automático.
 
 ### Verificación de esta entrega
 Se añadieron pruebas unitarias de las reglas ambientales y una interfaz para los indicadores. Se verificó estáticamente la sintaxis de JavaScript y del Service Worker; no se ha ejecutado GitHub Actions, ni se afirma todavía que typecheck, compilación, migración y pruebas de integración hayan pasado. La rama sigue separada de `main` hasta completar esas comprobaciones.

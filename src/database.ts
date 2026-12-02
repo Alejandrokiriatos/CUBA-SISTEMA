@@ -305,6 +305,8 @@ db.exec(`
     humidity_percent INTEGER NOT NULL DEFAULT 60 CHECK (humidity_percent BETWEEN 0 AND 100),
     wind_kmh REAL NOT NULL DEFAULT 8 CHECK (wind_kmh >= 0),
     rainfall_mm_per_hour REAL NOT NULL DEFAULT 0 CHECK (rainfall_mm_per_hour >= 0),
+    forced_condition TEXT CHECK (forced_condition IN ('clear', 'cloudy', 'rain', 'storm', 'heatwave')),
+    forced_until TEXT,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (province_id, locality_id)
   );
@@ -634,3 +636,14 @@ if (contributionTable?.sql.includes("work_points = 1")) {
     COMMIT;
   `);
 }
+
+
+// Add temporary weather overrides to databases created before the environment preview.
+const environmentColumns = new Set(
+  (db.prepare("PRAGMA table_info(locality_environment)").all() as { name: string }[])
+    .map((column) => column.name)
+);
+if (!environmentColumns.has("forced_condition"))
+  db.exec("ALTER TABLE locality_environment ADD COLUMN forced_condition TEXT");
+if (!environmentColumns.has("forced_until"))
+  db.exec("ALTER TABLE locality_environment ADD COLUMN forced_until TEXT");

@@ -10,7 +10,7 @@ import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { weatherConditionLabel } from "./infrastructure-rules.js";
-import { applyInfrastructureRepair, processAllLocalityInfrastructure, processLocalityInfrastructure, setLocalityWeatherCondition } from "./infrastructure-simulation.js";
+import { applyInfrastructureRepair, initializeAllLocalityInfrastructure, processAllLocalityInfrastructure, processLocalityInfrastructure, setLocalityWeatherCondition } from "./infrastructure-simulation.js";
 import { JOB_TALENT_TREES, calculateJobProgressAward, findJobTalent, jobLevelFromXp } from "./job-talents.js";
 import { configureBusinessAutomation, createManualSupplierOrder, getActiveBusinessTalentRank, getBusinessAutomationSnapshot, hasBusinessTalent, processAllBusinessAutomations, processBusinessAutomation } from "./business-automation.js";
 
@@ -22,6 +22,9 @@ const secureCookie = process.env.NODE_ENV === "production";
 
 await app.register(cookie);
 await app.register(fastifyStatic, { root: resolve("public"), prefix: "/" });
+
+// Seed the full provincial/locality catalogue so the world simulation runs even before a player visits each place.
+initializeAllLocalityInfrastructure();
 
 type AccountRow = { id: string; email: string; created_at: string };
 type CharacterRow = { id: string; display_name: string; province_id: string; locality_id: string };

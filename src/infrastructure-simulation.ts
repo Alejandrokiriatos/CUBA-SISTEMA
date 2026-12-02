@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./database.js";
+import { PROVINCES } from "./world-data.js";
 import {
   calculateUtilityTick,
   generateLocalWeather,
@@ -78,6 +79,17 @@ function ensureLocalityRows(provinceId: string, localityId: string, timestamp: s
     .run(provinceId, localityId, timestamp, timestamp);
 }
 
+export function initializeAllLocalityInfrastructure(timestamp = iso()) {
+  let initialized = 0;
+  for (const province of PROVINCES) {
+    for (const locality of province.localities) {
+      ensureLocalityRows(province.id, locality.id, timestamp);
+      initialized += 1;
+    }
+  }
+  return initialized;
+}
+
 function createAutomaticIncident(
   provinceId: string,
   localityId: string,
@@ -91,6 +103,17 @@ function createAutomaticIncident(
       required_work, completed_work, status, created_at)
     VALUES (?, ?, ?, ?, ?, ?, 3, 0, 'open', ?)`)
     .run(randomUUID(), provinceId, localityId, serviceType, title, description, timestamp);
+}
+
+function fixedWeather(condition: WeatherCondition): WeatherSnapshot {
+  const values: Record<WeatherCondition, Omit<WeatherSnapshot, "condition">> = {
+    clear: { temperatureC: 28, humidityPercent: 55, windKmh: 8, rainfallMmPerHour: 0 },
+    cloudy: { temperatureC: 27, humidityPercent: 74, windKmh: 18, rainfallMmPerHour: 1 },
+    rain: { temperatureC: 27, humidityPercent: 88, windKmh: 29, rainfallMmPerHour: 17 },
+    storm: { temperatureC: 25, humidityPercent: 96, windKmh: 82, rainfallMmPerHour: 38 },
+    heatwave: { temperatureC: 38, humidityPercent: 45, windKmh: 10, rainfallMmPerHour: 0 }
+  };
+  return { condition, ...values[condition] };
 }
 
 function weatherImpactDescription(weather: WeatherSnapshot): string {
@@ -111,7 +134,21 @@ function processOneHour(
   timestampMs: number
 ) {
   const timestamp = iso(timestampMs);
-  const weather = generateLocalWeather(provinceId, localityId, timestampMs);
+  const override = db.prepare(`SELECT forced_condition, forced_until FROM locality_environment
+    WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId) as { forced_condition: WeatherCondition | null; forced_until: string | null } | undefined;
+  const overrideUntil = new Date(override?.forced_until ?? "").getTime();
+  const overrideActive = Boolean(override?.forced_condition)
+    && Number.isFinite(overrideUntil)
+    && overrideUntil >= timestampMs;
+  const weather = overrideActive
+    ? fixedWeather(override!.forced_condition!)
+    : generateLocalWeather(provinceId, localityId, timestampMs);
+  if (override?.forced_condition && !overrideActive) {
+    db.prepare(`UPDATE locality_environment SET forced_condition = NULL, forced_until = NULL
+      WHERE province_id = ? AND locality_id = ?`)
+      .run(provinceId, localityId);
+  }
   const infrastructure = db.prepare(`SELECT electricity_available, mobile_network_available, outage_reason
     FROM locality_infrastructure WHERE province_id = ? AND locality_id = ?`)
     .get(provinceId, localityId) as Pick<InfrastructureRow,
@@ -272,21 +309,15 @@ export function setLocalityWeatherCondition(
   timestamp = iso()
 ) {
   ensureLocalityRows(provinceId, localityId, timestamp);
-  const preset: Record<WeatherCondition, WeatherSnapshot> = {
-    clear: { condition, temperatureC: 28, humidityPercent: 55, windKmh: 8, rainfallMmPerHour: 0 },
-    cloudy: { condition, temperatureC: 27, humidityPercent: 74, windKmh: 18, rainfallMmPerHour: 1 },
-    rain: { condition, temperatureC: 27, humidityPercent: 88, windKmh: 29, rainfallMmPerHour: 17 },
-    storm: { condition, temperatureC: 25, humidityPercent: 96, windKmh: 82, rainfallMmPerHour: 38 },
-    heatwave: { condition, temperatureC: 38, humidityPercent: 45, windKmh: 10, rainfallMmPerHour: 0 }
-  };
-  const weather = preset[condition];
+  const weather = fixedWeather(condition);
+  const forcedUntil = new Date(new Date(timestamp).getTime() + 4 * SIMULATED_HOUR_MS).toISOString();
   db.prepare(`UPDATE locality_environment SET
     condition = ?, temperature_c = ?, humidity_percent = ?, wind_kmh = ?,
-    rainfall_mm_per_hour = ?, updated_at = ?
+    rainfall_mm_per_hour = ?, forced_condition = ?, forced_until = ?, updated_at = ?
     WHERE province_id = ? AND locality_id = ?`)
     .run(
       weather.condition, weather.temperatureC, weather.humidityPercent, weather.windKmh,
-      weather.rainfallMmPerHour, timestamp, provinceId, localityId
+      weather.rainfallMmPerHour, condition, forcedUntil, timestamp, provinceId, localityId
     );
   db.prepare(`UPDATE locality_utility_metrics SET last_simulated_at = ?, updated_at = ?
     WHERE province_id = ? AND locality_id = ?`)
