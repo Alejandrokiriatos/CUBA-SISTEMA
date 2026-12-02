@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   calculateBackboneWear,
+  calculateFuelDelivery,
   calculateProviderCongestion,
   calculateDistributionHealth,
   calculateDistributionWear,
@@ -117,4 +118,23 @@ test("provider congestion reduces quality and increases network latency after lo
   assert.ok(congested.qualityFactor < normal.qualityFactor);
   assert.ok(congested.latencyPenaltyMs > 0);
   assert.ok(severe.qualityFactor >= 0.45);
+});
+
+
+test("fuel deliveries are limited by cargo, depot stock and plant capacity", () => {
+  const ordinary = calculateFuelDelivery(24, 80, 40, 240);
+  assert.equal(ordinary.deliveredHours, 24);
+  assert.equal(ordinary.depotStockAfterHours, 56);
+  assert.equal(ordinary.plantReserveAfterHours, 64);
+
+  const lowStock = calculateFuelDelivery(24, 7, 40, 240);
+  assert.equal(lowStock.deliveredHours, 7);
+  assert.equal(lowStock.depotStockAfterHours, 0);
+
+  const nearlyFull = calculateFuelDelivery(24, 80, 235, 240);
+  assert.equal(nearlyFull.deliveredHours, 5);
+  assert.equal(nearlyFull.plantReserveAfterHours, 240);
+
+  const full = calculateFuelDelivery(24, 80, 240, 240);
+  assert.equal(full.deliveredHours, 0);
 });
