@@ -1916,3 +1916,20 @@ input:focus, select:focus { border-color: var(--mint); }
   .business-pos-form .business-form-grid { grid-template-columns: 1fr; gap: 10px; }
   .business-pos-form .primary-button, .business-pos-form .feedback { grid-column: auto; }
 }
+
+
+.business-pos-total {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 7px 15px;
+  padding: 12px 14px;
+  border: 1px solid rgba(120,223,189,.25);
+  border-radius: 10px;
+  background: rgba(23,61,56,.25);
+}
+.business-pos-total > span { color: #a7bac9; font-size: 10px; font-weight: 800; }
+.business-pos-total > strong { color: var(--mint); font-size: 20px; letter-spacing: -.04em; }
+.business-pos-total > small { flex: 0 0 100%; color: #879bad; font-size: 9px; }
