@@ -34,6 +34,13 @@ type CharacterRow = { id: string; display_name: string; province_id: string; loc
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 const now = () => new Date().toISOString();
 
+function getProvinceFuelDepotLocality(provinceId: string) {
+  const province = PROVINCES.find((item) => item.id === provinceId);
+  return province?.localities.find((locality) => locality.kind === "capital")
+    ?? province?.localities[0]
+    ?? null;
+}
+
 function getJobProgressSummary(characterId: string, jobId: string) {
   const tree = JOB_TALENT_TREES[jobId];
   if (!tree) return null;
@@ -358,9 +365,7 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
   if (!character)
     return reply.code(404).send({ error: "Personaje no encontrado." });
 
-  const province = PROVINCES.find((item) => item.id === character.province_id);
-  const depotLocality = province?.localities.find((item) => item.kind === "capital")
-    ?? province?.localities[0];
+  const depotLocality = getProvinceFuelDepotLocality(character.province_id);
   const atDepot = Boolean(depotLocality && character.locality_id === depotLocality.id);
 
   const depot = db.prepare(`SELECT depot_name, stock_hours, capacity_hours
@@ -1196,12 +1201,11 @@ app.get("/api/jobs", async (request, reply) => {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   const activeShift = db.prepare("SELECT id, started_at, job_id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
     .get(session.character.id) as { id: string; started_at: string; job_id: string } | undefined;
-  const { PROVINCES } = await import("./world-data.js");
-  const depotProvince = position
-    ? PROVINCES.find((province) => province.id === position.province_id)
-    : undefined;
+  const fuelDepotLocality = position
+    ? getProvinceFuelDepotLocality(position.province_id)
+    : null;
   const workLocalityId = employment?.job_id === "transportista-combustible"
-    ? depotProvince?.localities[0]?.id
+    ? fuelDepotLocality?.id
     : "centro-habana";
   const atWorkplace = employment?.job_id === "transportista-combustible"
     ? Boolean(position && workLocalityId && position.locality_id === workLocalityId)
@@ -1355,9 +1359,7 @@ app.post<{ Body: {
   if (!character)
     return reply.code(404).send({ error: "Personaje no encontrado." });
 
-  const province = PROVINCES.find((item) => item.id === character.province_id);
-  const depotLocality = province?.localities.find((item) => item.kind === "capital")
-    ?? province?.localities[0];
+  const depotLocality = getProvinceFuelDepotLocality(character.province_id);
   if (!depotLocality || character.locality_id !== depotLocality.id) {
     return reply.code(409).send({
       error: "Debes estar en " + (depotLocality?.name ?? "el depósito de la capital")
@@ -1836,12 +1838,11 @@ app.post("/api/jobs/shift/start", async (request, reply) => {
 
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
-  const { PROVINCES } = await import("./world-data.js");
-  const depotProvince = character
-    ? PROVINCES.find((province) => province.id === character.province_id)
-    : undefined;
+  const fuelDepotLocality = character
+    ? getProvinceFuelDepotLocality(character.province_id)
+    : null;
   const expectedLocality = employment.job_id === "transportista-combustible"
-    ? depotProvince?.localities[0]?.id
+    ? fuelDepotLocality?.id
     : "centro-habana";
   const atWorkplace = employment.job_id === "transportista-combustible"
     ? Boolean(character && expectedLocality && character.locality_id === expectedLocality)
