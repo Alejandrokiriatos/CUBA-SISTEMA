@@ -2987,6 +2987,11 @@ app.post<{ Params: { businessId: string }; Body: {
   if (suppliedKey.length < 8 || suppliedKey.length > 100)
     return reply.code(400).send({ error: "No se pudo validar la clave de la venta." });
 
+  const sellerMembership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id) as { role: string } | undefined;
+  if (!sellerMembership || !["owner", "manager", "cashier"].includes(sellerMembership.role))
+    return reply.code(403).send({ error: "Tu rol no tiene permiso para cobrar ventas." });
+
   const idempotencyKey = "business-pos:" + businessId + ":" + session.character.id + ":" + suppliedKey;
   const previous = db.prepare("SELECT id, business_id, buyer_character_id, item_id, quantity, total_price_cents, payment_method FROM business_sales WHERE idempotency_key = ?")
     .get(idempotencyKey) as {
@@ -3004,11 +3009,6 @@ app.post<{ Params: { businessId: string }; Body: {
       buyerCashCents: buyerWallet.cash_cents, buyerBankCents: buyerWallet.bank_cents
     };
   }
-
-  const sellerMembership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
-    .get(businessId, session.character.id) as { role: string } | undefined;
-  if (!sellerMembership || !["owner", "manager", "cashier"].includes(sellerMembership.role))
-    return reply.code(403).send({ error: "Tu rol no tiene permiso para cobrar ventas." });
 
   const business = db.prepare("SELECT owner_character_id, province_id, locality_id, business_type, status FROM player_businesses WHERE id = ?")
     .get(businessId) as {
