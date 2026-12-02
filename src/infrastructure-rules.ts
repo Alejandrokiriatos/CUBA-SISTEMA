@@ -24,6 +24,7 @@ export type UtilityTickResult = UtilityState & {
   backhaulDamage: number;
   electricityOutage: boolean;
   mobileNetworkOutage: boolean;
+  internetOutage: boolean;
   internetQualityPercent: number;
   internetAvailable: boolean;
   networkMode: "5G" | "4G" | "3G" | "EDGE" | "OFF";
@@ -149,9 +150,10 @@ export function calculateUtilityTick(
 
   const electricityOutage = state.electricityAvailable && nextGridHealth <= 12;
   const electricityAvailable = state.electricityAvailable && !electricityOutage;
+  // Radio coverage fails when the antenna itself is damaged or its backup battery is exhausted.
+  // A damaged fiber/backhaul link can stop internet while the phone still shows radio signal.
   const mobileNetworkOutage = state.mobileNetworkAvailable && (
     nextTowerHealth <= 10
-    || nextBackhaulHealth <= 8
     || (!electricityAvailable && nextBackup <= 0)
   );
   const mobileNetworkAvailable = state.mobileNetworkAvailable && !mobileNetworkOutage;
@@ -166,7 +168,8 @@ export function calculateUtilityTick(
   const internetQualityPercent = mobileNetworkAvailable
     ? Math.round(clamp(rawQuality, 0, 100))
     : 0;
-  const internetAvailable = mobileNetworkAvailable && internetQualityPercent >= 12;
+  const internetAvailable = mobileNetworkAvailable && nextBackhaulHealth > 8 && internetQualityPercent >= 12;
+  const internetOutage = Boolean(state.mobileNetworkAvailable && !mobileNetworkOutage && !internetAvailable);
   const networkMode: UtilityTickResult["networkMode"] = !internetAvailable ? "OFF"
     : internetQualityPercent >= 82 ? "5G"
       : internetQualityPercent >= 62 ? "4G"
@@ -191,6 +194,7 @@ export function calculateUtilityTick(
     backhaulDamage: Math.round(backhaulDamage * 100) / 100,
     electricityOutage,
     mobileNetworkOutage,
+    internetOutage,
     internetQualityPercent,
     internetAvailable,
     networkMode,

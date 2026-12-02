@@ -315,9 +315,9 @@ Esta rama amplía la simulación local de servicios. El clima es ficticio y se g
 - El apagón afecta a los cargadores domésticos y al respaldo eléctrico de las antenas.
 
 ### Internet y antenas
-- Se separan tres estados: señal móvil, disponibilidad de internet y batería del teléfono.
+- Se separan tres estados: señal móvil, disponibilidad de internet y batería del teléfono. Un daño en el enlace de fibra puede dejar barras de señal, pero cortar internet.
 - La antena tiene una batería de respaldo: durante un apagón mantiene temporalmente la conexión, pero consume respaldo mientras no vuelve la electricidad.
-- El deterioro de antena o del enlace de retorno puede reducir la calidad incluso si todavía existe señal.
+- El deterioro de antena puede quitar la señal; un daño del enlace de retorno puede dejar señal de radio, pero cortar por completo internet.
 - La interfaz presenta calidad porcentual, tipo de red (5G/4G/3G/EDGE/OFF), velocidad estimada y latencia.
 - La calidad reducida añade espera a las solicitudes de juego; al perderse la ruta de datos, banco, mercado, chat y operaciones empresariales que requieren conexión dejan de procesarse.
 - Los técnicos de telecomunicaciones pueden reparar incidencias de antena/enlace, y los operarios eléctricos las de suministro. La reparación mejora de nuevo la salud de la infraestructura.

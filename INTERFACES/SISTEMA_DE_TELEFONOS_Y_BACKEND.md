@@ -76,7 +76,7 @@ El entorno de cada localidad afecta a la infraestructura, no solo al aspecto vis
 - El calor eleva la demanda eléctrica. Cuando la estabilidad baja sin llegar al apagón, también se reduce la velocidad de carga del teléfono.
 - La lluvia, el viento y las tormentas deterioran los tendidos, las antenas y los enlaces de retorno.
 - La electricidad tiene un indicador de salud y estabilidad por localidad.
-- La señal de radio, la disponibilidad de internet y la batería del teléfono son estados diferentes.
+- La señal de radio, la disponibilidad de internet y la batería del teléfono son estados diferentes. La antena puede conservar señal aunque el enlace de fibra o retorno de datos esté caído.
 - Las antenas tienen respaldo propio: durante un apagón pueden seguir transportando datos por un tiempo, pero la batería se agota si no vuelve el suministro.
 - Aunque la antena continúe encendida, la tormenta o un enlace degradado pueden bajar la calidad, la velocidad y la latencia.
 - Cuando no existe una ruta de datos funcional, el servidor rechaza operaciones que requieren conexión. Los datos locales en caché deben mostrar su hora y no fingir que están actualizados.

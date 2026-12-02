@@ -1316,7 +1316,7 @@ function renderJobTasks() {
     const titleWrap = document.createElement("div");
     const type = document.createElement("span");
     type.className = "eyebrow";
-    type.textContent = task.serviceType === "electricity" ? "RED ELÉCTRICA" : "RED MÓVIL";
+    type.textContent = task.serviceType === "electricity" ? "RED ELÉCTRICA" : "TELECOMUNICACIONES";
     const title = document.createElement("h4");
     title.textContent = task.title;
     titleWrap.append(type, title);

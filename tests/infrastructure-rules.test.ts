@@ -113,3 +113,28 @@ test("simulated network latency increases as environmental quality falls", () =>
   assert.ok(calculateNetworkDelayMs(50) > calculateNetworkDelayMs(80));
   assert.equal(calculateNetworkDelayMs(0), 1800);
 });
+
+
+test("a damaged backhaul can interrupt internet while mobile radio signal remains available", () => {
+  const result = calculateUtilityTick({
+    ...stableState,
+    towerHealthPercent: 78,
+    backhaulHealthPercent: 7
+  }, clearWeather, 0);
+  assert.equal(result.mobileNetworkOutage, false);
+  assert.equal(result.mobileNetworkAvailable, true);
+  assert.equal(result.internetOutage, true);
+  assert.equal(result.internetAvailable, false);
+  assert.equal(result.networkMode, "OFF");
+});
+
+test("a physically damaged tower removes radio signal as well as internet", () => {
+  const result = calculateUtilityTick({
+    ...stableState,
+    towerHealthPercent: 8
+  }, clearWeather, 0);
+  assert.equal(result.mobileNetworkOutage, true);
+  assert.equal(result.mobileNetworkAvailable, false);
+  assert.equal(result.internetAvailable, false);
+  assert.equal(result.networkMode, "OFF");
+});

@@ -215,16 +215,30 @@ function processOneHour(
     const reason = result.towerBackupPercent <= 0 && !result.electricityAvailable
       ? "La batería de respaldo de la antena se agotó durante el apagón."
       : weather.condition === "storm"
-        ? "El temporal dañó la antena o el enlace de fibra de la localidad."
-        : "La calidad del enlace de telecomunicaciones cayó por debajo del nivel seguro.";
+        ? "La tormenta dañó físicamente la antena de telecomunicaciones."
+        : "La antena local sufrió daños y dejó de emitir señal.";
     reasonParts.push("Internet: " + reason);
     db.prepare(`UPDATE locality_infrastructure SET
       mobile_network_available = 0, outage_reason = ?, updated_at = ?
       WHERE province_id = ? AND locality_id = ?`)
       .run([...new Set(reasonParts)].join(" · "), timestamp, provinceId, localityId);
     createAutomaticIncident(
-      provinceId, localityId, "mobile_network", "Avería automática de telecomunicaciones",
-      reason + " La reparación recuperará la conexión de datos de la localidad.",
+      provinceId, localityId, "mobile_network", "Avería de antena de telecomunicaciones",
+      reason + " La reparación recuperará la señal y el acceso a datos de la localidad.",
+      timestamp
+    );
+  } else if (result.internetOutage) {
+    const reason = weather.condition === "storm" || weather.condition === "rain"
+      ? "El temporal dañó el enlace de fibra o el equipo de retorno de datos; la antena todavía conserva señal."
+      : "El enlace de retorno de telecomunicaciones cayó por debajo del nivel operativo; puede haber señal, pero no internet.";
+    reasonParts.push("Internet: " + reason);
+    db.prepare(`UPDATE locality_infrastructure SET
+      outage_reason = ?, updated_at = ?
+      WHERE province_id = ? AND locality_id = ?`)
+      .run([...new Set(reasonParts)].join(" · "), timestamp, provinceId, localityId);
+    createAutomaticIncident(
+      provinceId, localityId, "mobile_network", "Avería automática del enlace de internet",
+      reason + " La reparación del enlace recuperará la conexión de datos sin necesidad de que la antena pierda señal.",
       timestamp
     );
   }
