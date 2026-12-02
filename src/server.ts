@@ -266,6 +266,17 @@ app.get("/api/world/services", async (request, reply) => {
       fuelReserveHours: services.power_fuel_reserve_hours,
       fuelCapacityHours: services.power_fuel_capacity_hours
     },
+    communityEnergyLoad: {
+      baseLocalLoadMw: services.base_local_load_mw,
+      additionalLoadMw: services.community_energy_load_mw,
+      businessLoadMw: services.community_business_load_mw,
+      playerLoadMw: services.community_player_load_mw,
+      publicShopLoadMw: services.community_public_shop_load_mw,
+      localBusinesses: services.community_local_business_count,
+      digitalBusinesses: services.community_digital_business_count,
+      activePlayers: services.community_active_player_count,
+      publicShops: services.community_public_shop_count
+    },
     localGrid: {
       substationName: services.substation_name,
       feederName: services.feeder_name,
