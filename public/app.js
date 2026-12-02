@@ -332,6 +332,8 @@ async function loadContacts() {
     renderEconomyRecipients();
     renderInventoryRecipients();
     renderBusinessContacts();
+    const activeBusiness = (businessState?.businesses || []).find((business) => business.status === "active");
+    if (activeBusiness) renderBusinessPos(activeBusiness);
     if (selectedContactId) updateConversationControls();
     if (lastPresenceData) renderPresence(lastPresenceData);
     if (selectedContactId && !contacts.some((contact) => contact.id === selectedContactId)) {
