@@ -382,6 +382,9 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const shiftState = await request("GET", "/api/jobs", alice.cookie);
   assert.equal(shiftState.json().activeShift.id, startShift.json().shiftId);
   assert.equal(shiftState.json().canStartShift, false);
+  const repairTasksBeforeWorkMinute = await request("GET", "/api/jobs/tasks", alice.cookie);
+  assert.equal(repairTasksBeforeWorkMinute.json().tasks[0].canContribute, false);
+  assert.match(repairTasksBeforeWorkMinute.json().tasks[0].reason, /un minuto/);
 
   const duplicateShift = await request("POST", "/api/jobs/shift/start", alice.cookie);
   assert.equal(duplicateShift.statusCode, 409);
