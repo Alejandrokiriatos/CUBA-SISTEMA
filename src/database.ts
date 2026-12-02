@@ -251,3 +251,24 @@ db.exec(`
     terminated_at TEXT
   );
 `);
+
+
+// Work sessions are server-timed. One real minute represents one simulated work hour.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_work_shifts (
+    id TEXT PRIMARY KEY,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    company_id TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    ended_at TEXT,
+    duration_seconds INTEGER NOT NULL DEFAULT 0 CHECK (duration_seconds >= 0),
+    paid_cents INTEGER NOT NULL DEFAULT 0 CHECK (paid_cents >= 0),
+    status TEXT NOT NULL DEFAULT 'active'
+      CHECK (status IN ('active', 'completed', 'cancelled'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_work_shifts_character
+    ON player_work_shifts(character_id, started_at);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_work_shift
+    ON player_work_shifts(character_id) WHERE status = 'active';
+`);
