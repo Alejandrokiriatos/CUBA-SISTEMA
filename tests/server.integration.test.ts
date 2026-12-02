@@ -88,6 +88,29 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(aliceConversation.statusCode, 200);
   assert.ok(aliceConversation.json().messages[0].readAt, "Sender should see when the recipient reads a message.");
 
+  // Offline recipients receive persisted messages when they reconnect and open the conversation.
+  db.prepare("DELETE FROM player_presence WHERE character_id = ?").run(bob.session.character.id);
+  const queuedMessage = await request("POST", "/api/messages", alice.cookie, {
+    recipientId: bob.session.character.id,
+    text: "Te dejo este mensaje para cuando regreses."
+  });
+  assert.equal(queuedMessage.statusCode, 200);
+  assert.equal(queuedMessage.json().message.status, "sent");
+  assert.equal(queuedMessage.json().message.deliveredAt, null);
+
+  const alicePendingView = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
+  assert.equal(alicePendingView.json().messages.at(-1).readAt, null);
+  const bobReconnect = await request("POST", "/api/presence/heartbeat", bob.cookie);
+  assert.equal(bobReconnect.statusCode, 200);
+  const bobAfterReconnect = await request("GET", "/api/messages/" + aliceId, bob.cookie);
+  assert.equal(bobAfterReconnect.statusCode, 200);
+  assert.equal(bobAfterReconnect.json().messages.at(-1).text, "Te dejo este mensaje para cuando regreses.");
+  assert.ok(bobAfterReconnect.json().messages.at(-1).deliveredAt);
+  assert.ok(bobAfterReconnect.json().messages.at(-1).readAt);
+
+  const aliceAfterDelivery = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
+  assert.ok(aliceAfterDelivery.json().messages.at(-1).readAt);
+
   const invalidMessage = await request("POST", "/api/messages", alice.cookie, {
     recipientId: bob.session.character.id,
     text: "x".repeat(501)
