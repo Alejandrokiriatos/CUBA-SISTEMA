@@ -92,6 +92,7 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 - `GET /api/world/summary` — resumen y presencia provincial.
 - `GET /api/world/services` — clima, estado eléctrico, despacho de la central provincial, activos de distribución, operador, fibra, nodos locales, señal e internet.
 - `GET /api/world/service-alerts` — incidencias compartidas y reparaciones recientes de la localidad actual.
+- `GET /api/world/infrastructure-overview` — resumen de suministro eléctrico e internet para todas las provincias y localidades del país.
 - `POST /api/admin/locality-services` — control administrativo de servicios (requiere `WORLD_ADMIN_TOKEN`).
 - `POST /api/admin/locality-weather` — forzar clima de prueba (`clear`, `cloudy`, `rain`, `storm`, `heatwave`) durante 1-24 horas simuladas (4 por defecto), protegido por `WORLD_ADMIN_TOKEN`.
 - `POST /api/admin/province-power/refuel` — añadir de 1 a 240 horas de reserva de combustible a la central provincial: `{ "provinceId": "la-habana", "fuelHours": 48 }`; protegido por `WORLD_ADMIN_TOKEN`.
