@@ -109,6 +109,8 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 - `POST /api/admin/businesses/review` — aprobar/rechazar una solicitud, protegido por `WORLD_ADMIN_TOKEN`.
 - `POST /api/businesses/:businessId/invitations` — invitar a un contacto como `worker`, `cashier` o `manager`.
 - `POST /api/business-invitations/:invitationId/respond` — aceptar/rechazar: `{ "decision": "accept" }`.
+- `PATCH /api/businesses/:businessId/members/:memberId/role` — cambiar el rol de un empleado: `{ "role": "cashier" }`.
+- `DELETE /api/businesses/:businessId/members/:memberId` — retirar un empleado (el propietario no se puede retirar).
 - `POST /api/businesses/:businessId/capital` — aportar capital desde el banco personal:
   `{ "amountCents": 1500, "note": "Capital inicial", "idempotencyKey": "capital-unico-0001" }`.
 - `POST /api/businesses/:businessId/expenses` — registrar un gasto desde la caja empresarial:
