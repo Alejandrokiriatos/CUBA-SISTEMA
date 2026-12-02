@@ -221,3 +221,28 @@ export function calculateBackboneWear(
 export function clampInfrastructureHealth(value: number): number {
   return Math.round(clamp(value, 0, 100) * 10) / 10;
 }
+
+
+export type ProviderCongestion = {
+  loadPercent: number;
+  qualityFactor: number;
+  latencyPenaltyMs: number;
+};
+
+/** Converts provincial access-network load into a quality and latency penalty. */
+export function calculateProviderCongestion(
+  estimatedLoadGbps: number,
+  capacityGbps: number
+): ProviderCongestion {
+  const capacity = Math.max(0.1, clamp(capacityGbps, 0.1, 100_000));
+  const loadPercent = Math.min(300, Math.round(
+    Math.max(0, estimatedLoadGbps) / capacity * 100
+  ));
+  const overloadPercent = Math.max(0, loadPercent - 70);
+  const qualityFactor = Math.round(clamp(1 - overloadPercent * 0.015, 0.45, 1) * 1000) / 1000;
+  return {
+    loadPercent,
+    qualityFactor,
+    latencyPenaltyMs: Math.round(overloadPercent * 1.6)
+  };
+}
