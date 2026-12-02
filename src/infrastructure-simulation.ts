@@ -497,13 +497,19 @@ export function processLocalityInfrastructure(
     ? Math.round(calculated.downloadMbps * congestion.qualityFactor * 10) / 10
     : 0;
   const outageReason = infrastructure.outage_reason
-    || (!internetAvailable && calculated.mobileNetworkOutage
-      ? "La conexión de datos está fuera de servicio."
-      : "");
+    || (!calculated.electricityAvailable
+      ? "Electricidad: la generación provincial no cubre la demanda o la red necesita reparación."
+      : !internetAvailable && calculated.mobileNetworkOutage
+        ? "Internet: la antena está fuera de servicio."
+        : !internetAvailable && calculated.mobileNetworkAvailable
+          ? "Internet: el enlace de datos o la capacidad del operador no está disponible."
+          : "");
 
   return {
     ...infrastructure,
     ...environment,
+    electricity_available: calculated.electricityAvailable ? 1 : 0,
+    mobile_network_available: calculated.mobileNetworkAvailable ? 1 : 0,
     temperatureC: environment.temperature_c,
     humidityPercent: environment.humidity_percent,
     windKmh: environment.wind_kmh,
@@ -513,8 +519,11 @@ export function processLocalityInfrastructure(
     backhaul_health_percent: utility.backhaul_health_percent,
     tower_backup_percent: utility.tower_backup_percent,
     demand_percent: calculated.demandPercent,
-    electricity_stability_percent: infrastructure.electricity_available
-      ? Math.round(Math.max(0, utility.grid_health_percent - Math.max(0, calculated.demandPercent - 78) * 0.25))
+    electricity_stability_percent: calculated.electricityAvailable
+      ? Math.round(Math.max(0, Math.min(
+          calculated.gridHealthPercent - Math.max(0, calculated.demandPercent - 78) * 0.25,
+          powerDispatch.supplyPercent
+        )))
       : 0,
     internet_available: internetAvailable ? 1 : 0,
     internet_quality_percent: effectiveInternetQuality,
