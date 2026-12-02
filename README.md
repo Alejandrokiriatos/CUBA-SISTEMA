@@ -37,11 +37,18 @@ La base SQLite local se crea en `data/cuba-sistema.sqlite`. Se puede cambiar med
 - Contactos mutuos y mensajes privados persistentes, con estados enviado/entregado/leído y dependencia de red móvil.
 - Billetera CUP y transferencias bancarias entre contactos, con libro de movimientos e idempotencia.
 - Inventario personal por pilas y entrega local de objetos entre contactos, con límites y protección contra duplicados.
+- Catálogo inicial de empresas públicas, solicitudes de empleo y revisión administrativa.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
-La interfaz muestra también las próximas secciones. Chat, llamadas, SMS e inventario todavía no tienen operaciones jugables.
+La mensajería directa, el banco inicial, las entregas de inventario y las solicitudes de empleo ya tienen operaciones conectadas. Llamadas, SMS independientes, turnos laborales, nóminas y consumo de objetos todavía están pendientes.
 
 ## API
+
+### Empleo
+- `GET /api/jobs` — catálogo de empresas, vacantes, empleo actual e historial de solicitudes.
+- `POST /api/jobs/apply` — solicitar una vacante: `{ "jobId": "operario-electrico", "message": "..." }`.
+- `POST /api/jobs/quit` — renunciar al empleo actual.
+- `POST /api/admin/jobs/review` — aprobar/rechazar una solicitud, protegido por `WORLD_ADMIN_TOKEN`.
 
 ### Salud y cuenta
 - `GET /api/health` — estado del servidor.
@@ -105,6 +112,6 @@ Las rutas protegidas requieren una sesión iniciada.
 
 Este es un prototipo local/de desarrollo, no un servidor público preparado para miles de jugadores.
 
-La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. No hay WebSockets, salas espaciales distribuidas, chat, llamadas reales, carga de batería ni simulación de apagones. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
+La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. La mensajería y las notificaciones de lectura usan solicitudes HTTP periódicas, no WebSockets. No hay llamadas reales, SMS independientes, turnos laborales ni nómina automática. La carga funciona por ahora en la vivienda inicial de Centro Habana; el apagón simulado desconecta ese cargador. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
 
 Consulta el [estado detallado de interfaces y sistemas](INTERFACES/ESTADO_ACTUAL.md) y el [plan maestro de 10 etapas](INTERFACES/PLAN_MAESTRO_10_ETAPAS.md).
