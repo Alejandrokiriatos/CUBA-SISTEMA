@@ -15,6 +15,7 @@ let marketData = null;
 let marketWallet = null;
 let businessState = null;
 let pendingBusinessCapitalKey = null;
+let pendingBusinessExpenseKey = null;
 const pendingMarketKeys = new Map();
 let phoneState = null;
 let phoneUnlocked = false;
@@ -1827,6 +1828,47 @@ $("#business-invite-form").addEventListener("submit", async (event) => {
   } catch (error) {
     $("#business-invite-feedback").style.color = "var(--danger)";
     $("#business-invite-feedback").textContent = error.message || "No se pudo enviar la invitación.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#business-expense-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.permissions?.manageFunds);
+  if (!business) return;
+
+  const amount = Number($("#business-expense-amount").value);
+  const amountCents = Math.round(amount * 100);
+  const note = $("#business-expense-note").value.trim();
+  if (!Number.isFinite(amount) || amountCents < 1 || note.length < 3) {
+    $("#business-expense-feedback").textContent = "Introduce un importe y un motivo válidos.";
+    return;
+  }
+
+  const button = $("#business-expense-submit");
+  button.disabled = true;
+  $("#business-expense-feedback").textContent = "Registrando gasto...";
+  pendingBusinessExpenseKey ||= (crypto.randomUUID?.() || ("business-expense-" + Date.now() + "-" + Math.random().toString(36).slice(2)));
+  try {
+    await api("/api/businesses/" + encodeURIComponent(business.id) + "/expenses", {
+      method: "POST",
+      body: JSON.stringify({
+        amountCents,
+        note,
+        idempotencyKey: pendingBusinessExpenseKey
+      })
+    });
+    pendingBusinessExpenseKey = null;
+    $("#business-expense-feedback").style.color = "var(--mint)";
+    $("#business-expense-feedback").textContent = "Gasto registrado en el libro de la empresa.";
+    $("#business-expense-amount").value = "";
+    $("#business-expense-note").value = "";
+    await loadBusinesses();
+  } catch (error) {
+    $("#business-expense-feedback").style.color = "var(--danger)";
+    $("#business-expense-feedback").textContent = error.message || "No se pudo registrar el gasto.";
+    if (!(error instanceof TypeError)) pendingBusinessExpenseKey = null;
   } finally {
     button.disabled = false;
   }
