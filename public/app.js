@@ -15,6 +15,7 @@ let marketData = null;
 let marketWallet = null;
 let businessState = null;
 let pendingBusinessCapitalKey = null;
+let pendingBusinessStockKey = null;
 let pendingBusinessExpenseKey = null;
 const pendingMarketKeys = new Map();
 let phoneState = null;
@@ -1810,10 +1811,187 @@ function renderBusinesses() {
     + " · " + (province?.name || activeBusiness.provinceId);
   $("#business-role-tag").textContent = BUSINESS_ROLE_LABELS[activeBusiness.role] || activeBusiness.role;
   $("#business-balance").textContent = formatCUP(activeBusiness.balanceCents);
-  $("#business-owner-tools").classList.toggle("hidden", !activeBusiness.permissions?.manageFunds);
+  const permissions = activeBusiness.permissions || {};
+  const hasBusinessTools = Boolean(permissions.manageFunds || permissions.manageStaff || permissions.manageStock);
+  $("#business-owner-tools").classList.toggle("hidden", !hasBusinessTools);
+  $("#business-capital-tool").classList.toggle("hidden", !permissions.manageFunds);
+  $("#business-expense-tool").classList.toggle("hidden", !permissions.manageFunds);
+  $("#business-invite-tool").classList.toggle("hidden", !permissions.manageStaff);
+  $("#business-inventory-tool").classList.toggle("hidden", !permissions.manageStock || activeBusiness.type !== "local");
   renderBusinessContacts();
   renderBusinessMembers(activeBusiness);
   renderBusinessLedger(activeBusiness);
+  renderBusinessStock(activeBusiness);
+}
+
+function renderBusinessStock(business) {
+  const personalSelect = $("#business-stock-item");
+  const productSelect = $("#business-product-item");
+  const previousPersonal = personalSelect.value;
+  const previousProduct = productSelect.value;
+  personalSelect.replaceChildren();
+  productSelect.replaceChildren();
+
+  const personalPlaceholder = document.createElement("option");
+  personalPlaceholder.value = "";
+  personalPlaceholder.textContent = "Selecciona un objeto personal";
+  personalSelect.append(personalPlaceholder);
+  const ownItems = inventoryItems.filter((item) => item.quantity > 0 && item.category !== "documento");
+  for (const item of ownItems) {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.name + " · " + item.quantity + " disponibles";
+    personalSelect.append(option);
+  }
+  if (ownItems.some((item) => item.id === previousPersonal)) personalSelect.value = previousPersonal;
+  updateBusinessStockDepositLimit();
+
+  const businessItems = (business.inventory || []).filter((item) => item.category !== "documento");
+  const productPlaceholder = document.createElement("option");
+  productPlaceholder.value = "";
+  productPlaceholder.textContent = businessItems.length ? "Selecciona un producto con existencias" : "Deposita un objeto primero";
+  productSelect.append(productPlaceholder);
+  for (const item of businessItems.filter((entry) => entry.quantity > 0)) {
+    const option = document.createElement("option");
+    option.value = item.itemId;
+    option.textContent = item.name + " · " + item.quantity + " en stock";
+    productSelect.append(option);
+  }
+  if (businessItems.some((item) => item.itemId === previousProduct && item.quantity > 0)) {
+    productSelect.value = previousProduct;
+  }
+
+  const totalItems = businessItems.reduce((sum, item) => sum + item.quantity, 0);
+  $("#business-stock-total").textContent = totalItems + (totalItems === 1 ? " objeto" : " objetos");
+  const list = $("#business-stock-list");
+  list.replaceChildren();
+  if (!businessItems.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "Todavía no hay objetos depositados en la empresa. Transfiere artículos desde tu inventario personal.";
+    list.append(empty);
+    return;
+  }
+
+  const listings = new Map((business.products || []).map((product) => [product.itemId, product]));
+  for (const item of businessItems) {
+    const row = document.createElement("article");
+    row.className = "business-stock-row";
+    const icon = document.createElement("span");
+    icon.className = "business-stock-icon";
+    icon.textContent = item.icon || "▦";
+    const copy = document.createElement("span");
+    copy.className = "business-stock-copy";
+    const name = document.createElement("strong");
+    name.textContent = item.name;
+    const product = listings.get(item.itemId);
+    const detail = document.createElement("small");
+    detail.textContent = item.quantity + " en almacén"
+      + (product ? " · " + formatCUP(product.unitPriceCents) + (product.listed ? " · Publicado" : " · No publicado") : " · Sin precio de venta");
+    copy.append(name, detail);
+    row.append(icon, copy);
+    if (product?.listed) {
+      const unlist = document.createElement("button");
+      unlist.type = "button";
+      unlist.className = "business-unlist-button";
+      unlist.textContent = "Retirar";
+      unlist.addEventListener("click", () => unlistBusinessProduct(business.id, item.itemId, unlist));
+      row.append(unlist);
+    }
+    list.append(row);
+  }
+}
+
+function updateBusinessStockDepositLimit() {
+  const item = inventoryItems.find((entry) => entry.id === $("#business-stock-item").value);
+  const quantity = $("#business-stock-quantity");
+  quantity.max = item ? String(item.quantity) : "1";
+  if (item && Number(quantity.value) > item.quantity) quantity.value = String(item.quantity);
+  if (!item) quantity.value = "1";
+}
+
+$("#business-stock-item").addEventListener("change", updateBusinessStockDepositLimit);
+
+$("#business-stock-deposit-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.permissions?.manageStock && item.type === "local");
+  if (!business) return;
+  const itemId = $("#business-stock-item").value;
+  const quantity = Number($("#business-stock-quantity").value);
+  const personalItem = inventoryItems.find((item) => item.id === itemId);
+  if (!personalItem || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > personalItem.quantity) {
+    $("#business-stock-deposit-feedback").textContent = "Selecciona un objeto y una cantidad disponible.";
+    return;
+  }
+
+  const button = $("#business-stock-deposit-submit");
+  button.disabled = true;
+  $("#business-stock-deposit-feedback").textContent = "Moviendo objetos a la empresa...";
+  pendingBusinessStockKey ||= (crypto.randomUUID?.() || ("business-stock-" + Date.now() + "-" + Math.random().toString(36).slice(2)));
+  try {
+    await api("/api/businesses/" + encodeURIComponent(business.id) + "/inventory/deposit", {
+      method: "POST",
+      body: JSON.stringify({ itemId, quantity, idempotencyKey: pendingBusinessStockKey })
+    });
+    pendingBusinessStockKey = null;
+    $("#business-stock-deposit-feedback").style.color = "var(--mint)";
+    $("#business-stock-deposit-feedback").textContent = "Objetos depositados en el inventario empresarial.";
+    await Promise.allSettled([loadInventory(), loadBusinesses()]);
+  } catch (error) {
+    $("#business-stock-deposit-feedback").style.color = "var(--danger)";
+    $("#business-stock-deposit-feedback").textContent = error.message || "No se pudo depositar el inventario.";
+    if (!(error instanceof TypeError)) pendingBusinessStockKey = null;
+    await loadInventory();
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#business-product-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.permissions?.manageStock && item.type === "local");
+  if (!business) return;
+  const itemId = $("#business-product-item").value;
+  const amount = Number($("#business-product-price").value);
+  const unitPriceCents = Math.round(amount * 100);
+  if (!itemId || !Number.isFinite(amount) || !Number.isSafeInteger(unitPriceCents) || unitPriceCents < 1) {
+    $("#business-product-feedback").textContent = "Selecciona un producto e introduce un precio válido.";
+    return;
+  }
+
+  const button = $("#business-product-submit");
+  button.disabled = true;
+  $("#business-product-feedback").textContent = "Publicando producto...";
+  try {
+    await api("/api/businesses/" + encodeURIComponent(business.id) + "/products", {
+      method: "POST",
+      body: JSON.stringify({ itemId, unitPriceCents, listed: true })
+    });
+    $("#business-product-feedback").style.color = "var(--mint)";
+    $("#business-product-feedback").textContent = "Producto publicado en el mercado local.";
+    $("#business-product-price").value = "";
+    await loadBusinesses();
+    await loadMarket();
+  } catch (error) {
+    $("#business-product-feedback").style.color = "var(--danger)";
+    $("#business-product-feedback").textContent = error.message || "No se pudo publicar el producto.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function unlistBusinessProduct(businessId, itemId, button) {
+  button.disabled = true;
+  try {
+    await api("/api/businesses/" + encodeURIComponent(businessId) + "/products/" + encodeURIComponent(itemId), {
+      method: "DELETE"
+    });
+    await Promise.allSettled([loadBusinesses(), loadMarket()]);
+  } catch (error) {
+    $("#business-feedback").style.color = "var(--danger)";
+    $("#business-feedback").textContent = error.message || "No se pudo retirar el producto del mercado.";
+    button.disabled = false;
+  }
 }
 
 async function loadBusinesses() {
