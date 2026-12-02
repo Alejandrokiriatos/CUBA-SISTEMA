@@ -279,8 +279,10 @@ function processOneHour(
     .get(provinceId, localityId) as {
       substation_health_percent: number; feeder_health_percent: number; transformer_health_percent: number;
     };
+  const estimatedDemandPercent = Math.min(100,
+    42 + Math.max(0, weather.temperatureC - 28) * 4 + (weather.condition === "heatwave" ? 12 : 0));
   const wear = calculateDistributionWear(weather.windKmh, weather.rainfallMmPerHour,
-    previous.grid_health_percent, weather.condition === "storm");
+    estimatedDemandPercent, weather.condition === "storm");
   const substationHealth = clampInfrastructureHealth(topology.substation_health_percent - wear.substation);
   const feederHealth = clampInfrastructureHealth(topology.feeder_health_percent - wear.feeder);
   const transformerHealth = clampInfrastructureHealth(topology.transformer_health_percent - wear.transformer);
