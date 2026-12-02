@@ -83,7 +83,7 @@ La aplicación tiene:
 - Panel de presencia de ciudadanos por localidad.
 - Perfil con cambio de nombre y cierre de sesión.
 
-Chat e Inventario muestran su estado de preparación; Inventario aún no tiene operaciones reales.
+Chat e Inventario muestran su estado de preparación; el inventario físico de objetos aún no tiene operaciones reales.
 
 ### Mensajería directa — etapa 5, parcial
 - Agenda de contactos persistente entre cuentas.
@@ -99,6 +99,20 @@ Chat e Inventario muestran su estado de preparación; Inventario aún no tiene o
 - Los iconos Contactos y Mensajes dentro del teléfono abren el módulo de comunicaciones.
 
 **Límites actuales:** no hay llamadas reales, SMS independientes, conversaciones grupales, notificaciones push ni WebSocket. La actualización del chat utiliza solicitudes HTTP periódicas; todavía no es mensajería en tiempo real de baja latencia. La adición de contactos es inmediata y no tiene aún un flujo de invitación/aceptación.
+
+### Billetera y banco — etapa 6, parcial
+- Billetera persistente por personaje, con saldos separados de efectivo y banco.
+- Moneda del prototipo: CUP; importes guardados como centavos enteros.
+- Consulta de saldo y últimos 30 movimientos.
+- Transferencias bancarias entre ciudadanos de la agenda.
+- Descuento y abono ejecutados dentro de una transacción de base de datos.
+- Clave de idempotencia para evitar que un reintento normal vuelva a cobrar la misma transferencia.
+- Validación de saldo, importe, destinatario, teléfono encendido y red móvil.
+- Límite inicial de seis transferencias por minuto.
+- Asignación administrativa de saldo protegida mediante `WORLD_ADMIN_TOKEN`.
+- El teléfono tiene una aplicación Banco y el panel Economía tiene acceso desde la navegación principal.
+
+**Pendiente:** inventario físico de objetos, efectivo utilizable, depósitos/retiros, cajeros, pagos en comercios, recibos completos, controles de concurrencia y auditoría económica ampliada. El saldo inicial se asigna desde la herramienta administrativa; aún no existe un sistema jugable de salarios o recompensas.
 
 ## Pruebas y verificación
 
@@ -124,10 +138,10 @@ No es todavía un servidor público escalable. No se ha migrado a PostgreSQL ni 
 
 ## Próximos bloques recomendados
 
-1. Ampliar puntos de carga y servicios por localidad; conectar red móvil a llamadas y mensajería.
-2. Construir el mapa geográfico real con límites/destinos validados.
-3. Construir contactos, SMS y chat persistentes.
-4. Incorporar sincronización de presencia en tiempo real y después posición/movimiento compartido.
-5. Completar inventario, billetera, banco y economía con operaciones validadas por servidor.
+1. Completar economía personal: efectivo, cajeros, pagos y protecciones adicionales de transacciones.
+2. Construir el inventario físico y conectarlo a las compras/ventas.
+3. Construir el mapa geográfico real con límites y destinos validados.
+4. Incorporar WebSocket para mensajería/presencia y después posición/movimiento compartido.
+5. Continuar con empleo, salarios, empresas y economía provincial compartida.
 
 **Regla de avance:** cada función nueva debe conectar interfaz → API → validación del servidor → persistencia → actualización visible, y tener una prueba que cubra su comportamiento principal.
