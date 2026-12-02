@@ -307,3 +307,39 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_work_contributions_incident
     ON player_work_contributions(incident_id, created_at);
 `);
+
+
+// Local shops have shared stock within a locality. Purchases are persisted separately
+// from direct player transfers and are charged atomically against the buyer's bank.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS locality_market_stock (
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    shop_id TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    stock INTEGER NOT NULL DEFAULT 0 CHECK (stock >= 0),
+    unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents > 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (province_id, locality_id, shop_id, item_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_market_stock_locality
+    ON locality_market_stock(province_id, locality_id, shop_id);
+
+  CREATE TABLE IF NOT EXISTS market_transactions (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    shop_id TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents > 0),
+    total_price_cents INTEGER NOT NULL CHECK (total_price_cents > 0),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_market_transactions_character
+    ON market_transactions(character_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_market_transactions_locality
+    ON market_transactions(province_id, locality_id, created_at);
+`);
