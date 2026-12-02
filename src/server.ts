@@ -1573,7 +1573,7 @@ app.get("/api/presence/stream", async (request, reply) => {
   updateTimer = setInterval(publishPresence, 5_000);
   pingTimer = setInterval(() => {
     if (!closed && !response.destroyed && !response.writableEnded)
-      response.write(": keepalive\\n\\n");
+      response.write(": keepalive\n\n");
   }, 15_000);
   publishPresence();
 });
