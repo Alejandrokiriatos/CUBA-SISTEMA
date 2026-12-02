@@ -278,10 +278,83 @@ async function loadInfrastructureDetails() {
     setInfrastructureText("services-environment-impact",
       services.environmentalImpact || "Las condiciones del entorno afectan los servicios.");
     if (feedback) feedback.textContent = "Datos del servidor actualizados.";
+    loadServiceAlerts();
     return services;
   } catch (error) {
     if (feedback) feedback.textContent = error.message || "No se pudo consultar la infraestructura.";
     return null;
+  }
+}
+
+async function loadServiceAlerts() {
+  const list = $("#services-alert-list");
+  if (!list) return;
+  list.replaceChildren();
+  try {
+    const data = await api("/api/world/service-alerts");
+    const alerts = Array.isArray(data.alerts) ? data.alerts : [];
+    if (!alerts.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "No hay incidencias abiertas ni avisos recientes en esta localidad.";
+      list.append(empty);
+      return;
+    }
+
+    alerts.forEach((alert) => {
+      const card = document.createElement("article");
+      card.className = "service-alert-card" + (alert.status === "resolved" ? " resolved" : " active");
+
+      const head = document.createElement("div");
+      head.className = "service-alert-card-head";
+      const titleWrap = document.createElement("div");
+      const category = document.createElement("span");
+      category.className = "service-alert-category";
+      category.textContent = alert.serviceLabel || "Servicio";
+      const title = document.createElement("strong");
+      title.textContent = alert.title || "Incidencia del servicio";
+      titleWrap.append(category, title);
+
+      const state = document.createElement("span");
+      state.className = "service-alert-state";
+      state.textContent = alert.statusLabel || (alert.status === "resolved" ? "Restaurado" : "Pendiente");
+      head.append(titleWrap, state);
+
+      const description = document.createElement("p");
+      description.textContent = alert.description || "El personal de mantenimiento puede consultar esta incidencia.";
+
+      const progressWrap = document.createElement("div");
+      progressWrap.className = "service-alert-progress";
+      const progress = document.createElement("span");
+      const percentage = Math.max(0, Math.min(100, Number(alert.progressPercent) || 0));
+      progress.style.width = percentage + "%";
+      progressWrap.append(progress);
+
+      const meta = document.createElement("small");
+      meta.textContent = alert.status === "resolved"
+        ? "Trabajo completado · " + percentage + "%"
+        : "Reparación " + percentage + "% · " + (alert.completedWork ?? 0)
+          + " de " + (alert.requiredWork ?? 0) + " puntos";
+
+      card.append(head, description);
+      if (alert.status !== "resolved") card.append(progressWrap);
+      card.append(meta);
+
+      if (alert.status !== "resolved") {
+        const action = document.createElement("button");
+        action.type = "button";
+        action.className = "service-alert-action";
+        action.textContent = "Ver tareas de reparación";
+        action.addEventListener("click", () => setScreen("jobs"));
+        card.append(action);
+      }
+      list.append(card);
+    });
+  } catch (error) {
+    const message = document.createElement("p");
+    message.className = "presence-empty";
+    message.textContent = error.message || "No se pudieron consultar las incidencias.";
+    list.append(message);
   }
 }
 
@@ -3239,6 +3312,7 @@ function updateDeviceClock() {
 }
 
 $("#services-refresh")?.addEventListener("click", () => loadInfrastructureDetails());
+$("#services-alerts-refresh")?.addEventListener("click", () => loadServiceAlerts());
 
 $("#save-name").addEventListener("click", async () => {
   const feedback = $("#profile-feedback");
@@ -3310,6 +3384,7 @@ setInterval(() => {
   if (!gamePanel.classList.contains("hidden")) {
     syncPresence();
     loadServices();
+    if (!$("#screen-services").classList.contains("hidden")) loadServiceAlerts();
     loadContacts();
   }
 }, 15_000);
