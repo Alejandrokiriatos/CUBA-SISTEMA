@@ -629,3 +629,20 @@ input:focus, select:focus { border-color: var(--mint); }
 @media (max-width: 760px) {
   .game-nav { margin: 14px 0 0; }
 }
+
+
+.install-button {
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 1px solid rgba(120,223,189,.35);
+  border-radius: 9px;
+  background: rgba(23,61,56,.48);
+  color: var(--mint);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.install-button:hover { background: rgba(23,61,56,.8); }
+@media (max-width: 520px) {
+  .install-button { min-height: 31px; padding: 6px 8px; font-size: 9px; }
+}
