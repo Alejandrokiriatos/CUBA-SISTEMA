@@ -53,11 +53,12 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Catálogo inicial de empresas públicas, solicitudes de empleo, aprobación administrativa, turnos y pagos de nómina.
 - Incidencias eléctricas y de red móvil por localidad que empleados cualificados pueden reparar con aportaciones registradas durante turnos.
 - Mercado local con inventario de tiendas compartido por localidad, pagos desde banco o efectivo y actualización transaccional del stock/inventario.
-- Negocios privados con solicitud de licencia, revisión administrativa, invitaciones de personal, aportes de capital y gastos registrados en una caja empresarial separada.
+- Negocios privados con solicitud de licencia, revisión administrativa, equipo, caja separada, inventario empresarial, catálogo de productos y ventas locales a otros ciudadanos.
+- Tiendas privadas publicadas en el mercado de la localidad; compradores pueden pagar en efectivo o banco y reciben los objetos en su inventario.
 - Interfaz de Mercado accesible desde la navegación principal y desde la aplicación Mercado del teléfono.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
-La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas permiten aportes, gastos y gestión básica del equipo, pero todavía no venden productos ni servicios; los roles de empleados son informativos por ahora. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
+La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas permiten gestionar inventario y vender objetos predefinidos a ciudadanos de la misma localidad. El propietario y el encargado pueden depositar stock y publicar precios; las ventas acreditan la caja empresarial y descuentan el stock. El cajero y el trabajador todavía no tienen un terminal de cobro asistido ni permisos de inventario. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
 
 ## API
 
@@ -102,6 +103,13 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
   `{ "itemId": "agua-embotellada", "quantity": 2, "paymentMethod": "bank", "idempotencyKey": "compra-unica-0001" }`.
   Para efectivo, `paymentMethod` se establece en `"cash"`.
 - `POST /api/admin/market/restock` — reponer stock y opcionalmente ajustar el precio, protegido por `WORLD_ADMIN_TOKEN`.
+
+### Negocios privados y tiendas ciudadanas
+- `POST /api/businesses/:businessId/inventory/deposit` — mover objetos personales al inventario del negocio.
+- `POST /api/businesses/:businessId/products` — publicar o actualizar el precio de un objeto disponible.
+- `DELETE /api/businesses/:businessId/products/:itemId` — retirar un producto del mercado.
+- `GET /api/business-market` — tiendas privadas y productos publicados en la localidad actual.
+- `POST /api/business-market/purchase` — comprar a un negocio local pagando con banco o efectivo.
 
 ### Empresas privadas
 - `GET /api/businesses` — solicitudes, negocios activos, rol, invitaciones y caja empresarial.
