@@ -83,6 +83,7 @@
         <button class="nav-button" type="button" data-screen="phone"><span class="nav-icon">▣</span><span>Teléfono</span></button>
         <button class="nav-button" type="button" data-screen="chat" title="Mensajes y contactos"><span class="nav-icon">◌</span><span>Chat</span><span class="nav-badge hidden" id="chat-unread-badge">0</span></button>
         <button class="nav-button" type="button" data-screen="map"><span class="nav-icon">⌖</span><span>Mapa</span></button>
+        <button class="nav-button" type="button" data-screen="services" title="Servicios e infraestructura"><span class="nav-icon">ϟ</span><span>Servicios</span></button>
         <button class="nav-button" type="button" data-screen="market" title="Tiendas y abastecimiento"><span class="nav-icon">▧</span><span>Mercado</span></button>
         <button class="nav-button" type="button" data-screen="jobs" title="Ofertas de empleo"><span class="nav-icon">▣</span><span>Empleo</span></button>
         <button class="nav-button" type="button" data-screen="businesses" title="Crear y gestionar tu negocio"><span class="nav-icon">▥</span><span>Empresas</span></button>
@@ -111,6 +112,9 @@
             </button>
             <button type="button" class="shortcut-card" data-open-screen="map">
               <span class="shortcut-icon">⌖</span><strong>Explorar el país</strong><small>Provincias y viajes</small><span class="card-arrow">→</span>
+            </button>
+            <button type="button" class="shortcut-card" data-open-screen="services">
+              <span class="shortcut-icon">ϟ</span><strong>Servicios del país</strong><small>Electricidad, internet y avisos</small><span class="card-arrow">→</span>
             </button>
             <button type="button" class="shortcut-card" data-open-screen="profile">
               <span class="shortcut-icon">◉</span><strong>Mi ciudadano</strong><small>Identidad y cuenta</small><span class="card-arrow">→</span>
@@ -162,6 +166,61 @@
           </section>
 
           <p class="system-note"><span class="note-dot"></span> El mundo está en construcción. Las funciones se activarán por etapas y cada sección se conectará a los datos guardados en el servidor.</p>
+        </section>
+
+
+        <section class="game-screen hidden" id="screen-services">
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">INFRAESTRUCTURA COMPARTIDA</p><h2>Servicios del país</h2><p class="muted" id="services-location">Consultando localidad...</p></div>
+            <button class="secondary-button" id="services-refresh" type="button">Actualizar estado ↻</button>
+          </div>
+          <div class="service-overview-grid">
+            <article class="service-overview-card">
+              <span class="status-label">Electricidad</span><strong id="services-electricity-state">Consultando...</strong>
+              <small id="services-electricity-detail">Estado del suministro local</small>
+            </article>
+            <article class="service-overview-card">
+              <span class="status-label">Internet móvil</span><strong id="services-internet-state">Consultando...</strong>
+              <small id="services-internet-detail">Calidad de conexión y datos</small>
+            </article>
+            <article class="service-overview-card">
+              <span class="status-label">Clima local</span><strong id="services-weather-state">Consultando...</strong>
+              <small id="services-weather-detail">Condiciones de la localidad</small>
+            </article>
+          </div>
+          <div class="infrastructure-columns">
+            <section class="infrastructure-panel">
+              <div class="infrastructure-panel-heading"><span class="infrastructure-icon">ϟ</span><div><p class="eyebrow">GENERACIÓN PROVINCIAL</p><h3 id="services-plant-name">Central eléctrica</h3></div></div>
+              <div class="infrastructure-metric"><span>Producción / demanda</span><strong id="services-power-output">—</strong></div>
+              <div class="infrastructure-metric"><span>Capacidad instalada</span><strong id="services-power-capacity">—</strong></div>
+              <div class="infrastructure-metric"><span>Reserva de combustible</span><strong id="services-power-fuel">—</strong></div>
+              <div class="infrastructure-metric"><span>Estado de mantenimiento</span><strong id="services-power-condition">—</strong></div>
+              <div class="infrastructure-progress"><span id="services-power-bar"></span></div>
+              <p class="infrastructure-caption" id="services-power-caption">La central genera energía para las localidades de su provincia.</p>
+            </section>
+            <section class="infrastructure-panel">
+              <div class="infrastructure-panel-heading"><span class="infrastructure-icon">⌁</span><div><p class="eyebrow">DISTRIBUCIÓN LOCAL</p><h3 id="services-grid-name">Red eléctrica</h3></div></div>
+              <div class="infrastructure-metric"><span>Integridad general</span><strong id="services-grid-health">—</strong></div>
+              <div class="infrastructure-asset"><span id="services-substation-name">Subestación</span><strong id="services-substation-health">—</strong></div>
+              <div class="infrastructure-asset"><span id="services-feeder-name">Alimentador</span><strong id="services-feeder-health">—</strong></div>
+              <div class="infrastructure-asset"><span id="services-transformer-name">Transformador</span><strong id="services-transformer-health">—</strong></div>
+              <div class="infrastructure-progress"><span id="services-grid-bar"></span></div>
+              <p class="infrastructure-caption">El clima y la carga deterioran los equipos. Las brigadas eléctricas pueden repararlos.</p>
+            </section>
+            <section class="infrastructure-panel">
+              <div class="infrastructure-panel-heading"><span class="infrastructure-icon">⌁</span><div><p class="eyebrow">TELECOMUNICACIONES</p><h3 id="services-provider-name">Operador provincial</h3></div></div>
+              <div class="infrastructure-metric"><span>Estado de la fibra troncal</span><strong id="services-backbone-health">—</strong></div>
+              <div class="infrastructure-metric"><span>Carga / capacidad del operador</span><strong id="services-provider-load">—</strong></div>
+              <div class="infrastructure-asset"><span id="services-access-node">Nodo de acceso</span><strong id="services-tower-count">—</strong></div>
+              <div class="infrastructure-asset"><span>Ruta de fibra local</span><strong id="services-fiber-route">—</strong></div>
+              <div class="infrastructure-metric"><span>Respaldo de antena</span><strong id="services-tower-backup">—</strong></div>
+              <div class="infrastructure-progress"><span id="services-backbone-bar"></span></div>
+              <p class="infrastructure-caption" id="services-telecom-caption">El operador mantiene la red de datos y el enlace con las antenas locales.</p>
+            </section>
+          </div>
+          <p class="environment-impact-note" id="services-environment-impact">Las condiciones del entorno afectan los servicios.</p>
+          <p class="feedback" id="services-feedback" role="status" aria-live="polite"></p>
+          <p class="system-note"><span class="note-dot"></span> Los indicadores son compartidos por todos los ciudadanos de la provincia y localidad. Las reparaciones del personal cualificado modifican el estado que ven los demás jugadores.</p>
         </section>
 
         <section class="game-screen hidden" id="screen-phone">
