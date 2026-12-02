@@ -914,3 +914,7 @@ input:focus, select:focus { border-color: var(--mint); }
   font-size: 8px;
   font-weight: 900;
 }
+
+
+.contact-search-label { margin: 13px 0 4px; color: #91a5b8; font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.contact-search-label input { min-height: 39px; margin-top: 6px; padding: 9px 10px; font-size: 11px; }
