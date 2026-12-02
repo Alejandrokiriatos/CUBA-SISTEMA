@@ -7,6 +7,7 @@ let activeRegion = "occidente";
 let mobileNetworkAvailable = null;
 let contacts = [];
 let inventoryItems = [];
+let jobState = null;
 let selectedContactId = null;
 let lastPresenceData = null;
 let phoneState = null;
@@ -681,6 +682,176 @@ $("#bank-transfer-form").addEventListener("submit", async (event) => {
 
 $("#refresh-economy").addEventListener("click", loadEconomy);
 
+async function loadJobs() {
+  try {
+    jobState = await api("/api/jobs");
+    renderJobs();
+  } catch (error) {
+    $("#job-company-list").replaceChildren();
+    const message = document.createElement("p");
+    message.className = "presence-empty";
+    message.textContent = error.message || "No se pudieron consultar las ofertas.";
+    $("#job-company-list").append(message);
+  }
+}
+
+function renderJobs() {
+  if (!jobState) return;
+  const employment = jobState.employment;
+  const pendingApplication = (jobState.applications || []).some((application) => application.status === "pending");
+
+  $("#employment-status-title").textContent = employment
+    ? employment.jobTitle + " · " + employment.companyName
+    : pendingApplication ? "Solicitud en revisión" : "Sin empleo activo";
+  $("#employment-status-description").textContent = employment
+    ? "Tu vinculación laboral está activa desde " + new Date(employment.hiredAt).toLocaleDateString("es-ES") + ". Los turnos y pagos se habilitarán en el siguiente bloque."
+    : pendingApplication
+      ? "La administración debe revisar tu solicitud. No envíes otra mientras siga pendiente."
+      : "Explora las empresas públicas y presenta una solicitud para empezar.";
+  $("#quit-employment").classList.toggle("hidden", !employment);
+
+  const companies = $("#job-company-list");
+  companies.replaceChildren();
+  jobState.companies.forEach((company) => {
+    const card = document.createElement("section");
+    card.className = "job-company-card";
+    const header = document.createElement("div");
+    header.className = "job-company-header";
+    const title = document.createElement("div");
+    const sector = document.createElement("span");
+    sector.className = "eyebrow";
+    sector.textContent = company.sector;
+    const name = document.createElement("h3");
+    name.textContent = company.name;
+    const description = document.createElement("p");
+    description.textContent = company.description;
+    title.append(sector, name, description);
+    header.append(title);
+    const location = document.createElement("span");
+    location.className = "job-company-location";
+    location.textContent = company.location;
+    header.append(location);
+    card.append(header);
+
+    const impact = document.createElement("p");
+    impact.className = "job-service-impact";
+    impact.textContent = company.serviceImpact;
+    card.append(impact);
+
+    company.jobs.forEach((job) => {
+      const offer = document.createElement("article");
+      offer.className = "job-offer-card";
+      const top = document.createElement("div");
+      top.className = "job-offer-top";
+      const jobTitle = document.createElement("h4");
+      jobTitle.textContent = job.title;
+      const slots = document.createElement("span");
+      slots.className = "job-slots" + (job.availableSlots > 0 ? "" : " full");
+      slots.textContent = job.availableSlots > 0 ? job.availableSlots + " plazas" : "Sin plazas";
+      top.append(jobTitle, slots);
+
+      const jobDescription = document.createElement("p");
+      jobDescription.textContent = job.description;
+      const details = document.createElement("div");
+      details.className = "job-offer-details";
+      const salary = document.createElement("span");
+      salary.textContent = formatCUP(job.salaryCentsMonthly) + " / mes · referencia";
+      const schedule = document.createElement("span");
+      schedule.textContent = job.schedule;
+      details.append(salary, schedule);
+
+      const requirements = document.createElement("ul");
+      requirements.className = "job-requirements";
+      job.requirements.forEach((requirement) => {
+        const item = document.createElement("li");
+        item.textContent = requirement;
+        requirements.append(item);
+      });
+
+      const application = (jobState.applications || []).find((entry) => entry.jobId === job.id && entry.status === "pending");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "job-apply-button";
+      button.disabled = Boolean(employment) || pendingApplication || job.availableSlots <= 0;
+      button.textContent = employment
+        ? "Ya tienes empleo"
+        : application ? "Solicitud pendiente"
+          : job.availableSlots <= 0 ? "Sin plazas disponibles" : "Solicitar empleo";
+      if (!button.disabled) {
+        button.addEventListener("click", () => submitJobApplication(job.id, company.name, job.title));
+      }
+      offer.append(top, jobDescription, details, requirements, button);
+      card.append(offer);
+    });
+    companies.append(card);
+  });
+
+  const applications = $("#job-application-list");
+  applications.replaceChildren();
+  if (!jobState.applications?.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "Todavía no has solicitado ningún empleo.";
+    applications.append(empty);
+  } else {
+    jobState.applications.forEach((application) => {
+      const row = document.createElement("article");
+      row.className = "job-application-row";
+      const description = document.createElement("div");
+      const title = document.createElement("strong");
+      title.textContent = application.jobTitle;
+      const company = document.createElement("small");
+      company.textContent = application.companyName + " · " + new Date(application.appliedAt).toLocaleDateString("es-ES");
+      description.append(title, company);
+      const status = document.createElement("span");
+      status.className = "job-application-status " + application.status;
+      status.textContent = application.status === "pending"
+        ? "En revisión"
+        : application.status === "approved" ? "Aprobada"
+          : application.status === "rejected" ? "No aprobada" : "Retirada";
+      row.append(description, status);
+      if (application.reviewNote) {
+        const note = document.createElement("p");
+        note.className = "job-review-note";
+        note.textContent = application.reviewNote;
+        row.append(note);
+      }
+      applications.append(row);
+    });
+  }
+}
+
+async function submitJobApplication(jobId, companyName, jobTitle) {
+  const button = $("#job-company-list").querySelector("button:focus");
+  if (button) button.disabled = true;
+  try {
+    const result = await api("/api/jobs/apply", {
+      method: "POST",
+      body: JSON.stringify({ jobId, message: "" })
+    });
+    $("#employment-status-description").textContent = "Solicitud enviada para " + jobTitle + " en " + companyName + ".";
+    await loadJobs();
+  } catch (error) {
+    $("#employment-status-description").textContent = error.message || "No se pudo enviar la solicitud.";
+    if (button) button.disabled = false;
+  }
+}
+
+$("#refresh-jobs").addEventListener("click", loadJobs);
+
+$("#quit-employment").addEventListener("click", async () => {
+  const button = $("#quit-employment");
+  button.disabled = true;
+  try {
+    await api("/api/jobs/quit", { method: "POST" });
+    await loadJobs();
+  } catch (error) {
+    $("#employment-status-description").textContent = error.message || "No se pudo completar la renuncia.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
 let pendingInventoryKey = null;
 
 function renderInventoryRecipients() {
@@ -1218,6 +1389,7 @@ setInterval(() => {
       loadInventory();
       loadEconomy();
     }
+    if (!$("#screen-jobs").classList.contains("hidden")) loadJobs();
     if (!$("#screen-chat").classList.contains("hidden")) {
       if (selectedContactId) loadConversation();
       else loadContacts();
