@@ -1874,17 +1874,16 @@ function renderBusinessLedger(business) {
   const list = $("#business-ledger");
   list.replaceChildren();
   const transactions = business.transactions || [];
-  if (!business.permissions?.manageFunds) {
-    const message = document.createElement("p");
-    message.className = "presence-empty";
-    message.textContent = "El libro de caja está reservado al propietario.";
-    list.append(message);
-    return;
-  }
+  const ownerView = Boolean(business.permissions?.manageFunds);
+  $("#business-ledger-eyebrow").textContent = ownerView ? "CONTABILIDAD" : "PUNTO DE VENTA";
+  $("#business-ledger-title").textContent = ownerView ? "Movimientos de caja" : "Mis ventas recientes";
+
   if (!transactions.length) {
     const empty = document.createElement("p");
     empty.className = "presence-empty";
-    empty.textContent = "La caja todavía no tiene movimientos. Puedes aportar capital para iniciar la actividad.";
+    empty.textContent = ownerView
+      ? "La caja todavía no tiene movimientos. Puedes aportar capital para iniciar la actividad."
+      : "Todavía no has procesado ventas desde este negocio.";
     list.append(empty);
     return;
   }
@@ -1898,7 +1897,8 @@ function renderBusinessLedger(business) {
     copy.className = "business-ledger-copy";
     const title = document.createElement("strong");
     title.textContent = transaction.kind === "capital_contribution" ? "Aporte de capital"
-      : transaction.kind === "expense" ? "Gasto de empresa" : "Venta";
+      : transaction.kind === "expense" ? "Gasto de empresa"
+        : ownerView ? "Venta registrada" : "Venta POS procesada";
     const detail = document.createElement("small");
     detail.textContent = (transaction.note || "Movimiento empresarial") + " · "
       + new Date(transaction.createdAt).toLocaleString("es-ES");
@@ -2046,6 +2046,7 @@ function renderBusinessPos(business) {
   $("#business-pos-feedback").textContent = buyers.length
     ? products.length ? "" : "Publica un producto con existencias para poder cobrar."
     : "Necesitas un contacto conectado en la misma localidad.";
+  updateBusinessPosPreview();
 }
 
 function updateBusinessPosQuantityLimit() {
@@ -2058,7 +2059,26 @@ function updateBusinessPosQuantityLimit() {
   if (!product) quantity.value = "1";
 }
 
+function updateBusinessPosPreview() {
+  const business = businessState?.businesses?.find((item) => item.permissions?.sellProducts && item.type === "local");
+  const product = business?.products?.find((item) => item.itemId === $("#business-pos-product").value && item.listed);
+  const quantity = Number($("#business-pos-quantity").value);
+  if (!product || !Number.isSafeInteger(quantity) || quantity < 1) {
+    $("#business-pos-total").textContent = formatCUP(0);
+    $("#business-pos-total-note").textContent = "Selecciona cliente y producto";
+    return;
+  }
+  const total = product.unitPriceCents * quantity;
+  $("#business-pos-total").textContent = formatCUP(total);
+  $("#business-pos-total-note").textContent = quantity + " × " + product.name + " · "
+    + formatCUP(product.unitPriceCents) + " por unidad · "
+    + ($("#business-pos-payment").value === "cash" ? "Efectivo" : "Cuenta bancaria");
+}
+
 $("#business-pos-product").addEventListener("change", updateBusinessPosQuantityLimit);
+$("#business-pos-quantity").addEventListener("input", updateBusinessPosPreview);
+$("#business-pos-payment").addEventListener("change", updateBusinessPosPreview);
+$("#business-pos-customer").addEventListener("change", updateBusinessPosPreview);
 
 $("#business-pos-form").addEventListener("submit", async (event) => {
   event.preventDefault();
