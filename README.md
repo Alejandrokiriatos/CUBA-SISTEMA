@@ -79,6 +79,9 @@ La mensajería directa, el banco/ATM, las entregas de inventario, las solicitude
 - `POST /api/jobs/tasks/:incidentId/work` — aportar trabajo desde un turno activo; el servidor valida oficio, ubicación y turno.
 - `POST /api/jobs/maintenance` — realizar una acción de mantenimiento preventivo con un turno activo de operario eléctrico o técnico de telecomunicaciones; solo cuando no exista una avería abierta de esa especialidad en la localidad.
 - `POST /api/jobs/fuel-delivery` — entregar de 1 a 24 horas de combustible a la central provincial; requiere empleo y turno de transportista, estancia en el depósito de la capital y clave de idempotencia.
+- `POST /api/jobs/fuel-cargo/load` — cargar hasta 24 horas de combustible desde el terminal nacional de Matanzas al camión del transportista; requiere turno, ubicación en el terminal y clave de idempotencia.
+- `POST /api/jobs/fuel-cargo/unload` — descargar la carga en el depósito de la capital provincial de destino; conserva la carga que no quepa en el depósito y requiere turno e idempotencia.
+- `POST /api/admin/national-fuel/import` — simular una importación de 1 a 2400 horas al terminal nacional; protegido por `WORLD_ADMIN_TOKEN`.
 - `POST /api/jobs/quit` — renunciar al empleo actual.
 - `POST /api/admin/jobs/review` — aprobar/rechazar una solicitud, protegido por `WORLD_ADMIN_TOKEN`.
 
