@@ -19,6 +19,7 @@ let businessState = null;
 let pendingBusinessCapitalKey = null;
 let pendingBusinessStockKey = null;
 let pendingBusinessExpenseKey = null;
+let pendingBusinessPosKey = null;
 const pendingMarketKeys = new Map();
 let phoneState = null;
 let phoneUnlocked = false;
@@ -1982,11 +1983,141 @@ function renderBusinesses() {
   $("#business-expense-tool").classList.toggle("hidden", !permissions.manageFunds);
   $("#business-invite-tool").classList.toggle("hidden", !permissions.manageStaff);
   $("#business-inventory-tool").classList.toggle("hidden", !permissions.manageStock || activeBusiness.type !== "local");
+  $("#business-pos-tool").classList.toggle("hidden", !permissions.sellProducts || activeBusiness.type !== "local");
   renderBusinessContacts();
   renderBusinessMembers(activeBusiness);
   renderBusinessLedger(activeBusiness);
   renderBusinessStock(activeBusiness);
+  renderBusinessPos(activeBusiness);
 }
+
+function renderBusinessPos(business) {
+  const customerSelect = $("#business-pos-customer");
+  const productSelect = $("#business-pos-product");
+  const previousCustomer = customerSelect.value;
+  const previousProduct = productSelect.value;
+  customerSelect.replaceChildren();
+  productSelect.replaceChildren();
+
+  const customerPlaceholder = document.createElement("option");
+  customerPlaceholder.value = "";
+  customerPlaceholder.textContent = "Selecciona un contacto conectado en tu localidad";
+  customerSelect.append(customerPlaceholder);
+
+  const localPlayerIds = new Set(
+    lastPresenceData?.scope === "locality"
+      ? (lastPresenceData.players || []).map((player) => player.id)
+      : []
+  );
+  const buyers = contacts.filter((contact) =>
+    contact.online
+    && !contact.blockedByYou
+    && !contact.blockedYou
+    && (!localPlayerIds.size || localPlayerIds.has(contact.id))
+  );
+  for (const contact of buyers) {
+    const option = document.createElement("option");
+    option.value = contact.id;
+    option.textContent = contact.displayName + " · En línea";
+    customerSelect.append(option);
+  }
+  if (buyers.some((contact) => contact.id === previousCustomer)) {
+    customerSelect.value = previousCustomer;
+  }
+
+  const productPlaceholder = document.createElement("option");
+  productPlaceholder.value = "";
+  productPlaceholder.textContent = "Selecciona un producto publicado";
+  productSelect.append(productPlaceholder);
+  const products = (business.products || []).filter((product) => product.listed && product.stock > 0);
+  for (const product of products) {
+    const option = document.createElement("option");
+    option.value = product.itemId;
+    option.textContent = product.name + " · " + formatCUP(product.unitPriceCents) + " · " + product.stock + " en stock";
+    productSelect.append(option);
+  }
+  if (products.some((product) => product.itemId === previousProduct)) {
+    productSelect.value = previousProduct;
+  }
+  updateBusinessPosQuantityLimit();
+  $("#business-pos-submit").disabled = buyers.length === 0 || products.length === 0;
+  $("#business-pos-feedback").textContent = buyers.length
+    ? products.length ? "" : "Publica un producto con existencias para poder cobrar."
+    : "Necesitas un contacto conectado en la misma localidad.";
+}
+
+function updateBusinessPosQuantityLimit() {
+  const business = businessState?.businesses?.find((item) => item.permissions?.sellProducts && item.type === "local");
+  const product = business?.products?.find((item) => item.itemId === $("#business-pos-product").value && item.listed);
+  const quantity = $("#business-pos-quantity");
+  const maximum = product ? Math.min(product.stackLimit, product.stock) : 1;
+  quantity.max = String(Math.max(1, maximum));
+  if (Number(quantity.value) > maximum) quantity.value = String(maximum);
+  if (!product) quantity.value = "1";
+}
+
+$("#business-pos-product").addEventListener("change", updateBusinessPosQuantityLimit);
+
+$("#business-pos-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.permissions?.sellProducts && item.type === "local");
+  if (!business) return;
+
+  const buyerCharacterId = $("#business-pos-customer").value;
+  const itemId = $("#business-pos-product").value;
+  const quantity = Number($("#business-pos-quantity").value);
+  const paymentMethod = $("#business-pos-payment").value;
+  const product = (business.products || []).find((item) => item.itemId === itemId && item.listed);
+  const customer = contacts.find((item) => item.id === buyerCharacterId);
+  if (!customer || !customer.online || customer.blockedByYou || customer.blockedYou) {
+    $("#business-pos-feedback").textContent = "Selecciona un contacto conectado y autorizado.";
+    return;
+  }
+  if (!product || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > Math.min(product.stackLimit, product.stock)) {
+    $("#business-pos-feedback").textContent = "Selecciona un producto y una cantidad disponible.";
+    return;
+  }
+
+  const keyIdentity = [business.id, buyerCharacterId, itemId, quantity, paymentMethod].join(":");
+  if (!pendingBusinessPosKey || pendingBusinessPosKey.identity !== keyIdentity) {
+    pendingBusinessPosKey = {
+      identity: keyIdentity,
+      key: crypto.randomUUID?.()
+        || ("business-pos-" + Date.now() + "-" + Math.random().toString(36).slice(2))
+    };
+  }
+
+  const button = $("#business-pos-submit");
+  button.disabled = true;
+  $("#business-pos-feedback").style.color = "var(--muted)";
+  $("#business-pos-feedback").textContent = "Procesando cobro...";
+  try {
+    const result = await api("/api/businesses/" + encodeURIComponent(business.id) + "/pos-sale", {
+      method: "POST",
+      body: JSON.stringify({
+        buyerCharacterId,
+        itemId,
+        quantity,
+        paymentMethod,
+        idempotencyKey: pendingBusinessPosKey.key
+      })
+    });
+    pendingBusinessPosKey = null;
+    $("#business-pos-feedback").style.color = "var(--mint)";
+    $("#business-pos-feedback").textContent = result.replayed
+      ? "Esta venta ya estaba registrada. No se volvió a cobrar."
+      : "Venta completada a " + customer.displayName + " por " + formatCUP(result.totalPriceCents)
+        + " (" + (paymentMethod === "cash" ? "efectivo" : "banco") + ").";
+    $("#business-pos-quantity").value = "1";
+    await Promise.allSettled([loadBusinesses(), loadMarket(), loadEconomy(), loadContacts()]);
+  } catch (error) {
+    $("#business-pos-feedback").style.color = "var(--danger)";
+    $("#business-pos-feedback").textContent = error.message || "No se pudo completar la venta.";
+    if (!(error instanceof TypeError)) pendingBusinessPosKey = null;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 function renderBusinessStock(business) {
   const personalSelect = $("#business-stock-item");
