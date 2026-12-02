@@ -59,14 +59,15 @@ La ruta administrativa `POST /api/admin/locality-services` solo se habilita cuan
 **Pendiente:** reposición de existencias en los depósitos provinciales mediante contratos y proveedores, varias plantas por provincia, rutas eléctricas entre provincias, tarifas de suministro y control de tráfico por paquetes. El transporte desde el depósito provincial hasta la central ya puede realizarse mediante el empleo de transportista de combustible.
 
 ### Presencia de jugadores — sistema inicial del servidor
-- El cliente autenticado envía una señal de presencia cada 15 segundos.
+- El cliente autenticado envía una señal de presencia HTTP cada 15 segundos.
+- El servidor publica los ciudadanos de la localidad por Server-Sent Events (SSE), con actualizaciones aproximadamente cada cinco segundos.
 - Una presencia se considera activa durante 45 segundos desde su última señal.
 - El servidor determina la provincia y localidad desde el personaje; el cliente no puede declarar la ubicación de otro jugador.
 - La interfaz muestra hasta 30 ciudadanos conectados en la misma localidad y el número total registrado.
 - El servidor elimina registros muy antiguos y retira la presencia cuando se cierra la última sesión de una cuenta.
 - La salida de una localidad durante un viaje se gestiona desde el servidor.
 
-**Importante:** esto es presencia por localidad mediante solicitudes HTTP periódicas. Todavía no es sincronización multijugador en tiempo real: no hay posiciones 3D, movimiento compartido, avatares visibles, proximidad por coordenadas ni servidor WebSocket.
+**Importante:** la lista de presencia ya llega por SSE en vivo y el heartbeat HTTP conserva el estado de sesión. Esto todavía no es sincronización espacial en tiempo real: no hay posiciones 3D, movimiento compartido, proximidad por coordenadas ni replicación de entidades.
 
 ### Aplicación web instalable
 - Manifest, icono SVG y opción de instalación cuando el navegador ofrece el evento de instalación.
@@ -479,3 +480,19 @@ Se añadieron pruebas unitarias para el cálculo y los límites de esta carga ec
 - La carga es una estimación de simulación y todavía no limita los bytes reales enviados por HTTP.
 
 Se añadieron pruebas unitarias para el cálculo y los límites del tráfico económico. Están escritas, pero no se han ejecutado.
+
+
+## Actualización 2 de diciembre de 2026 — presencia local por eventos en vivo
+
+- El cliente abre `GET /api/presence/stream`, un canal SSE autenticado y de solo lectura.
+- El servidor publica la lista de ciudadanos conectados en la misma localidad aproximadamente cada cinco segundos, con nombre, identificador, última señal y marca del propio jugador.
+- Mientras el navegador mantiene el canal abierto, la lista llega automáticamente sin consultar el endpoint de lectura a cada intervalo.
+- El heartbeat HTTP sigue enviándose cada 15 segundos; mantiene la sesión presente y permite que el backend expulse jugadores que perdieron conexión.
+- Al iniciar un viaje, el canal informa que la presencia local queda pausada. Al perder el acceso a internet, informa del motivo y se cierra; EventSource intenta reconectar automáticamente al recuperarse la conexión.
+- Cuando EventSource no está disponible o se está reconectando, la interfaz conserva la consulta HTTP como respaldo.
+- El canal se cierra al cerrar sesión o al ocultar la pestaña para no mantener conexiones innecesarias en segundo plano.
+
+Esto hace más inmediata la lista social de la localidad, pero no replica coordenadas, movimientos, animaciones ni entidades 3D. El SSE tampoco sustituye al futuro servicio de movimiento/proximidad espacial.
+
+### Verificación de esta iteración
+Se verificó estáticamente la sintaxis de JavaScript, la presencia de la ruta SSE, los nombres de eventos compartidos entre servidor y cliente y el cierre de temporizadores/conexiones. No se ha ejecutado todavía typecheck, compilación TypeScript, pruebas HTTP reales con varias sesiones ni GitHub Actions.
