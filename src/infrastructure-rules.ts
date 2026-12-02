@@ -142,14 +142,14 @@ export function calculateUtilityTick(
   const nextGridHealth = clamp(gridHealth - gridDamage, 0, 100);
   const nextTowerHealth = clamp(towerHealth - towerDamage, 0, 100);
   const nextBackhaulHealth = clamp(backhaulHealth - backhaulDamage, 0, 100);
+  const electricityOutage = state.electricityAvailable && nextGridHealth <= 12;
+  const electricityAvailable = state.electricityAvailable && !electricityOutage;
+  // The backup battery starts draining in the same simulated hour that the grid trips.
   const nextBackup = clamp(
-    backup + (state.electricityAvailable ? 7 : -10) * hours,
+    backup + (electricityAvailable ? 7 : -10) * hours,
     0,
     100
   );
-
-  const electricityOutage = state.electricityAvailable && nextGridHealth <= 12;
-  const electricityAvailable = state.electricityAvailable && !electricityOutage;
   // Radio coverage fails when the antenna itself is damaged or its backup battery is exhausted.
   // A damaged fiber/backhaul link can stop internet while the phone still shows radio signal.
   const mobileNetworkOutage = state.mobileNetworkAvailable && (

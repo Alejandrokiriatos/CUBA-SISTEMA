@@ -138,3 +138,18 @@ test("a physically damaged tower removes radio signal as well as internet", () =
   assert.equal(result.internetAvailable, false);
   assert.equal(result.networkMode, "OFF");
 });
+
+
+test("tower backup starts draining in the same hour that an electricity outage begins", () => {
+  const result = calculateUtilityTick({
+    ...stableState,
+    gridHealthPercent: 13,
+    towerBackupPercent: 10
+  }, stormWeather, 1);
+  assert.equal(result.electricityOutage, true);
+  assert.equal(result.electricityAvailable, false);
+  assert.equal(result.towerBackupPercent, 0);
+  assert.equal(result.mobileNetworkOutage, true);
+  assert.equal(result.mobileNetworkAvailable, false);
+  assert.equal(result.internetAvailable, false);
+});
