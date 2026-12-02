@@ -198,9 +198,12 @@ function updatePhoneBattery(characterId: string) {
   }
   if (!phone) throw new Error("No se pudo inicializar el teléfono.");
 
+  const travelStatus = refreshTravel(characterId);
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(characterId) as { province_id: string; locality_id: string } | undefined;
-  const atStarterHome = character?.province_id === "la-habana" && character.locality_id === "centro-habana";
+  const atStarterHome = travelStatus.status !== "in_transit"
+    && character?.province_id === "la-habana"
+    && character.locality_id === "centro-habana";
   const charger = db.prepare("SELECT is_charging FROM player_phone_charging WHERE character_id = ?")
     .get(characterId) as { is_charging: number } | undefined;
   let charging = Boolean(charger?.is_charging) && Boolean(atStarterHome);
@@ -349,6 +352,9 @@ app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/travel", 
     destination_province_id=excluded.destination_province_id, destination_locality_id=excluded.destination_locality_id,
     departure_at=excluded.departure_at, arrival_at=excluded.arrival_at, status='in_transit'`)
     .run(origin.id, origin.province_id, origin.locality_id, provinceId, localityId, departure.toISOString(), arrival.toISOString());
+  db.prepare("UPDATE player_phone_charging SET is_charging = 0, updated_at = ? WHERE character_id = ? AND is_charging = 1")
+    .run(departure.toISOString(), origin.id);
+  db.prepare("DELETE FROM player_presence WHERE character_id = ?").run(origin.id);
   audit(session.account.id, "travel.started", { provinceId, localityId, durationSeconds });
   return reply.code(202).send({
     status: "in_transit", durationSeconds, departureAt: departure.toISOString(),
@@ -365,6 +371,12 @@ app.post("/api/presence/heartbeat", async (request, reply) => {
   const character = db.prepare("SELECT id, province_id, locality_id FROM characters WHERE account_id = ?")
     .get(session.account.id) as { id: string; province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const travel = refreshTravel(character.id);
+  if (travel.status === "in_transit") {
+    db.prepare("DELETE FROM player_presence WHERE character_id = ?").run(character.id);
+    return { ok: true, lastSeen: timestamp, scope: "travel" };
+  }
 
   db.prepare(`INSERT INTO player_presence (character_id, province_id, locality_id, last_seen)
     VALUES (?, ?, ?, ?)
@@ -384,6 +396,11 @@ app.post("/api/presence/heartbeat", async (request, reply) => {
 app.get("/api/presence/locality", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit") {
+    return { scope: "travel", onlineCount: 0, refreshedAt: now(), players: [] };
+  }
 
   const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
   const onlineCount = db.prepare(`SELECT COUNT(*) AS count
