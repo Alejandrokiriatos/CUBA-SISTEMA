@@ -11,6 +11,8 @@ let jobState = null;
 let jobTaskState = null;
 let selectedContactId = null;
 let lastPresenceData = null;
+let marketData = null;
+const pendingMarketKeys = new Map();
 let phoneState = null;
 let phoneUnlocked = false;
 let activePhoneApp = null;
@@ -66,7 +68,7 @@ async function checkServer() {
 }
 
 function setScreen(name) {
-  const available = ["home", "phone", "map", "jobs", "chat", "inventory", "profile"];
+  const available = ["home", "phone", "map", "jobs", "chat", "market", "inventory", "profile"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
   $$(".nav-button[data-screen]").forEach((button) => {
@@ -76,6 +78,7 @@ function setScreen(name) {
     else button.removeAttribute("aria-current");
   });
   if (name === "chat") loadContacts();
+  if (name === "market") loadMarket();
   if (name === "jobs") loadJobs();
   if (name === "inventory") {
     loadContacts();
@@ -552,6 +555,236 @@ $("#chat-form").addEventListener("submit", async (event) => {
 });
 
 let pendingTransferKey = null;
+
+function marketLocationLabel(locality) {
+  const province = worldCatalog.find((item) => item.id === locality?.provinceId);
+  const local = province?.localities?.find((item) => item.id === locality?.localityId);
+  return [local?.name || locality?.localityId, province?.name || locality?.provinceId]
+    .filter(Boolean).join(" · ");
+}
+
+function renderMarket() {
+  const shopList = $("#market-shop-list");
+  if (!marketData) return;
+  shopList.replaceChildren();
+
+  const label = marketLocationLabel(marketData.locality);
+  $("#market-location").textContent = label || "Localidad actual";
+  const networkOk = Boolean(marketData.mobileNetworkAvailable);
+  const phoneOk = Boolean(phoneState?.poweredOn && phoneState?.batteryPercent > 0);
+  $("#market-network-status").textContent = !networkOk
+    ? "Red móvil interrumpida · No se pueden realizar pagos"
+    : !phoneOk
+      ? "Necesitas el teléfono encendido para pagar"
+      : "Red móvil disponible · Teléfono operativo";
+
+  const query = $("#market-search").value.trim().toLocaleLowerCase("es");
+  const selectedShop = $("#market-shop-filter").value || "all";
+  const shops = (marketData.shops || []).filter((shop) =>
+    selectedShop === "all" || shop.id === selectedShop
+  );
+
+  let visibleProductCount = 0;
+  for (const shop of shops) {
+    const products = shop.items.filter((product) =>
+      (product.name + " " + product.description + " " + product.category)
+        .toLocaleLowerCase("es").includes(query)
+    );
+    if (!products.length) continue;
+    visibleProductCount += products.length;
+
+    const section = document.createElement("section");
+    section.className = "market-shop-card";
+    const heading = document.createElement("div");
+    heading.className = "market-shop-heading";
+    const shopName = document.createElement("h3");
+    shopName.textContent = shop.name;
+    const count = document.createElement("span");
+    count.textContent = products.length + (products.length === 1 ? " producto" : " productos");
+    heading.append(shopName, count);
+    section.append(heading);
+
+    const grid = document.createElement("div");
+    grid.className = "market-products-grid";
+    for (const product of products) {
+      const card = document.createElement("article");
+      card.className = "market-product-card";
+      const top = document.createElement("div");
+      top.className = "market-product-top";
+      const icon = document.createElement("span");
+      icon.className = "market-product-icon";
+      icon.textContent = product.icon || "▧";
+      const category = document.createElement("span");
+      category.className = "market-category";
+      category.textContent = product.category;
+      top.append(icon, category);
+
+      const name = document.createElement("h4");
+      name.textContent = product.name;
+      const description = document.createElement("p");
+      description.textContent = product.description;
+      description.className = "market-product-description";
+
+      const facts = document.createElement("div");
+      facts.className = "market-product-facts";
+      const price = document.createElement("strong");
+      price.textContent = formatCUP(product.unitPriceCents);
+      const stock = document.createElement("span");
+      stock.className = product.stock > 0 ? "market-stock" : "market-stock empty";
+      stock.textContent = product.stock > 0 ? product.stock + " disponibles" : "Agotado";
+      facts.append(price, stock);
+
+      const controls = document.createElement("div");
+      controls.className = "market-buy-controls";
+      const quantity = document.createElement("input");
+      quantity.type = "number";
+      quantity.min = "1";
+      quantity.max = String(Math.max(1, Math.min(product.stackLimit, product.stock)));
+      quantity.value = "1";
+      quantity.step = "1";
+      quantity.inputMode = "numeric";
+      quantity.setAttribute("aria-label", "Cantidad de " + product.name);
+      quantity.disabled = product.stock < 1;
+
+      const buy = document.createElement("button");
+      buy.type = "button";
+      buy.className = "market-buy-button";
+      buy.textContent = product.stock > 0 ? "Comprar" : "Sin stock";
+      buy.disabled = product.stock < 1 || !networkOk || !phoneOk;
+      buy.addEventListener("click", () => purchaseMarketProduct(product, quantity, buy));
+      controls.append(quantity, buy);
+
+      card.append(top, name, description, facts, controls);
+      grid.append(card);
+    }
+    section.append(grid);
+    shopList.append(section);
+  }
+
+  if (!visibleProductCount) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = query
+      ? "No encontramos productos con ese nombre."
+      : "No hay tiendas disponibles en esta localidad.";
+    shopList.append(empty);
+  }
+
+  const history = $("#market-purchase-history");
+  history.replaceChildren();
+  if (!marketData.purchases?.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "Todavía no has realizado compras.";
+    history.append(empty);
+  } else {
+    for (const purchase of marketData.purchases) {
+      const row = document.createElement("article");
+      row.className = "market-receipt";
+      const details = document.createElement("span");
+      details.className = "market-receipt-details";
+      const title = document.createElement("strong");
+      title.textContent = purchase.productName + " × " + purchase.quantity;
+      const time = document.createElement("small");
+      const date = new Date(purchase.createdAt);
+      time.textContent = Number.isNaN(date.getTime())
+        ? purchase.shopId
+        : purchase.shopId + " · " + date.toLocaleString("es-ES", {
+          day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"
+        });
+      const total = document.createElement("strong");
+      total.className = "market-receipt-total";
+      total.textContent = formatCUP(purchase.totalPriceCents);
+      details.append(title, time);
+      row.append(details, total);
+      history.append(row);
+    }
+  }
+}
+
+async function loadMarket() {
+  $("#market-feedback").textContent = "";
+  try {
+    const [data, phone] = await Promise.all([
+      api("/api/market"),
+      phoneState ? Promise.resolve(phoneState) : api("/api/phone")
+    ]);
+    marketData = data;
+    phoneState = phone;
+    const filter = $("#market-shop-filter");
+    const previousShop = filter.value || "all";
+    filter.replaceChildren();
+    const all = document.createElement("option");
+    all.value = "all";
+    all.textContent = "Todas las tiendas";
+    filter.append(all);
+    (data.shops || []).forEach((shop) => {
+      const option = document.createElement("option");
+      option.value = shop.id;
+      option.textContent = shop.name;
+      filter.append(option);
+    });
+    if ([...filter.options].some((option) => option.value === previousShop)) {
+      filter.value = previousShop;
+    }
+    renderMarket();
+  } catch (error) {
+    marketData = null;
+    $("#market-location").textContent = "No disponible";
+    $("#market-network-status").textContent = error.message || "No se pudo consultar el mercado.";
+    const list = $("#market-shop-list");
+    list.replaceChildren();
+    const message = document.createElement("p");
+    message.className = "presence-empty";
+    message.textContent = error.message || "No se pudo cargar el mercado de esta localidad.";
+    list.append(message);
+    $("#market-purchase-history").replaceChildren();
+  }
+}
+
+async function purchaseMarketProduct(product, quantityInput, button) {
+  const quantity = Number(quantityInput.value);
+  const maximum = Math.min(product.stackLimit, product.stock);
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > maximum) {
+    $("#market-feedback").textContent = "La cantidad debe estar entre 1 y " + maximum + ".";
+    return;
+  }
+
+  const keyId = product.id + ":" + quantity;
+  let idempotencyKey = pendingMarketKeys.get(keyId);
+  if (!idempotencyKey) {
+    idempotencyKey = crypto.randomUUID?.()
+      || ("market-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+    pendingMarketKeys.set(keyId, idempotencyKey);
+  }
+
+  button.disabled = true;
+  $("#market-feedback").style.color = "var(--muted)";
+  $("#market-feedback").textContent = "Procesando compra...";
+  try {
+    const result = await api("/api/market/purchase", {
+      method: "POST",
+      body: JSON.stringify({ itemId: product.id, quantity, idempotencyKey })
+    });
+    pendingMarketKeys.delete(keyId);
+    $("#market-feedback").style.color = "var(--mint)";
+    $("#market-feedback").textContent = result.replayed
+      ? "Esta compra ya estaba registrada; no se volvió a cobrar."
+      : "Compra realizada. Se añadieron " + quantity + " × " + product.name + " a tu inventario.";
+    await Promise.allSettled([loadMarket(), loadEconomy(), loadInventory()]);
+  } catch (error) {
+    $("#market-feedback").style.color = "var(--danger)";
+    $("#market-feedback").textContent = error.message || "No se pudo completar la compra.";
+    if (!(error instanceof TypeError)) pendingMarketKeys.delete(keyId);
+    button.disabled = false;
+  }
+}
+
+$("#refresh-market").addEventListener("click", loadMarket);
+$("#market-search").addEventListener("input", renderMarket);
+$("#market-shop-filter").addEventListener("change", renderMarket);
+
+
 
 function formatCUP(cents) {
   const value = Number(cents || 0) / 100;
@@ -1389,6 +1622,12 @@ const phoneApps = {
     description: "Busca vacantes y consulta tus solicitudes en las empresas públicas.",
     info: "Las solicitudes se guardan en el servidor. La aprobación y la incorporación al puesto se reflejan en tu perfil laboral."
   },
+  market: {
+    title: "Mercado",
+    symbol: "▧",
+    description: "Tiendas, precios y existencias de tu localidad.",
+    info: "Compra productos con tu saldo bancario. Cada compra actualiza las existencias compartidas de la tienda y añade los artículos a tu inventario."
+  },
   settings: {
     title: "Ajustes",
     symbol: "⚙",
@@ -1406,11 +1645,12 @@ function renderPhoneApp(name) {
   $("#phone-app-info").textContent = name === "settings"
     ? "Modelo: " + phoneState.model.name + "\nBatería: " + Math.round(phoneState.batteryPercent) + "%\nEstado: " + (phoneState.poweredOn ? "encendido" : "apagado") + "\nLa energía y la cobertura serán sistemas independientes."
     : app.info;
-  $("#phone-app-launch-chat").classList.toggle("hidden", !["contacts", "messages", "bank", "jobs"].includes(name));
+  $("#phone-app-launch-chat").classList.toggle("hidden", !["contacts", "messages", "bank", "jobs", "market"].includes(name));
   $("#phone-app-launch-chat").textContent = name === "contacts"
     ? "Abrir agenda de contactos"
     : name === "bank" ? "Abrir banco"
-      : name === "jobs" ? "Abrir empleo" : "Abrir mensajes";
+      : name === "jobs" ? "Abrir empleo"
+        : name === "market" ? "Abrir mercado" : "Abrir mensajes";
   $("#phone-app-power").classList.toggle("hidden", name !== "settings");
   $("#phone-app-power").textContent = phoneState.poweredOn ? "Apagar teléfono" : "Encender teléfono";
   $("#phone-app-screen").classList.remove("hidden");
@@ -1440,7 +1680,9 @@ $("#phone-app-back").addEventListener("click", () => {
 
 $("#phone-app-launch-chat").addEventListener("click", () => {
   const targetScreen = activePhoneApp === "bank" ? "inventory"
-    : activePhoneApp === "jobs" ? "jobs" : "chat";
+    : activePhoneApp === "jobs" ? "jobs"
+      : activePhoneApp === "market" ? "market"
+        : "chat";
   activePhoneApp = null;
   renderPhone();
   setScreen(targetScreen);
