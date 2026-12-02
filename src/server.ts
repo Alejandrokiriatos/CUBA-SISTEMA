@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import argon2 from "argon2";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { db, audit } from "./database.js";
+import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 
 const app = Fastify({ logger: true, bodyLimit: 16_384 });
 const PORT = Number(process.env.PORT ?? 3000);
@@ -181,9 +182,11 @@ function updatePhoneBattery(characterId: string) {
     phone = db.prepare("SELECT * FROM player_phones WHERE character_id = ?").get(characterId) as typeof phone;
   }
   if (!phone) throw new Error("No se pudo inicializar el teléfono.");
-  const elapsedMinutes = Math.max(0, (Date.now() - new Date(phone.last_battery_update).getTime()) / 60_000);
-  // Prototype balance: one percentage point every six minutes while switched on.
-  const remaining = Math.max(0, phone.battery_percent - (phone.is_powered_on ? elapsedMinutes / 6 : 0));
+  const lastUpdate = new Date(phone.last_battery_update).getTime();
+  const elapsedMinutes = Number.isFinite(lastUpdate)
+    ? Math.max(0, (Date.now() - lastUpdate) / 60_000)
+    : 0;
+  const remaining = calculateBatteryPercent(phone.battery_percent, elapsedMinutes, Boolean(phone.is_powered_on));
   const powered = remaining > 0 && phone.is_powered_on ? 1 : 0;
   db.prepare("UPDATE player_phones SET battery_percent = ?, last_battery_update = ?, is_powered_on = ? WHERE character_id = ?")
     .run(remaining, now(), powered, characterId);
@@ -253,8 +256,7 @@ app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/travel", 
   if (!origin) return reply.code(404).send({ error: "Personaje no encontrado." });
   if (origin.province_id === provinceId && origin.locality_id === localityId)
     return reply.code(400).send({ error: "Ya te encuentras en ese destino." });
-  // Local trips take 15 seconds; interprovincial travel is capped at 60 seconds.
-  const durationSeconds = origin.province_id === provinceId ? 15 : 60;
+  const durationSeconds = getTravelDurationSeconds(origin.province_id, provinceId);
   const departure = new Date();
   const arrival = new Date(departure.getTime() + durationSeconds * 1000);
   db.prepare(`INSERT INTO player_travel (character_id, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, departure_at, arrival_at, status)
