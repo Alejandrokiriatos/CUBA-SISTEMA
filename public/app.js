@@ -625,14 +625,14 @@ const phoneApps = {
   contacts: {
     title: "Contactos",
     symbol: "♙",
-    description: "Tu agenda personal estará sincronizada con tu cuenta.",
-    info: "La agenda persistente, las invitaciones y los permisos para compartir ubicación forman parte del módulo social de la etapa 5."
+    description: "Tu agenda social sincronizada con los ciudadanos que agregaste.",
+    info: "La agenda ya está conectada al servidor. Al abrirla verás tus contactos, si están conectados y cuántos mensajes nuevos tienes."
   },
   messages: {
-    title: "SMS",
+    title: "Mensajes",
     symbol: "✉",
-    description: "Mensajes entre ciudadanos, con entrega según la conectividad.",
-    info: "El envío, la recepción, los estados de entrega y el historial se implementarán con el backend de comunicaciones. Todavía no se envían mensajes."
+    description: "Conversaciones privadas guardadas en el servidor.",
+    info: "Puedes enviar mensajes de hasta 500 caracteres. La entrega y la lectura se confirman en el servidor. Necesitas conexión a la red móvil."
   },
   settings: {
     title: "Ajustes",
