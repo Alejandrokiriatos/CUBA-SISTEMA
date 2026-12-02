@@ -10,6 +10,7 @@ import {
 import {
   calculateBackboneWear,
   calculateCommunityEnergyLoad,
+  calculateCommunityNetworkLoad,
   calculateDistributionHealth,
   calculateDistributionWear,
   calculatePowerDispatch,
@@ -204,6 +205,32 @@ function getProvinceLoadMw(provinceId: string): number {
     return sum + row.base_load_mw * (0.55 + row.demand_percent / 100) + community.totalLoadMw;
   }, 0);
   return Math.max(0, Math.round(total * 1000) / 1000);
+}
+
+function getProvinceCommunityNetworkLoad(provinceId: string, nowMs = Date.now()) {
+  const cutoff = iso(nowMs - 90_000);
+  const row = db.prepare(`SELECT
+      (SELECT COUNT(*) FROM player_businesses
+        WHERE province_id = ? AND status = 'active' AND business_type = 'local') AS local_business_count,
+      (SELECT COUNT(*) FROM player_businesses
+        WHERE province_id = ? AND status = 'active' AND business_type = 'digital') AS digital_business_count,
+      (SELECT COUNT(*) FROM player_presence
+        WHERE province_id = ? AND last_seen > ?) AS active_player_count,
+      (SELECT COUNT(*) FROM (
+        SELECT DISTINCT locality_id, shop_id FROM locality_market_stock WHERE province_id = ?
+      ) AS shops) AS public_shop_count`)
+    .get(provinceId, provinceId, provinceId, cutoff, provinceId) as {
+      local_business_count: number;
+      digital_business_count: number;
+      active_player_count: number;
+      public_shop_count: number;
+    };
+  return calculateCommunityNetworkLoad({
+    localBusinessCount: row.local_business_count,
+    digitalBusinessCount: row.digital_business_count,
+    activePlayerCount: row.active_player_count,
+    publicShopCount: row.public_shop_count
+  });
 }
 
 function advanceSharedNetworkSystems(provinceId: string, timestampMs: number) {
@@ -547,10 +574,8 @@ export function processLocalityInfrastructure(
     fuelCapacityHours: powerPlant.fuel_capacity_hours,
     totalLoadMw: provinceLoadMw
   }, 0);
-  const connectedPlayers = db.prepare(`SELECT COUNT(*) AS count FROM player_presence
-    WHERE province_id = ? AND last_seen > ?`)
-    .get(provinceId, iso(Date.now() - 90_000)) as { count: number };
-  const estimatedNetworkLoadGbps = Math.round((0.18 + connectedPlayers.count * 0.006) * 100) / 100;
+  const communityNetworkLoad = getProvinceCommunityNetworkLoad(provinceId);
+  const estimatedNetworkLoadGbps = communityNetworkLoad.totalLoadGbps;
   const congestion = calculateProviderCongestion(
     estimatedNetworkLoadGbps, telecomProvider.capacity_gbps
   );
@@ -655,7 +680,14 @@ export function processLocalityInfrastructure(
     telecom_estimated_load_gbps: estimatedNetworkLoadGbps,
     telecom_load_percent: congestion.loadPercent,
     telecom_congestion_factor: congestion.qualityFactor,
-    telecom_congestion_latency_ms: congestion.latencyPenaltyMs
+    telecom_congestion_latency_ms: congestion.latencyPenaltyMs,
+    telecom_business_load_gbps: communityNetworkLoad.businessLoadGbps,
+    telecom_player_load_gbps: communityNetworkLoad.playerLoadGbps,
+    telecom_public_shop_load_gbps: communityNetworkLoad.publicShopLoadGbps,
+    telecom_local_business_count: communityNetworkLoad.localBusinessCount,
+    telecom_digital_business_count: communityNetworkLoad.digitalBusinessCount,
+    telecom_active_player_count: communityNetworkLoad.activePlayerCount,
+    telecom_public_shop_count: communityNetworkLoad.publicShopCount
   };
 }
 
