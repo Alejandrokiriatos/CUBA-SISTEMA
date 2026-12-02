@@ -409,3 +409,7 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 - La reposición administrativa sigue disponible como herramienta de pruebas; la ruta normal de juego ya permite abastecimiento por jugadores. La ruta administrativa adicional de depósito sirve para preparar escenarios de prueba y no sustituye la logística que realizan los transportistas.
 - Se añadieron pruebas unitarias de cálculo de entrega, stock y límite de capacidad. No se han ejecutado aún; tampoco typecheck, compilación ni pruebas de integración.
 
+
+### Actualización de transparencia logística
+- El panel provincial ahora muestra las últimas ocho entregas de combustible realizadas por ciudadanos, con transportista, cantidad y fecha.
+- El historial es compartido: cualquier jugador de la provincia puede consultar los movimientos recientes del depósito y la central.
