@@ -259,7 +259,7 @@ app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/travel", 
   audit(session.account.id, "travel.started", { provinceId, localityId, minutes });
   return reply.code(202).send({ status: "in_transit", minutes, arrivalAt: arrival.toISOString(), destination: destination.locality.name });
 });
-\napp.setNotFoundHandler((request, reply) => {
+app.setNotFoundHandler((request, reply) => {
   if (request.url.startsWith("/api/")) return reply.code(404).send({ error: "Ruta API inexistente." });
   return reply.code(404).type("text/plain").send("No encontrado");
 });
