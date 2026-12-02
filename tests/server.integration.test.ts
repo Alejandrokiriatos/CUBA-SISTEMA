@@ -365,9 +365,11 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(bobLocalWater.stock, 118, "Both accounts must see the same shop stock in the same locality.");
 
   const bobMarketPayload = {
-    itemId: "agua-embotellada",
+    // Bob's water stack is already full from the earlier item-transfer test.
+    // Buy bread instead so the test exercises idempotency, not stack overflow.
+    itemId: "pan",
     quantity: 1,
-    idempotencyKey: "bob-market-water-concurrent-0001"
+    idempotencyKey: "bob-market-pan-concurrent-0001"
   };
   const concurrentMarketPurchases = await Promise.all([
     request("POST", "/api/market/purchase", bob.cookie, bobMarketPayload),
@@ -377,9 +379,9 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(concurrentMarketPurchases.filter((response) => response.json().replayed === false).length, 1);
   assert.equal(concurrentMarketPurchases.filter((response) => response.json().replayed === true).length, 1);
   const bobWalletAfterMarket = await request("GET", "/api/economy", bob.cookie);
-  assert.equal(bobWalletAfterMarket.json().bankCents, 1300, "A concurrent retry must debit the buyer only once.");
+  assert.equal(bobWalletAfterMarket.json().bankCents, 500, "A concurrent retry must debit the buyer only once.");
   const bobInventoryAfterMarket = await request("GET", "/api/inventory", bob.cookie);
-  assert.equal(bobInventoryAfterMarket.json().items.find((item: { id: string }) => item.id === "agua-embotellada").quantity, 3);
+  assert.equal(bobInventoryAfterMarket.json().items.find((item: { id: string }) => item.id === "pan").quantity, 1);
 
   const marketOutage = await app.inject({
     method: "POST",
