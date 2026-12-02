@@ -2631,3 +2631,17 @@ input:focus, select:focus { border-color: var(--mint); }
   .fuel-cargo-actions { grid-template-columns: 1fr; }
   .fuel-cargo-board-heading { flex-direction: column; }
 }
+
+.fuel-route-stage {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  border: 1px solid rgba(120,223,189,.22);
+  border-radius: 999px;
+  background: rgba(37,76,68,.25);
+  color: var(--mint);
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: .07em;
+}
