@@ -191,15 +191,19 @@ function updatePhoneBattery(characterId: string) {
 }
 
 function refreshTravel(characterId: string) {
-  const trip = db.prepare("SELECT * FROM player_travel WHERE character_id = ? AND status = 'in_transit'").get(characterId) as
-    { destination_province_id: string; destination_locality_id: string; arrival_at: string } | undefined;
-  if (trip && Date.now() >= new Date(trip.arrival_at).getTime()) {
+  const trip = db.prepare("SELECT * FROM player_travel WHERE character_id = ?").get(characterId) as
+    { destination_province_id: string; destination_locality_id: string; departure_at: string; arrival_at: string; status: string } | undefined;
+  if (!trip) return { status: "idle", departureAt: null, arrivalAt: null };
+
+  let status = trip.status;
+  if (status === "in_transit" && Date.now() >= new Date(trip.arrival_at).getTime()) {
     db.prepare("UPDATE characters SET province_id = ?, locality_id = ? WHERE id = ?")
       .run(trip.destination_province_id, trip.destination_locality_id, characterId);
     db.prepare("UPDATE player_travel SET status = 'arrived' WHERE character_id = ?").run(characterId);
-    return { status: "arrived", arrivalAt: trip.arrival_at };
+    status = "arrived";
   }
-  return trip ? { status: "in_transit", arrivalAt: trip.arrival_at } : { status: "idle" };
+
+  return { status, departureAt: trip.departure_at, arrivalAt: trip.arrival_at };
 }
 
 app.get("/api/phone", async (request, reply) => {
@@ -229,9 +233,9 @@ app.get("/api/travel", async (request, reply) => {
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
   const status = refreshTravel(session.character.id);
   const { findLocality } = await import("./world-data.js");
-  const destination = db.prepare("SELECT destination_province_id, destination_locality_id FROM player_travel WHERE character_id = ?")
+  const trip = db.prepare("SELECT destination_province_id, destination_locality_id FROM player_travel WHERE character_id = ?")
     .get(session.character.id) as { destination_province_id: string; destination_locality_id: string } | undefined;
-  return { ...status, destination: destination ? findLocality(destination.destination_province_id, destination.destination_locality_id) : null };
+  return { ...status, destination: trip ? findLocality(trip.destination_province_id, trip.destination_locality_id) : null };
 });
 
 app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/travel", async (request, reply) => {
@@ -244,20 +248,26 @@ app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/travel", 
   const { findLocality } = await import("./world-data.js");
   const destination = findLocality(provinceId, localityId);
   if (!destination) return reply.code(400).send({ error: "El destino no existe." });
-  const origin = session.character;
+  const origin = db.prepare("SELECT id, province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as CharacterRow | undefined;
+  if (!origin) return reply.code(404).send({ error: "Personaje no encontrado." });
   if (origin.province_id === provinceId && origin.locality_id === localityId)
     return reply.code(400).send({ error: "Ya te encuentras en ese destino." });
-  const minutes = origin.province_id === provinceId ? 1 : 5;
+  // Local trips take 15 seconds; interprovincial travel is capped at 60 seconds.
+  const durationSeconds = origin.province_id === provinceId ? 15 : 60;
   const departure = new Date();
-  const arrival = new Date(departure.getTime() + minutes * 60_000);
+  const arrival = new Date(departure.getTime() + durationSeconds * 1000);
   db.prepare(`INSERT INTO player_travel (character_id, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, departure_at, arrival_at, status)
     VALUES (?, ?, ?, ?, ?, ?, ?, 'in_transit')
     ON CONFLICT(character_id) DO UPDATE SET origin_province_id=excluded.origin_province_id, origin_locality_id=excluded.origin_locality_id,
     destination_province_id=excluded.destination_province_id, destination_locality_id=excluded.destination_locality_id,
     departure_at=excluded.departure_at, arrival_at=excluded.arrival_at, status='in_transit'`)
     .run(origin.id, origin.province_id, origin.locality_id, provinceId, localityId, departure.toISOString(), arrival.toISOString());
-  audit(session.account.id, "travel.started", { provinceId, localityId, minutes });
-  return reply.code(202).send({ status: "in_transit", minutes, arrivalAt: arrival.toISOString(), destination: destination.locality.name });
+  audit(session.account.id, "travel.started", { provinceId, localityId, durationSeconds });
+  return reply.code(202).send({
+    status: "in_transit", durationSeconds, departureAt: departure.toISOString(),
+    arrivalAt: arrival.toISOString(), destination: destination.locality.name
+  });
 });
 app.setNotFoundHandler((request, reply) => {
   if (request.url.startsWith("/api/")) return reply.code(404).send({ error: "Ruta API inexistente." });
