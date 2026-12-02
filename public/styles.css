@@ -1790,3 +1790,32 @@ input:focus, select:focus { border-color: var(--mint); }
 }
 .business-remove-button:hover { border-color: rgba(240,162,155,.6); background: rgba(87,42,49,.32); }
 .business-remove-button:disabled { opacity: .5; cursor: wait; }
+
+
+.business-member-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; }
+.business-role-select {
+  width: auto;
+  min-width: 105px;
+  min-height: 31px;
+  margin: 0;
+  padding: 5px 7px;
+  border-radius: 8px;
+  font-size: 9px;
+}
+.business-role-save {
+  min-height: 31px;
+  padding: 6px 9px;
+  border: 1px solid rgba(120,223,189,.3);
+  border-radius: 8px;
+  background: rgba(23,61,56,.25);
+  color: var(--mint);
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.business-role-save:disabled { opacity: .5; cursor: wait; }
+@media (max-width: 520px) {
+  .business-member-actions { width: 100%; justify-content: flex-start; }
+  .business-role-select { flex: 1; }
+  .business-role-save, .business-remove-button { flex: 0 0 auto; }
+}
