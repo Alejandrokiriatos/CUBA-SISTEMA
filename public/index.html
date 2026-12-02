@@ -85,6 +85,7 @@
         <button class="nav-button" type="button" data-screen="map"><span class="nav-icon">⌖</span><span>Mapa</span></button>
         <button class="nav-button" type="button" data-screen="market" title="Tiendas y abastecimiento"><span class="nav-icon">▧</span><span>Mercado</span></button>
         <button class="nav-button" type="button" data-screen="jobs" title="Ofertas de empleo"><span class="nav-icon">▣</span><span>Empleo</span></button>
+        <button class="nav-button" type="button" data-screen="businesses" title="Crear y gestionar tu negocio"><span class="nav-icon">▥</span><span>Empresas</span></button>
         <button class="nav-button" type="button" data-screen="inventory" title="Ver el estado del módulo de economía"><span class="nav-icon">＄</span><span>Economía</span></button>
         <button class="nav-button" type="button" data-screen="profile"><span class="nav-icon">◉</span><span>Perfil</span></button>
       </nav>
@@ -122,6 +123,9 @@
             </button>
             <button type="button" class="shortcut-card" data-open-screen="market">
               <span class="shortcut-icon">▧</span><strong>Mercado local</strong><small>Tiendas y productos</small><span class="card-arrow">→</span>
+            </button>
+            <button type="button" class="shortcut-card" data-open-screen="businesses">
+              <span class="shortcut-icon">▥</span><strong>Mi empresa</strong><small>Negocios y empleados</small><span class="card-arrow">→</span>
             </button>
           </div>
 
@@ -187,6 +191,7 @@
                     <button type="button" class="device-app" data-phone-app="bank"><span class="app-icon app-bank">＄</span><strong>Banco</strong><small>Billetera digital</small></button>
                     <button type="button" class="device-app" data-phone-app="jobs"><span class="app-icon app-jobs">▣</span><strong>Empleo</strong><small>Ofertas laborales</small></button>
                     <button type="button" class="device-app" data-phone-app="market"><span class="app-icon app-market">▧</span><strong>Mercado</strong><small>Tiendas locales</small></button>
+                    <button type="button" class="device-app" data-phone-app="business"><span class="app-icon app-business">▥</span><strong>Empresa</strong><small>Mi negocio</small></button>
                     <button type="button" class="device-app" data-phone-app="settings"><span class="app-icon app-settings">⚙</span><strong>Ajustes</strong><small>Disponible</small></button>
                   </div>
                   <div class="device-dock"><span>CS OS</span><span id="dock-battery">Batería 100%</span></div>
@@ -366,6 +371,115 @@
             <p class="presence-empty">Todavía no has solicitado ningún empleo.</p>
           </div>
           <p class="system-note"><span class="note-dot"></span> Las averías son compartidas por todos los ciudadanos. Los trabajadores cualificados pueden repararlas durante sus turnos; cada aportación queda registrada en el servidor.</p>
+        </section>
+
+        <section class="game-screen hidden" id="screen-businesses">
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">ETAPA 9 · NEGOCIOS PRIVADOS</p><h2>Empresas</h2><p class="muted">Solicita un negocio, recibe la aprobación y forma tu equipo de trabajo.</p></div>
+            <span class="stage-tag">GESTIÓN EMPRESARIAL INICIAL</span>
+          </div>
+
+          <section class="business-applications-panel" id="business-application-panel">
+            <div class="business-panel-heading">
+              <div><p class="eyebrow">NUEVO PROYECTO</p><h3>Solicitar licencia de negocio</h3></div>
+              <span class="business-status-pill">Revisión administrativa</span>
+            </div>
+            <p class="business-intro">En esta primera versión puedes solicitar un negocio digital o un local. El servidor guarda la solicitud y solo la aprobación administrativa activa la empresa.</p>
+            <form id="business-application-form" class="business-form">
+              <label>Nombre del negocio
+                <input id="business-name" type="text" minlength="3" maxlength="32" placeholder="Ej. Café La Esquina" required>
+              </label>
+              <div class="business-form-grid">
+                <label>Tipo de negocio
+                  <select id="business-type" required>
+                    <option value="local">Local físico</option>
+                    <option value="digital">Negocio digital</option>
+                  </select>
+                </label>
+                <label>Sector
+                  <select id="business-sector" required>
+                    <option value="commerce">Comercio</option>
+                    <option value="services">Servicios</option>
+                    <option value="production">Producción</option>
+                  </select>
+                </label>
+              </div>
+              <label>Descripción de la actividad
+                <textarea id="business-description" rows="3" maxlength="300" minlength="12" placeholder="Explica qué ofrecerá el negocio y a quién atenderá..." required></textarea>
+              </label>
+              <button class="primary-button" id="business-apply" type="submit">Enviar solicitud <span aria-hidden="true">→</span></button>
+              <p class="feedback" id="business-application-feedback" role="status" aria-live="polite"></p>
+            </form>
+          </section>
+
+          <section class="business-dashboard hidden" id="business-dashboard">
+            <div class="business-dashboard-header">
+              <div class="business-brand-icon">▥</div>
+              <div class="business-title-copy">
+                <p class="eyebrow" id="business-sector-label">NEGOCIO ACTIVO</p>
+                <h3 id="business-dashboard-name">Mi empresa</h3>
+                <p class="muted" id="business-dashboard-meta">—</p>
+              </div>
+              <span class="stage-tag" id="business-role-tag">Propietario</span>
+            </div>
+
+            <div class="business-balance-card">
+              <div><span class="balance-label">Caja empresarial</span><strong id="business-balance">0,00 CUP</strong><small>Fondos separados de tu cuenta personal</small></div>
+              <span class="balance-icon">＄</span>
+            </div>
+
+            <div class="business-owner-tools hidden" id="business-owner-tools">
+              <section class="business-tool-card">
+                <div class="business-panel-heading"><div><p class="eyebrow">CAPITAL</p><h4>Aportar fondos</h4></div></div>
+                <form id="business-capital-form">
+                  <label>Importe (CUP)
+                    <input id="business-capital-amount" type="number" inputmode="decimal" min="0.01" max="1000000" step="0.01" placeholder="0,00" required>
+                  </label>
+                  <label>Concepto
+                    <input id="business-capital-note" type="text" maxlength="120" placeholder="Capital inicial">
+                  </label>
+                  <button class="primary-button" id="business-capital-submit" type="submit">Aportar desde mi banco <span aria-hidden="true">→</span></button>
+                  <p class="feedback" id="business-capital-feedback" role="status" aria-live="polite"></p>
+                </form>
+              </section>
+
+              <section class="business-tool-card">
+                <div class="business-panel-heading"><div><p class="eyebrow">EQUIPO</p><h4>Invitar empleado</h4></div></div>
+                <form id="business-invite-form">
+                  <label>Ciudadano
+                    <select id="business-invite-contact" required><option value="">Selecciona un contacto</option></select>
+                  </label>
+                  <label>Rol dentro del negocio
+                    <select id="business-invite-role" required>
+                      <option value="worker">Trabajador</option>
+                      <option value="cashier">Cajero</option>
+                      <option value="manager">Encargado</option>
+                    </select>
+                  </label>
+                  <button class="primary-button" id="business-invite-submit" type="submit">Enviar invitación <span aria-hidden="true">→</span></button>
+                  <p class="feedback" id="business-invite-feedback" role="status" aria-live="polite"></p>
+                </form>
+              </section>
+            </div>
+
+            <div class="business-section-heading"><div><p class="eyebrow">PERSONAL</p><h4>Equipo de trabajo</h4></div><span class="muted" id="business-member-count">0 empleados</span></div>
+            <div class="business-member-list" id="business-member-list"><p class="presence-empty">Consultando equipo...</p></div>
+
+            <div class="business-section-heading"><div><p class="eyebrow">CONTABILIDAD</p><h4>Movimientos de caja</h4></div></div>
+            <div class="business-ledger" id="business-ledger"><p class="presence-empty">Todavía no hay movimientos.</p></div>
+          </section>
+
+          <section class="business-invitations-section">
+            <div class="business-section-heading"><div><p class="eyebrow">INVITACIONES</p><h4>Ofertas para unirte a empresas</h4></div></div>
+            <div class="business-invitation-list" id="business-invitation-list"><p class="presence-empty">Consultando invitaciones...</p></div>
+          </section>
+
+          <section class="business-application-history">
+            <div class="business-section-heading"><div><p class="eyebrow">HISTORIAL</p><h4>Mis solicitudes de negocio</h4></div></div>
+            <div class="business-application-list" id="business-application-list"><p class="presence-empty">Consultando solicitudes...</p></div>
+          </section>
+          <p class="system-note"><span class="note-dot"></span> Los permisos se validan en el servidor. Solo el propietario puede invitar personal y aportar capital en esta versión inicial.</p>
+          <p class="feedback" id="business-feedback" role="status" aria-live="polite"></p>
         </section>
 
         <section class="game-screen hidden" id="screen-market">
