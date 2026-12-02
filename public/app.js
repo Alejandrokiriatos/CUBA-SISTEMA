@@ -871,6 +871,12 @@ const phoneApps = {
     description: "Conversaciones privadas guardadas en el servidor.",
     info: "Puedes enviar mensajes de hasta 500 caracteres. La entrega y la lectura se confirman en el servidor. Necesitas conexión a la red móvil."
   },
+  bank: {
+    title: "Banco",
+    symbol: "＄",
+    description: "Consulta tu dinero y realiza transferencias seguras.",
+    info: "El saldo y los movimientos se guardan en el servidor. Puedes transferir a los ciudadanos de tu agenda; cada operación se procesa una sola vez."
+  },
   settings: {
     title: "Ajustes",
     symbol: "⚙",
@@ -888,8 +894,10 @@ function renderPhoneApp(name) {
   $("#phone-app-info").textContent = name === "settings"
     ? "Modelo: " + phoneState.model.name + "\nBatería: " + Math.round(phoneState.batteryPercent) + "%\nEstado: " + (phoneState.poweredOn ? "encendido" : "apagado") + "\nLa energía y la cobertura serán sistemas independientes."
     : app.info;
-  $("#phone-app-launch-chat").classList.toggle("hidden", !["contacts", "messages"].includes(name));
-  $("#phone-app-launch-chat").textContent = name === "contacts" ? "Abrir agenda de contactos" : "Abrir mensajes";
+  $("#phone-app-launch-chat").classList.toggle("hidden", !["contacts", "messages", "bank"].includes(name));
+  $("#phone-app-launch-chat").textContent = name === "contacts"
+    ? "Abrir agenda de contactos"
+    : name === "bank" ? "Abrir banco" : "Abrir mensajes";
   $("#phone-app-power").classList.toggle("hidden", name !== "settings");
   $("#phone-app-power").textContent = phoneState.poweredOn ? "Apagar teléfono" : "Encender teléfono";
   $("#phone-app-screen").classList.remove("hidden");
@@ -918,9 +926,10 @@ $("#phone-app-back").addEventListener("click", () => {
 });
 
 $("#phone-app-launch-chat").addEventListener("click", () => {
+  const targetScreen = activePhoneApp === "bank" ? "inventory" : "chat";
   activePhoneApp = null;
   renderPhone();
-  setScreen("chat");
+  setScreen(targetScreen);
 });
 $("#phone-lock-refresh").addEventListener("click", loadPhone);
 
