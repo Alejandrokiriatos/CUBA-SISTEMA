@@ -421,3 +421,20 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 - El transportista de combustible mantiene la condición presencial en el depósito de la capital de su provincia.
 - Los puestos administrativos/comerciales no relacionados con mantenimiento conservan su centro de trabajo inicial en Centro Habana.
 - Se añadió una prueba unitaria de las reglas de ubicación para los tres casos; todavía no se ha ejecutado.
+
+
+---
+
+## Actualización 2 de diciembre de 2026 — mantenimiento preventivo de redes
+
+- Operarios eléctricos y técnicos de telecomunicaciones pueden mantener infraestructura incluso cuando no hay averías abiertas.
+- La pantalla Empleo muestra la acción de mantenimiento preventivo solo para los dos oficios cualificados.
+- Se necesita un turno activo y completar al menos un minuto; el servidor valida especialidad, ubicación, viaje y que el turno no haya aportado ya trabajo.
+- La acción mejora salud de los equipos eléctricos locales y el mantenimiento de la central provincial, o la salud de la antena/enlace y el backbone provincial.
+- Los talentos de reparación aumentan los puntos de trabajo; el beneficio máximo por acción queda limitado para evitar mejoras ilimitadas.
+- Si existe una avería abierta de la especialidad, el mantenimiento preventivo se bloquea y el trabajador debe utilizar la tarea de reparación compartida.
+- Cada acción se guarda en `player_infrastructure_maintenance`; una restricción por turno impide repetirla en el mismo turno.
+- Ruta: `POST /api/jobs/maintenance` (sesión iniciada y turno válido).
+
+### Verificación
+Se añadieron pruebas unitarias para los límites del beneficio de mantenimiento. La ruta, el registro y la interfaz se comprobaron estáticamente; no se han ejecutado aún `npm test`, typecheck, compilación ni pruebas de integración.
