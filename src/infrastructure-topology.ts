@@ -1,0 +1,223 @@
+export type LocalityKind = "capital" | "city" | "town" | "island";
+
+export type PowerLocalityInput = {
+  id: string;
+  name: string;
+  kind: LocalityKind;
+};
+
+export type ProvincePowerProfile = {
+  plantName: string;
+  plantType: "termica-mixta" | "diesel-hibrida";
+  capacityMw: number;
+  fuelCapacityHours: number;
+  fuelReserveHours: number;
+  conditionPercent: number;
+};
+
+export type LocalGridProfile = {
+  substationName: string;
+  feederName: string;
+  transformerName: string;
+  baseLoadMw: number;
+  substationHealthPercent: number;
+  feederHealthPercent: number;
+  transformerHealthPercent: number;
+};
+
+export type ProvinceTelecomProfile = {
+  providerName: string;
+  backboneName: string;
+  capacityGbps: number;
+  latencyFloorMs: number;
+  backboneHealthPercent: number;
+};
+
+export type LocalTelecomProfile = {
+  accessNodeName: string;
+  towerName: string;
+  fiberRouteKm: number;
+  towerCount: number;
+};
+
+const clamp = (value: number, min: number, max: number) =>
+  Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
+
+function hash(value: string): number {
+  let result = 2166136261;
+  for (let index = 0; index < value.length; index += 1) {
+    result ^= value.charCodeAt(index);
+    result = Math.imul(result, 16777619);
+  }
+  return result >>> 0;
+}
+
+function baseLoadForKind(kind: LocalityKind): number {
+  return kind === "capital" ? 22
+    : kind === "city" ? 15
+      : kind === "island" ? 10 : 7;
+}
+
+/** Creates one province-level thermal generation profile for the fictional game world. */
+export function createProvincePowerProfile(
+  provinceId: string,
+  provinceName: string,
+  localities: PowerLocalityInput[]
+): ProvincePowerProfile {
+  const connectedBaseLoad = localities.reduce((total, locality) =>
+    total + baseLoadForKind(locality.kind), 0);
+  const island = provinceId === "isla-de-la-juventud";
+  const reserve = island ? 180 : 240;
+  return {
+    plantName: island
+      ? "Central eléctrica híbrida de Nueva Gerona"
+      : "Central eléctrica provincial de " + provinceName,
+    plantType: island ? "diesel-hibrida" : "termica-mixta",
+    capacityMw: Math.round(connectedBaseLoad * 1.65 * 10) / 10,
+    fuelCapacityHours: reserve,
+    fuelReserveHours: Math.round(reserve * 0.82),
+    conditionPercent: 94
+  };
+}
+
+export function createLocalGridProfile(
+  provinceName: string,
+  localityName: string,
+  localityKind: LocalityKind
+): LocalGridProfile {
+  const baseLoadMw = baseLoadForKind(localityKind);
+  return {
+    substationName: "Subestación " + localityName,
+    feederName: "Alimentador " + localityName,
+    transformerName: "Transformador principal " + localityName,
+    baseLoadMw,
+    substationHealthPercent: 95,
+    feederHealthPercent: 94,
+    transformerHealthPercent: 96
+  };
+}
+
+export function createProvinceTelecomProfile(
+  provinceId: string,
+  provinceName: string,
+  localityCount: number
+): ProvinceTelecomProfile {
+  const providers = ["TeleRed Nacional", "Nexo Móvil", "Conecta Isla", "Fibra Azul"];
+  const providerName = providers[hash(provinceId) % providers.length];
+  const capacityGbps = Math.round((2.5 + Math.max(1, localityCount) * 0.72) * 10) / 10;
+  const latencyFloorMs = 18 + (hash(provinceId + ":latency") % 13);
+  return {
+    providerName,
+    backboneName: "Anillo provincial de fibra · " + provinceName,
+    capacityGbps,
+    latencyFloorMs,
+    backboneHealthPercent: 96
+  };
+}
+
+export function createLocalTelecomProfile(
+  provinceName: string,
+  localityName: string,
+  localityId: string
+): LocalTelecomProfile {
+  const routeHash = hash(localityId + ":fiber");
+  return {
+    accessNodeName: "Nodo de acceso " + localityName,
+    towerName: "Estación radio " + localityName,
+    fiberRouteKm: Math.round((2.5 + (routeHash % 185) / 10) * 10) / 10,
+    towerCount: 1 + (routeHash % 3 === 0 ? 1 : 0)
+  };
+}
+
+export type PowerDispatchInput = {
+  capacityMw: number;
+  conditionPercent: number;
+  fuelReserveHours: number;
+  fuelCapacityHours: number;
+  totalLoadMw: number;
+};
+
+export type PowerDispatch = {
+  availableCapacityMw: number;
+  outputMw: number;
+  loadMw: number;
+  supplyPercent: number;
+  fuelConsumedHours: number;
+};
+
+/** Dispatches generation and derives how much fuel is consumed in one simulated hour. */
+export function calculatePowerDispatch(
+  input: PowerDispatchInput,
+  elapsedHours = 1
+): PowerDispatch {
+  const capacity = clamp(input.capacityMw, 0, 100_000);
+  const condition = clamp(input.conditionPercent, 0, 100) / 100;
+  const fuelCapacity = Math.max(1, clamp(input.fuelCapacityHours, 1, 100_000));
+  const fuel = clamp(input.fuelReserveHours, 0, fuelCapacity);
+  const load = clamp(input.totalLoadMw, 0, 100_000);
+  const hours = clamp(elapsedHours, 0, 24);
+
+  // The station begins derating below 24 hours of reserve and stops at zero fuel.
+  const fuelFactor = fuel <= 0 ? 0 : fuel >= 24 ? 1 : Math.max(0.25, fuel / 24);
+  const availableCapacityMw = capacity * condition * fuelFactor;
+  const outputMw = Math.min(availableCapacityMw, load);
+  const supplyPercent = load <= 0
+    ? 100
+    : Math.round(clamp(availableCapacityMw / load * 100, 0, 100));
+  const fuelConsumedHours = capacity <= 0
+    ? 0
+    : (outputMw / capacity) * hours;
+
+  return {
+    availableCapacityMw: Math.round(availableCapacityMw * 10) / 10,
+    outputMw: Math.round(outputMw * 10) / 10,
+    loadMw: Math.round(load * 10) / 10,
+    supplyPercent,
+    fuelConsumedHours: Math.round(fuelConsumedHours * 1000) / 1000
+  };
+}
+
+export function calculateDistributionWear(
+  windKmh: number,
+  rainfallMmPerHour: number,
+  demandPercent: number,
+  isStorm: boolean
+) {
+  return {
+    substation: Math.max(0, Math.max(0, windKmh - 55) * 0.01 + (isStorm ? 0.16 : 0)
+      + Math.max(0, demandPercent - 88) * 0.006),
+    feeder: Math.max(0, Math.max(0, windKmh - 46) * 0.012
+      + Math.max(0, rainfallMmPerHour - 9) * 0.007 + (isStorm ? 0.2 : 0)),
+    transformer: Math.max(0, Math.max(0, demandPercent - 72) * 0.014)
+  };
+}
+
+export function calculateDistributionHealth(
+  substationHealthPercent: number,
+  feederHealthPercent: number,
+  transformerHealthPercent: number
+): number {
+  return Math.round(clamp(
+    substationHealthPercent * 0.35
+      + feederHealthPercent * 0.4
+      + transformerHealthPercent * 0.25,
+    0,
+    100
+  ) * 10) / 10;
+}
+
+export function calculateBackboneWear(
+  windKmh: number,
+  rainfallMmPerHour: number,
+  isStorm: boolean
+): number {
+  return Math.max(0,
+    Math.max(0, windKmh - 52) * 0.006
+    + Math.max(0, rainfallMmPerHour - 12) * 0.004
+    + (isStorm ? 0.12 : 0)
+  );
+}
+
+export function clampInfrastructureHealth(value: number): number {
+  return Math.round(clamp(value, 0, 100) * 10) / 10;
+}
