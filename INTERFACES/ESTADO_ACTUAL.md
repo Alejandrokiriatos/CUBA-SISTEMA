@@ -77,16 +77,17 @@ La ruta administrativa `POST /api/admin/locality-services` solo se habilita cuan
 La aplicación tiene:
 - Acceso y creación de cuenta.
 - Panel de inicio con ubicación, dispositivo, servidor, electricidad y red móvil.
-- Navegación principal: Inicio, Teléfono, Chat, Mapa, Mercado, Empleo, Economía y Perfil.
-- Teléfono virtual con bloqueo, inicio, Ajustes, batería, cargador y accesos a comunicaciones, tienda y empleo.
+- Navegación principal: Inicio, Teléfono, Chat, Mapa, Mercado, Empleo, Empresas, Economía y Perfil.
+- Teléfono virtual con bloqueo, inicio, Ajustes, batería, cargador y accesos a comunicaciones, tienda, empleo y empresa.
 - Explorador de regiones/provincias, selección de localidades y estado del viaje.
 - Panel de presencia de ciudadanos por localidad.
 - Mercado local con búsqueda, filtros por tienda, existencias compartidas y recibos.
 - Panel de empleo con vacantes, solicitudes, turnos y tareas de reparación.
+- Empresas privadas con solicitudes de licencia, invitaciones de personal, caja empresarial y aportes de capital.
 - Economía con saldos, cajero automático, transferencias, inventario y entregas de objetos.
 - Perfil con cambio de nombre y cierre de sesión.
 
-Chat, mercado, empleo, banco e inventario ya tienen operaciones conectadas al servidor, aunque cada módulo sigue siendo parcial.
+Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conectadas al servidor, aunque cada módulo sigue siendo parcial.
 
 ### Mensajería directa — etapa 5, parcial
 - Agenda de contactos persistente entre cuentas.
@@ -176,6 +177,22 @@ Chat, mercado, empleo, banco e inventario ya tienen operaciones conectadas al se
 
 **Pendiente:** proveedores y almacenes centrales, reposición automática, entregas entre localidades, ventas de jugadores, negocios privados que administren tiendas y pago en efectivo. Las existencias iniciales y los precios actuales son datos de prototipo, todavía no simulan una cadena de abastecimiento nacional.
 
+### Negocios privados — etapa 9, primera base parcial
+- Formulario para solicitar una licencia de negocio digital o local.
+- Sectores iniciales: comercio, servicios y producción.
+- Solicitud vinculada al personaje y a su provincia/localidad actual.
+- Nombre único de negocio y una solicitud pendiente como máximo por ciudadano.
+- Revisión administrativa protegida por `WORLD_ADMIN_TOKEN`: aprobar o rechazar.
+- La aprobación crea la empresa, asigna al solicitante como propietario y abre una caja empresarial separada de su billetera personal.
+- El propietario puede invitar ciudadanos de su agenda como trabajadores, cajeros o encargados.
+- Las invitaciones quedan pendientes hasta que el ciudadano las acepte o rechace.
+- La interfaz muestra invitaciones recibidas, miembros y rol dentro de cada negocio.
+- El propietario puede aportar capital desde su saldo bancario a la caja empresarial.
+- Los aportes se registran en un libro de movimientos empresarial y usan idempotencia para evitar dobles descuentos.
+- Las comprobaciones de permisos y fondos se ejecutan en el servidor; un empleado no puede invitar personal ni aportar capital en nombre del propietario.
+
+**Límites actuales:** el primer negocio no vende productos ni servicios todavía. No existen gastos, caja diaria, catálogo comercial propio, inventario empresarial, nóminas privadas, permisos configurables por acción, presupuestos, sucursales ni cierre/suspensión desde la interfaz. Por ahora solo el propietario gestiona equipo y capital; los roles asignados a empleados aún no habilitan facultades operativas.
+
 ## Pruebas y verificación
 
 El flujo de CI de GitHub ejecuta:
@@ -202,10 +219,10 @@ No es todavía un servidor público escalable. No se ha migrado a PostgreSQL ni 
 ## Próximos bloques recomendados
 
 1. Ampliar la red de cajeros a otras provincias y añadir pagos presenciales desde el mercado.
-2. Dar uso jugable a los consumibles y herramientas del inventario.
-3. Completar teléfono: llamadas simuladas, historial y SMS independientes.
-4. Construir el mapa geográfico real con límites y destinos validados.
-5. Incorporar WebSocket para mensajería/presencia y después posición/movimiento compartido.
-6. Iniciar etapa 9: negocios privados, permisos, empleados, roles, presupuestos y caja empresarial.
+2. Completar empresas privadas: operaciones de venta, gastos, inventario empresarial, permisos por rol y nóminas privadas.
+3. Vincular negocios con el mercado local y sus proveedores, sin perder el stock compartido por localidad.
+4. Dar uso jugable a los consumibles y herramientas del inventario.
+5. Construir el mapa geográfico real y completar las aplicaciones telefónicas pendientes.
+6. Incorporar WebSocket para mensajería/presencia y después posición/movimiento compartido.
 
 **Regla de avance:** cada función nueva debe conectar interfaz → API → validación del servidor → persistencia → actualización visible, y tener una prueba que cubra su comportamiento principal.
