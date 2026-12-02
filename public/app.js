@@ -193,6 +193,11 @@ function renderProvinceNavigator() {
     button.textContent = REGION_NAMES[region] + " · " + provinces.length;
     button.addEventListener("click", () => {
       activeRegion = region;
+      const selectedProvince = worldCatalog.find((item) => item.id === $("#province-select").value);
+      if (selectedProvince?.region !== region && provinces.length > 0) {
+        $("#province-select").value = provinces[0].id;
+        renderLocalities();
+      }
       renderProvinceNavigator();
     });
     regionTabs.append(button);
