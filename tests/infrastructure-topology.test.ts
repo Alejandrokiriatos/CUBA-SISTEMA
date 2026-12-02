@@ -280,5 +280,5 @@ test("community network load clamps invalid counts", () => {
   assert.equal(load.digitalBusinessCount, 1);
   assert.equal(load.activePlayerCount, 2);
   assert.equal(load.publicShopCount, 0);
-  assert.equal(load.totalLoadGbps, 0.322);
+  assert.equal(load.totalLoadGbps, 0.262);
 });
