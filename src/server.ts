@@ -700,16 +700,18 @@ app.post<{ Body: {
   if (getCommunicationBlock(session.character.id, recipientId).blocked)
     return reply.code(403).send({ error: "La entrega a este ciudadano está restringida." });
 
+  const senderTravel = refreshTravel(session.character.id);
+  const recipientTravel = refreshTravel(recipientId);
+  if (senderTravel.status === "in_transit" || recipientTravel.status === "in_transit")
+    return reply.code(409).send({ error: "Ambos ciudadanos deben haber llegado a su destino para intercambiar objetos." });
+
+  // Refresh travel first, then reload both locations so a just-arrived player
+  // is checked against the destination rather than the previous locality.
   const sender = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   const recipient = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(recipientId) as { province_id: string; locality_id: string } | undefined;
   if (!sender || !recipient) return reply.code(404).send({ error: "No se encontró uno de los personajes." });
-
-  const senderTravel = refreshTravel(session.character.id);
-  const recipientTravel = refreshTravel(recipientId);
-  if (senderTravel.status === "in_transit" || recipientTravel.status === "in_transit")
-    return reply.code(409).send({ error: "Ambos ciudadanos deben haber llegado a su destino para intercambiar objetos." });
   if (sender.province_id !== recipient.province_id || sender.locality_id !== recipient.locality_id)
     return reply.code(409).send({ error: "Debes estar en la misma localidad que el destinatario." });
 
@@ -727,27 +729,52 @@ app.post<{ Body: {
   const transactionId = randomUUID();
   const timestamp = now();
   try {
-    const executeTransfer = db.transaction(() => {
+    const executeTransfer = db.transaction((): { replayed: boolean; transactionId: string } => {
+      // Recheck the key inside the write transaction so a simultaneous retry
+      // cannot debit the same stack twice.
+      const duplicate = db.prepare("SELECT id, recipient_character_id, item_id, quantity FROM inventory_transactions WHERE idempotency_key = ?")
+        .get(idempotencyKey) as { id: string; recipient_character_id: string; item_id: string; quantity: number } | undefined;
+      if (duplicate) {
+        if (duplicate.recipient_character_id !== recipientId || duplicate.item_id !== itemId || duplicate.quantity !== quantity)
+          throw new Error("IDEMPOTENCY_CONFLICT");
+        return { replayed: true, transactionId: duplicate.id };
+      }
+
       const debit = db.prepare("UPDATE player_inventory SET quantity = quantity - ?, updated_at = ? WHERE character_id = ? AND item_id = ? AND quantity >= ?")
         .run(quantity, timestamp, session.character!.id, itemId, quantity);
       if (debit.changes !== 1) throw new Error("INSUFFICIENT_ITEMS");
 
-      db.prepare(`INSERT INTO player_inventory (character_id, item_id, quantity, updated_at)
+      const credit = db.prepare(`INSERT INTO player_inventory (character_id, item_id, quantity, updated_at)
         VALUES (?, ?, ?, ?)
         ON CONFLICT(character_id, item_id) DO UPDATE SET
-          quantity = quantity + excluded.quantity,
-          updated_at = excluded.updated_at`)
-        .run(recipientId, itemId, quantity, timestamp);
+          quantity = player_inventory.quantity + excluded.quantity,
+          updated_at = excluded.updated_at
+        WHERE player_inventory.quantity + excluded.quantity <= ?`)
+        .run(recipientId, itemId, quantity, timestamp, item.stackLimit);
+      if (credit.changes !== 1) throw new Error("RECIPIENT_STACK_FULL");
 
       db.prepare(`INSERT INTO inventory_transactions
         (id, idempotency_key, sender_character_id, recipient_character_id, item_id, quantity, note, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(transactionId, idempotencyKey, session.character!.id, recipientId, itemId, quantity, note, timestamp);
+      return { replayed: false, transactionId };
     });
-    executeTransfer();
+    const result = executeTransfer();
+    if (result.replayed) {
+      const replayStack = db.prepare("SELECT quantity FROM player_inventory WHERE character_id = ? AND item_id = ?")
+        .get(session.character.id, itemId) as { quantity: number } | undefined;
+      return reply.code(200).send({
+        ok: true, replayed: true, transactionId: result.transactionId,
+        remainingQuantity: replayStack?.quantity ?? 0
+      });
+    }
   } catch (error) {
     if (error instanceof Error && error.message === "INSUFFICIENT_ITEMS")
       return reply.code(409).send({ error: "No tienes suficientes objetos para realizar esta entrega." });
+    if (error instanceof Error && error.message === "RECIPIENT_STACK_FULL")
+      return reply.code(409).send({ error: "El destinatario no tiene espacio suficiente en esa pila." });
+    if (error instanceof Error && error.message === "IDEMPOTENCY_CONFLICT")
+      return reply.code(409).send({ error: "La clave de esta entrega ya se utilizó con otros datos." });
     request.log.error(error);
     return reply.code(409).send({ error: "No se pudo completar la entrega. Actualiza tu inventario e inténtalo otra vez." });
   }
