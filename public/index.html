@@ -313,7 +313,76 @@
         </dialog>
 
         <section class="game-screen hidden" id="screen-inventory">
-          <div class="coming-soon"><span class="coming-icon">▤</span><p class="eyebrow">ETAPA 6</p><h2>Inventario y economía</h2><p>El inventario personal, la billetera, el banco y las transacciones se construirán con validación autoritativa del servidor.</p><span class="stage-tag">MÓDULO AÚN NO ACTIVO</span></div>
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">ETAPA 6 · ECONOMÍA PERSONAL</p><h2>Billetera y banco</h2><p class="muted">Tu dinero y las transferencias se validan y guardan en el servidor.</p></div>
+            <span class="stage-tag">BANCO INICIAL ACTIVO</span>
+          </div>
+
+          <div class="economy-balance-grid">
+            <article class="balance-card cash">
+              <span class="balance-icon">＄</span>
+              <span class="balance-label">Efectivo</span>
+              <strong id="cash-balance">0,00 CUP</strong>
+              <small>Dinero que llevas contigo</small>
+            </article>
+            <article class="balance-card bank">
+              <span class="balance-icon">▤</span>
+              <span class="balance-label">Cuenta bancaria</span>
+              <strong id="bank-balance">0,00 CUP</strong>
+              <small>Saldo disponible para transferencias</small>
+            </article>
+            <article class="balance-card account">
+              <span class="balance-icon">✓</span>
+              <span class="balance-label">Estado de la cuenta</span>
+              <strong id="bank-account-state">Operativa</strong>
+              <small id="bank-account-note">Datos sincronizados</small>
+            </article>
+          </div>
+
+          <div class="economy-layout">
+            <section class="economy-panel">
+              <div class="economy-panel-heading">
+                <div><p class="eyebrow">BANCA DIGITAL</p><h3>Transferir dinero</h3></div>
+                <span class="bank-chip">CUP</span>
+              </div>
+              <form id="bank-transfer-form">
+                <label>Enviar a
+                  <select id="bank-recipient" required>
+                    <option value="">Selecciona un contacto</option>
+                  </select>
+                </label>
+                <label>Importe (CUP)
+                  <input id="bank-amount" type="number" inputmode="decimal" min="0.01" max="1000000" step="0.01" placeholder="0,00" required>
+                </label>
+                <label>Concepto
+                  <input id="bank-note" type="text" maxlength="120" placeholder="Ej. Pago de un servicio">
+                </label>
+                <button class="primary-button" id="bank-transfer-submit" type="submit">Confirmar transferencia <span aria-hidden="true">→</span></button>
+                <p class="feedback" id="bank-feedback" role="status" aria-live="polite"></p>
+              </form>
+              <div class="bank-requirements">
+                <span class="note-dot"></span>
+                <p>Necesitas el teléfono encendido y conexión a la red móvil. La transferencia se descuenta una sola vez, incluso si repites la solicitud.</p>
+              </div>
+            </section>
+
+            <section class="economy-panel ledger-panel">
+              <div class="economy-panel-heading">
+                <div><p class="eyebrow">ACTIVIDAD DE LA CUENTA</p><h3>Movimientos recientes</h3></div>
+                <button class="chat-refresh" id="refresh-economy" type="button" aria-label="Actualizar movimientos">↻</button>
+              </div>
+              <div class="transaction-list" id="transaction-list">
+                <p class="presence-empty">Consultando movimientos...</p>
+              </div>
+            </section>
+          </div>
+
+          <section class="inventory-empty-panel">
+            <div class="inventory-empty-icon">▤</div>
+            <div><p class="eyebrow">INVENTARIO PERSONAL</p><h3>Almacenamiento de objetos</h3><p>El inventario de bienes y objetos se activará en el siguiente bloque. Tus saldos bancarios ya quedan guardados por separado.</p></div>
+            <span class="stage-tag">EN DESARROLLO</span>
+          </section>
+          <p class="system-note"><span class="note-dot"></span> Cada transferencia se registra en un historial permanente. El saldo no puede modificarse desde el navegador.</p>
         </section>
 
         <section class="game-screen hidden" id="screen-profile">
