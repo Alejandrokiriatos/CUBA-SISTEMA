@@ -327,6 +327,20 @@ function getLocalityInfrastructure(provinceId: string, localityId: string): Loca
   return row;
 }
 
+const LOCAL_ATM_LOCATIONS = [
+  {
+    provinceId: "la-habana",
+    localityId: "centro-habana",
+    name: "Cajero Banco Metropolitano · Centro Habana"
+  }
+];
+
+function findLocalAtm(provinceId: string, localityId: string) {
+  return LOCAL_ATM_LOCATIONS.find((atm) =>
+    atm.provinceId === provinceId && atm.localityId === localityId
+  ) ?? null;
+}
+
 function isWorldAdmin(request: { headers: Record<string, string | string[] | undefined> }): boolean {
   const expected = process.env.WORLD_ADMIN_TOKEN;
   const supplied = request.headers["x-world-admin-token"];
@@ -1703,6 +1717,152 @@ app.post<{ Body: {
   };
 });
 
+app.get("/api/atm", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const travel = refreshTravel(session.character.id);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const atm = findLocalAtm(character.province_id, character.locality_id);
+  const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+  const phone = updatePhoneBattery(session.character.id);
+  const available = travel.status !== "in_transit"
+    && Boolean(atm)
+    && Boolean(services.mobile_network_available)
+    && Boolean(phone.is_powered_on)
+    && phone.battery_percent > 0;
+
+  const reason = travel.status === "in_transit"
+    ? "No puedes operar en un cajero mientras estás viajando."
+    : !atm
+      ? "No hay cajero automático disponible en esta localidad."
+      : !services.mobile_network_available
+        ? "La red móvil está interrumpida en esta localidad."
+        : !phone.is_powered_on || phone.battery_percent <= 0
+          ? "Necesitas el teléfono encendido y con batería."
+          : "Cajero disponible.";
+
+  return {
+    available,
+    atm: atm ? { name: atm.name, provinceId: atm.provinceId, localityId: atm.localityId } : null,
+    mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    phonePoweredOn: Boolean(phone.is_powered_on),
+    batteryPercent: Math.round(phone.battery_percent * 10) / 10,
+    reason
+  };
+});
+
+app.post<{ Body: {
+  operation?: string;
+  amountCents?: number;
+  idempotencyKey?: string;
+} }>("/api/atm/operate", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const operation = String(request.body?.operation ?? "");
+  const amountCents = request.body?.amountCents;
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+
+  if (operation !== "deposit" && operation !== "withdraw")
+    return reply.code(400).send({ error: "Selecciona depósito o retiro." });
+  if (!Number.isSafeInteger(amountCents) || Number(amountCents) < 100 || Number(amountCents) > 100_000_000)
+    return reply.code(400).send({ error: "El importe debe estar entre 1 y 1 000 000 CUP." });
+  if (suppliedKey.length < 8 || suppliedKey.length > 100)
+    return reply.code(400).send({ error: "No se pudo validar la clave de la operación." });
+
+  const idempotencyKey = "atm:" + session.character.id + ":" + suppliedKey;
+  const previous = db.prepare("SELECT id, kind, amount_cents FROM wallet_cash_transactions WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; kind: string; amount_cents: number } | undefined;
+  if (previous) {
+    if (previous.kind !== operation || previous.amount_cents !== amountCents)
+      return reply.code(409).send({ error: "La clave de esta operación ya se utilizó con otros datos." });
+    const wallet = ensureWallet(session.character.id);
+    return {
+      ok: true, replayed: true, transactionId: previous.id,
+      operation, amountCents: previous.amount_cents,
+      cashCents: wallet.cash_cents, bankCents: wallet.bank_cents
+    };
+  }
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes operar en un cajero mientras estás viajando." });
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+  const atm = findLocalAtm(character.province_id, character.locality_id);
+  if (!atm) return reply.code(409).send({ error: "No hay cajero automático disponible en esta localidad." });
+
+  const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+  if (!services.mobile_network_available)
+    return reply.code(503).send({ error: "La red móvil está interrumpida. El cajero no puede procesar la operación." });
+
+  const phone = updatePhoneBattery(session.character.id);
+  if (!phone.is_powered_on || phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para operar en el cajero." });
+
+  const recent = db.prepare("SELECT COUNT(*) AS count FROM wallet_cash_transactions WHERE character_id = ? AND created_at >= ?")
+    .get(session.character.id, new Date(Date.now() - 60_000).toISOString()) as { count: number };
+  if (recent.count >= 8)
+    return reply.code(429).send({ error: "Has realizado demasiadas operaciones en el cajero. Espera un minuto." });
+
+  const transactionId = randomUUID();
+  const timestamp = now();
+  try {
+    const executeOperation = db.transaction(() => {
+      ensureWallet(session.character!.id);
+      if (operation === "deposit") {
+        const debit = db.prepare("UPDATE player_wallets SET cash_cents = cash_cents - ?, bank_cents = bank_cents + ?, updated_at = ? WHERE character_id = ? AND cash_cents >= ?")
+          .run(amountCents, amountCents, timestamp, session.character!.id, amountCents);
+        if (debit.changes !== 1) throw new Error("INSUFFICIENT_CASH");
+      } else {
+        const debit = db.prepare("UPDATE player_wallets SET bank_cents = bank_cents - ?, cash_cents = cash_cents + ?, updated_at = ? WHERE character_id = ? AND bank_cents >= ?")
+          .run(amountCents, amountCents, timestamp, session.character!.id, amountCents);
+        if (debit.changes !== 1) throw new Error("INSUFFICIENT_BANK");
+      }
+
+      db.prepare(`INSERT INTO wallet_cash_transactions
+        (id, idempotency_key, character_id, kind, amount_cents, note, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(
+          transactionId,
+          idempotencyKey,
+          session.character!.id,
+          operation,
+          amountCents,
+          operation === "deposit" ? "Depósito en cajero automático" : "Retiro de efectivo",
+          timestamp
+        );
+    });
+    executeOperation();
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_CASH")
+      return reply.code(409).send({ error: "No tienes suficiente efectivo para realizar este depósito." });
+    if (error instanceof Error && error.message === "INSUFFICIENT_BANK")
+      return reply.code(409).send({ error: "No tienes saldo bancario suficiente para retirar ese importe." });
+    if (error instanceof Error && error.message.includes("UNIQUE"))
+      return reply.code(409).send({ error: "La operación ya fue registrada. Actualiza tu cuenta." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo completar la operación del cajero." });
+  }
+
+  const wallet = ensureWallet(session.character.id);
+  audit(session.account.id, operation === "deposit" ? "atm.deposit" : "atm.withdraw", {
+    transactionId, amountCents
+  });
+  return reply.code(201).send({
+    ok: true, replayed: false, transactionId,
+    operation, amountCents,
+    cashCents: wallet.cash_cents, bankCents: wallet.bank_cents,
+    createdAt: timestamp
+  });
+});
+
 app.get("/api/economy", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
@@ -1730,12 +1890,21 @@ app.get("/api/economy", async (request, reply) => {
       recipient_name: string;
     }[];
 
-  return {
-    currency: "CUP",
-    cashCents: wallet.cash_cents,
-    bankCents: wallet.bank_cents,
-    updatedAt: wallet.updated_at,
-    transactions: transactions.map((item) => ({
+  const cashTransactions = db.prepare(`SELECT id, kind, amount_cents, note, created_at
+    FROM wallet_cash_transactions
+    WHERE character_id = ?
+    ORDER BY created_at DESC
+    LIMIT 30`)
+    .all(session.character.id) as {
+      id: string;
+      kind: "deposit" | "withdraw";
+      amount_cents: number;
+      note: string;
+      created_at: string;
+    }[];
+
+  const ledger = [
+    ...transactions.map((item) => ({
       id: item.id,
       kind: item.kind,
       direction: item.sender_character_id === session.character?.id ? "outgoing"
@@ -1746,11 +1915,26 @@ app.get("/api/economy", async (request, reply) => {
       amountCents: item.amount_cents,
       note: item.note,
       createdAt: item.created_at
+    })),
+    ...cashTransactions.map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      direction: item.kind === "deposit" ? "incoming" : "outgoing",
+      otherPlayer: "Cajero automático",
+      amountCents: item.amount_cents,
+      note: item.note,
+      createdAt: item.created_at
     }))
-  };
-});
+  ].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 30);
 
-app.post<{ Body: {
+  return {
+    currency: "CUP",
+    cashCents: wallet.cash_cents,
+    bankCents: wallet.bank_cents,
+    updatedAt: wallet.updated_at,
+    transactions: ledger
+  };
+});app.post<{ Body: {
   recipientId?: string;
   amountCents?: number;
   note?: string;
