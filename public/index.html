@@ -83,7 +83,7 @@
         <button class="nav-button" type="button" data-screen="phone"><span class="nav-icon">▣</span><span>Teléfono</span></button>
         <button class="nav-button" type="button" data-screen="chat" title="Mensajes y contactos"><span class="nav-icon">◌</span><span>Chat</span><span class="nav-badge hidden" id="chat-unread-badge">0</span></button>
         <button class="nav-button" type="button" data-screen="map"><span class="nav-icon">⌖</span><span>Mapa</span></button>
-        <button class="nav-button" type="button" data-screen="inventory" title="Ver el estado del módulo de economía"><span class="nav-icon">▤</span><span>Inventario</span></button>
+        <button class="nav-button" type="button" data-screen="inventory" title="Ver el estado del módulo de economía"><span class="nav-icon">＄</span><span>Economía</span></button>
         <button class="nav-button" type="button" data-screen="profile"><span class="nav-icon">◉</span><span>Perfil</span></button>
       </nav>
 
@@ -111,6 +111,9 @@
             </button>
             <button type="button" class="shortcut-card" data-open-screen="profile">
               <span class="shortcut-icon">◉</span><strong>Mi ciudadano</strong><small>Identidad y cuenta</small><span class="card-arrow">→</span>
+            </button>
+            <button type="button" class="shortcut-card" data-open-screen="inventory">
+              <span class="shortcut-icon">＄</span><strong>Mi banco</strong><small>Saldo y transferencias</small><span class="card-arrow">→</span>
             </button>
           </div>
 
@@ -173,6 +176,7 @@
                     <button type="button" class="device-app" data-phone-app="calls"><span class="app-icon app-calls">☎</span><strong>Llamadas</strong><small>En preparación</small></button>
                     <button type="button" class="device-app" data-phone-app="contacts"><span class="app-icon app-contacts">♙</span><strong>Contactos</strong><small>Agenda social</small></button>
                     <button type="button" class="device-app" data-phone-app="messages"><span class="app-icon app-messages">✉</span><span class="app-unread-badge hidden" id="phone-unread-badge">0</span><strong>Mensajes</strong><small>Chat privado</small></button>
+                    <button type="button" class="device-app" data-phone-app="bank"><span class="app-icon app-bank">＄</span><strong>Banco</strong><small>Billetera digital</small></button>
                     <button type="button" class="device-app" data-phone-app="settings"><span class="app-icon app-settings">⚙</span><strong>Ajustes</strong><small>Disponible</small></button>
                   </div>
                   <div class="device-dock"><span>CS OS</span><span id="dock-battery">Batería 100%</span></div>
