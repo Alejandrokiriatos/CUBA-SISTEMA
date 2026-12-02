@@ -707,7 +707,7 @@ async function loadMarket() {
   try {
     const [data, phone] = await Promise.all([
       api("/api/market"),
-      phoneState ? Promise.resolve(phoneState) : api("/api/phone")
+      api("/api/phone")
     ]);
     marketData = data;
     phoneState = phone;
