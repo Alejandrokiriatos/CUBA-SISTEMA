@@ -272,3 +272,38 @@ db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_work_shift
     ON player_work_shifts(character_id) WHERE status = 'active';
 `);
+
+
+// Incidents are shared by every player in a locality. Qualified workers
+// contribute through an active server-issued work shift.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS locality_service_incidents (
+    id TEXT PRIMARY KEY,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    service_type TEXT NOT NULL CHECK (service_type IN ('electricity', 'mobile_network')),
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    required_work INTEGER NOT NULL DEFAULT 3 CHECK (required_work > 0),
+    completed_work INTEGER NOT NULL DEFAULT 0 CHECK (completed_work >= 0),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'resolved')),
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_incident_per_locality_service
+    ON locality_service_incidents(province_id, locality_id, service_type)
+    WHERE status = 'open';
+  CREATE INDEX IF NOT EXISTS idx_service_incidents_locality
+    ON locality_service_incidents(province_id, locality_id, status);
+
+  CREATE TABLE IF NOT EXISTS player_work_contributions (
+    id TEXT PRIMARY KEY,
+    shift_id TEXT NOT NULL UNIQUE REFERENCES player_work_shifts(id) ON DELETE CASCADE,
+    incident_id TEXT NOT NULL REFERENCES locality_service_incidents(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    work_points INTEGER NOT NULL DEFAULT 1 CHECK (work_points = 1),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_work_contributions_incident
+    ON player_work_contributions(incident_id, created_at);
+`);
