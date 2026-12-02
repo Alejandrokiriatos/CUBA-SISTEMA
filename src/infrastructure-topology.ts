@@ -301,3 +301,46 @@ export function calculateFuelDepotRestock(
     stockAfterHours: stock + addedHours
   };
 }
+
+
+export type FuelCargoTransfer = {
+  movedHours: number;
+  sourceRemainingHours: number;
+  destinationStockHours: number;
+};
+
+/** Calculates loading fuel from the national terminal into a transporter's truck. */
+export function calculateTerminalFuelLoad(
+  requestedHours: number,
+  terminalStockHours: number,
+  currentCargoHours = 0,
+  cargoCapacityHours = 24
+): FuelCargoTransfer {
+  const requested = Math.floor(clamp(requestedHours, 1, 24));
+  const stock = Math.max(0, Math.floor(clamp(terminalStockHours, 0, 1_000_000)));
+  const cargo = Math.max(0, Math.floor(clamp(currentCargoHours, 0, cargoCapacityHours)));
+  const capacity = Math.max(1, Math.floor(clamp(cargoCapacityHours, 1, 24)));
+  const movedHours = Math.max(0, Math.min(requested, stock, capacity - cargo));
+  return {
+    movedHours,
+    sourceRemainingHours: stock - movedHours,
+    destinationStockHours: cargo + movedHours
+  };
+}
+
+/** Calculates unloading carried fuel into a provincial depot without exceeding storage. */
+export function calculateDepotFuelUnload(
+  cargoHours: number,
+  depotStockHours: number,
+  depotCapacityHours: number
+): FuelCargoTransfer {
+  const cargo = Math.max(0, Math.floor(clamp(cargoHours, 0, 1_000_000)));
+  const stock = Math.max(0, Math.floor(clamp(depotStockHours, 0, 1_000_000)));
+  const capacity = Math.max(0, Math.floor(clamp(depotCapacityHours, 0, 1_000_000)));
+  const movedHours = Math.max(0, Math.min(cargo, capacity - stock));
+  return {
+    movedHours,
+    sourceRemainingHours: cargo - movedHours,
+    destinationStockHours: stock + movedHours
+  };
+}
