@@ -6,6 +6,7 @@ import argon2 from "argon2";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { db, audit } from "./database.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
+import { findInventoryItem } from "./inventory-data.js";
 
 const app = Fastify({ logger: true, bodyLimit: 16_384 });
 const PORT = Number(process.env.PORT ?? 3000);
@@ -619,6 +620,214 @@ app.delete<{ Params: { targetId: string } }>("/api/blocks/:targetId", async (req
     .run(session.character.id, targetId);
   audit(session.account.id, "player.unblocked", { targetCharacterId: targetId });
   return { ok: true, blocked: false };
+});
+
+app.get("/api/inventory", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const rows = db.prepare(`SELECT item_id, quantity, updated_at
+    FROM player_inventory
+    WHERE character_id = ? AND quantity > 0
+    ORDER BY item_id`)
+    .all(session.character.id) as { item_id: string; quantity: number; updated_at: string }[];
+
+  const items = rows.flatMap((row) => {
+    const definition = findInventoryItem(row.item_id);
+    return definition ? [{
+      id: definition.id,
+      name: definition.name,
+      category: definition.category,
+      icon: definition.icon,
+      description: definition.description,
+      stackLimit: definition.stackLimit,
+      quantity: row.quantity,
+      updatedAt: row.updated_at,
+      transferable: definition.category !== "documento"
+    }] : [];
+  });
+
+  return {
+    items,
+    totalUniqueItems: items.length,
+    totalQuantity: items.reduce((sum, item) => sum + item.quantity, 0)
+  };
+});
+
+app.post<{ Body: {
+  recipientId?: string;
+  itemId?: string;
+  quantity?: number;
+  note?: string;
+  idempotencyKey?: string;
+} }>("/api/inventory/transfer", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const recipientId = String(request.body?.recipientId ?? "").trim();
+  const itemId = String(request.body?.itemId ?? "").trim();
+  const quantity = request.body?.quantity;
+  const note = typeof request.body?.note === "string" ? request.body.note.trim() : "";
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+
+  if (!recipientId || recipientId === session.character.id)
+    return reply.code(400).send({ error: "Selecciona otro ciudadano como destinatario." });
+  const item = findInventoryItem(itemId);
+  if (!item) return reply.code(400).send({ error: "Ese objeto no existe en el catálogo." });
+  if (item.category === "documento")
+    return reply.code(403).send({ error: "Este documento es personal y no se puede transferir." });
+  if (!Number.isSafeInteger(quantity) || Number(quantity) < 1 || Number(quantity) > item.stackLimit)
+    return reply.code(400).send({ error: "La cantidad no es válida para este objeto." });
+  if (note.length > 120)
+    return reply.code(400).send({ error: "La descripción no puede superar 120 caracteres." });
+  if (suppliedKey.length < 8 || suppliedKey.length > 100)
+    return reply.code(400).send({ error: "No se pudo validar la clave de la entrega." });
+
+  const idempotencyKey = "inventory:" + session.character.id + ":" + suppliedKey;
+  const previous = db.prepare("SELECT id, recipient_character_id, item_id, quantity FROM inventory_transactions WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; recipient_character_id: string; item_id: string; quantity: number } | undefined;
+  if (previous) {
+    if (previous.recipient_character_id !== recipientId || previous.item_id !== itemId || previous.quantity !== quantity)
+      return reply.code(409).send({ error: "La clave de esta entrega ya se utilizó con otros datos." });
+    const stack = db.prepare("SELECT quantity FROM player_inventory WHERE character_id = ? AND item_id = ?")
+      .get(session.character.id, itemId) as { quantity: number } | undefined;
+    return { ok: true, replayed: true, transactionId: previous.id, remainingQuantity: stack?.quantity ?? 0 };
+  }
+
+  const isContact = db.prepare("SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?")
+    .get(session.character.id, recipientId);
+  if (!isContact) return reply.code(403).send({ error: "Solo puedes entregar objetos a un ciudadano de tu agenda." });
+  if (getCommunicationBlock(session.character.id, recipientId).blocked)
+    return reply.code(403).send({ error: "La entrega a este ciudadano está restringida." });
+
+  const sender = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  const recipient = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(recipientId) as { province_id: string; locality_id: string } | undefined;
+  if (!sender || !recipient) return reply.code(404).send({ error: "No se encontró uno de los personajes." });
+
+  const senderTravel = refreshTravel(session.character.id);
+  const recipientTravel = refreshTravel(recipientId);
+  if (senderTravel.status === "in_transit" || recipientTravel.status === "in_transit")
+    return reply.code(409).send({ error: "Ambos ciudadanos deben haber llegado a su destino para intercambiar objetos." });
+  if (sender.province_id !== recipient.province_id || sender.locality_id !== recipient.locality_id)
+    return reply.code(409).send({ error: "Debes estar en la misma localidad que el destinatario." });
+
+  const receiverStack = db.prepare("SELECT quantity FROM player_inventory WHERE character_id = ? AND item_id = ?")
+    .get(recipientId, itemId) as { quantity: number } | undefined;
+  if ((receiverStack?.quantity ?? 0) + Number(quantity) > item.stackLimit)
+    return reply.code(409).send({ error: "El destinatario no tiene espacio suficiente en esa pila." });
+
+  const recent = db.prepare(`SELECT COUNT(*) AS count FROM inventory_transactions
+    WHERE sender_character_id = ? AND created_at >= ?`)
+    .get(session.character.id, new Date(Date.now() - 60_000).toISOString()) as { count: number };
+  if (recent.count >= 10)
+    return reply.code(429).send({ error: "Has realizado demasiadas entregas. Espera un minuto." });
+
+  const transactionId = randomUUID();
+  const timestamp = now();
+  try {
+    const executeTransfer = db.transaction(() => {
+      const debit = db.prepare("UPDATE player_inventory SET quantity = quantity - ?, updated_at = ? WHERE character_id = ? AND item_id = ? AND quantity >= ?")
+        .run(quantity, timestamp, session.character!.id, itemId, quantity);
+      if (debit.changes !== 1) throw new Error("INSUFFICIENT_ITEMS");
+
+      db.prepare(`INSERT INTO player_inventory (character_id, item_id, quantity, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(character_id, item_id) DO UPDATE SET
+          quantity = quantity + excluded.quantity,
+          updated_at = excluded.updated_at`)
+        .run(recipientId, itemId, quantity, timestamp);
+
+      db.prepare(`INSERT INTO inventory_transactions
+        (id, idempotency_key, sender_character_id, recipient_character_id, item_id, quantity, note, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(transactionId, idempotencyKey, session.character!.id, recipientId, itemId, quantity, note, timestamp);
+    });
+    executeTransfer();
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_ITEMS")
+      return reply.code(409).send({ error: "No tienes suficientes objetos para realizar esta entrega." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo completar la entrega. Actualiza tu inventario e inténtalo otra vez." });
+  }
+
+  const remaining = db.prepare("SELECT quantity FROM player_inventory WHERE character_id = ? AND item_id = ?")
+    .get(session.character.id, itemId) as { quantity: number } | undefined;
+  audit(session.account.id, "inventory.transferred", { transactionId, recipientId, itemId, quantity });
+  return reply.code(201).send({
+    ok: true,
+    replayed: false,
+    transactionId,
+    itemId,
+    quantity,
+    remainingQuantity: remaining?.quantity ?? 0
+  });
+});
+
+app.post<{ Body: {
+  characterId?: string;
+  itemId?: string;
+  quantity?: number;
+  idempotencyKey?: string;
+  note?: string;
+} }>("/api/admin/inventory/grant", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Operaciones administrativas de inventario no habilitadas." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const characterId = String(request.body?.characterId ?? "").trim();
+  const itemId = String(request.body?.itemId ?? "").trim();
+  const quantity = request.body?.quantity;
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+  const note = typeof request.body?.note === "string" ? request.body.note.trim() : "Asignación inicial";
+  const item = findInventoryItem(itemId);
+
+  if (!characterId || !db.prepare("SELECT 1 FROM characters WHERE id = ?").get(characterId))
+    return reply.code(404).send({ error: "El personaje no existe." });
+  if (!item) return reply.code(400).send({ error: "El objeto no existe en el catálogo." });
+  if (!Number.isSafeInteger(quantity) || Number(quantity) < 1 || Number(quantity) > item.stackLimit)
+    return reply.code(400).send({ error: "La cantidad supera el límite de la pila." });
+  if (suppliedKey.length < 8 || suppliedKey.length > 100)
+    return reply.code(400).send({ error: "Debes indicar una clave de operación válida." });
+  if (note.length > 120) return reply.code(400).send({ error: "La descripción no puede superar 120 caracteres." });
+
+  const idempotencyKey = "grant:" + suppliedKey;
+  const previous = db.prepare("SELECT id, recipient_character_id, item_id, quantity FROM inventory_transactions WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; recipient_character_id: string; item_id: string; quantity: number } | undefined;
+  if (previous) {
+    if (previous.recipient_character_id !== characterId || previous.item_id !== itemId || previous.quantity !== quantity)
+      return reply.code(409).send({ error: "La clave de esta asignación ya se utilizó con otros datos." });
+    const stack = db.prepare("SELECT quantity FROM player_inventory WHERE character_id = ? AND item_id = ?")
+      .get(characterId, itemId) as { quantity: number } | undefined;
+    return { ok: true, replayed: true, transactionId: previous.id, quantity: stack?.quantity ?? 0 };
+  }
+
+  const current = db.prepare("SELECT quantity FROM player_inventory WHERE character_id = ? AND item_id = ?")
+    .get(characterId, itemId) as { quantity: number } | undefined;
+  if ((current?.quantity ?? 0) + Number(quantity) > item.stackLimit)
+    return reply.code(409).send({ error: "La pila actual superaría el límite permitido." });
+
+  const transactionId = randomUUID();
+  const timestamp = now();
+  const grant = db.transaction(() => {
+    db.prepare(`INSERT INTO player_inventory (character_id, item_id, quantity, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(character_id, item_id) DO UPDATE SET
+        quantity = quantity + excluded.quantity,
+        updated_at = excluded.updated_at`)
+      .run(characterId, itemId, quantity, timestamp);
+    db.prepare(`INSERT INTO inventory_transactions
+      (id, idempotency_key, sender_character_id, recipient_character_id, item_id, quantity, note, created_at)
+      VALUES (?, ?, NULL, ?, ?, ?, ?, ?)`)
+      .run(transactionId, idempotencyKey, characterId, itemId, quantity, note, timestamp);
+  });
+  grant();
+  audit(null, "inventory.admin_grant", { transactionId, characterId, itemId, quantity });
+  const updated = db.prepare("SELECT quantity FROM player_inventory WHERE character_id = ? AND item_id = ?")
+    .get(characterId, itemId) as { quantity: number };
+  return { ok: true, replayed: false, transactionId, quantity: updated.quantity };
 });
 
 app.get("/api/economy", async (request, reply) => {
