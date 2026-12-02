@@ -73,6 +73,10 @@ function setScreen(name) {
     else button.removeAttribute("aria-current");
   });
   if (name === "chat") loadContacts();
+  if (name === "inventory") {
+    loadContacts();
+    loadEconomy();
+  }
 }
 
 function updateCitizen(session) {
@@ -96,7 +100,7 @@ async function enterGame(session) {
   gamePanel.classList.remove("hidden");
   setScreen("home");
   updateCitizen(session);
-  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts()]);
+  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts(), loadEconomy()]);
 }
 
 function setAuthMode(mode) {
@@ -304,6 +308,7 @@ async function loadContacts() {
     const data = await api("/api/contacts");
     contacts = data.contacts || [];
     renderContacts();
+    renderEconomyRecipients();
     if (selectedContactId) updateConversationControls();
     if (lastPresenceData) renderPresence(lastPresenceData);
     if (selectedContactId && !contacts.some((contact) => contact.id === selectedContactId)) {
@@ -539,6 +544,138 @@ $("#chat-form").addEventListener("submit", async (event) => {
     button.disabled = false;
   }
 });
+
+let pendingTransferKey = null;
+
+function formatCUP(cents) {
+  const value = Number(cents || 0) / 100;
+  return new Intl.NumberFormat("es-CU", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(value) + " CUP";
+}
+
+function renderEconomyRecipients() {
+  const select = $("#bank-recipient");
+  if (!select) return;
+  const previous = select.value;
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = contacts.length ? "Selecciona un contacto" : "Agrega primero un contacto";
+  select.append(placeholder);
+
+  for (const contact of contacts) {
+    const option = document.createElement("option");
+    option.value = contact.id;
+    option.textContent = contact.displayName + (contact.online ? " · En línea" : "");
+    select.append(option);
+  }
+  if (contacts.some((contact) => contact.id === previous)) select.value = previous;
+}
+
+async function loadEconomy() {
+  try {
+    const data = await api("/api/economy");
+    $("#cash-balance").textContent = formatCUP(data.cashCents);
+    $("#bank-balance").textContent = formatCUP(data.bankCents);
+    $("#bank-account-state").textContent = "Operativa";
+    $("#bank-account-note").textContent = "Actualizada " + new Date(data.updatedAt).toLocaleTimeString("es-ES", {
+      hour: "2-digit", minute: "2-digit"
+    });
+
+    const list = $("#transaction-list");
+    list.replaceChildren();
+    if (!data.transactions?.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "Todavía no hay movimientos. Las transferencias que realices aparecerán aquí.";
+      list.append(empty);
+      return;
+    }
+
+    for (const transaction of data.transactions) {
+      const item = document.createElement("article");
+      item.className = "transaction-item";
+      const symbol = document.createElement("span");
+      symbol.className = "transaction-symbol " + (transaction.direction === "outgoing" ? "debit" : "credit");
+      symbol.textContent = transaction.direction === "outgoing" ? "↑" : "↓";
+      const details = document.createElement("span");
+      details.className = "transaction-details";
+      const title = document.createElement("strong");
+      title.textContent = transaction.direction === "outgoing"
+        ? "Enviado a " + transaction.otherPlayer
+        : transaction.kind === "grant" ? "Abono del sistema" : "Recibido de " + transaction.otherPlayer;
+      const note = document.createElement("small");
+      const date = new Date(transaction.createdAt);
+      const time = Number.isNaN(date.getTime())
+        ? ""
+        : date.toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+      note.textContent = (transaction.note || "Transferencia bancaria") + (time ? " · " + time : "");
+      const amount = document.createElement("strong");
+      amount.className = "transaction-amount " + (transaction.direction === "outgoing" ? "debit" : "credit");
+      amount.textContent = (transaction.direction === "outgoing" ? "−" : "+") + formatCUP(transaction.amountCents);
+      details.append(title, note);
+      item.append(symbol, details, amount);
+      list.append(item);
+    }
+  } catch (error) {
+    $("#bank-account-state").textContent = "Sin conexión";
+    $("#bank-account-note").textContent = error.message || "No se pudo consultar la cuenta.";
+    const list = $("#transaction-list");
+    list.replaceChildren();
+    const message = document.createElement("p");
+    message.className = "presence-empty";
+    message.textContent = error.message || "No se pudieron cargar los movimientos.";
+    list.append(message);
+  }
+}
+
+$("#bank-transfer-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const recipientId = $("#bank-recipient").value;
+  const amount = Number($("#bank-amount").value);
+  const amountCents = Math.round(amount * 100);
+  if (!recipientId || !Number.isFinite(amount) || amountCents < 1) {
+    $("#bank-feedback").textContent = "Selecciona un contacto e introduce un importe válido.";
+    return;
+  }
+
+  const button = $("#bank-transfer-submit");
+  button.disabled = true;
+  $("#bank-feedback").style.color = "var(--danger)";
+  $("#bank-feedback").textContent = "Procesando transferencia...";
+  pendingTransferKey ||= (crypto.randomUUID?.() || ("transfer-" + Date.now() + "-" + Math.random().toString(36).slice(2)));
+
+  try {
+    const result = await api("/api/economy/transfer", {
+      method: "POST",
+      body: JSON.stringify({
+        recipientId,
+        amountCents,
+        note: $("#bank-note").value,
+        idempotencyKey: pendingTransferKey
+      })
+    });
+    pendingTransferKey = null;
+    $("#bank-feedback").style.color = "var(--mint)";
+    $("#bank-feedback").textContent = result.replayed
+      ? "La transferencia ya estaba registrada. No se volvió a descontar."
+      : "Transferencia completada correctamente.";
+    $("#bank-amount").value = "";
+    $("#bank-note").value = "";
+    await Promise.allSettled([loadEconomy(), loadContacts()]);
+  } catch (error) {
+    $("#bank-feedback").textContent = error.message || "No se pudo completar la transferencia.";
+    // Keep the same key after a network error: the server may already have committed it.
+    if (!(error instanceof TypeError)) pendingTransferKey = null;
+    await loadEconomy();
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#refresh-economy").addEventListener("click", loadEconomy);
 
 async function heartbeatPresence() {
   await api("/api/presence/heartbeat", { method: "POST" });
