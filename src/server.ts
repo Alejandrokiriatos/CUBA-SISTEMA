@@ -396,6 +396,8 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
   const alreadyDelivered = shift
     ? Boolean(db.prepare("SELECT 1 FROM province_fuel_deliveries WHERE shift_id = ?").get(shift.id))
     : false;
+  const qualified = employment?.job_id === "transportista-combustible"
+    && shift?.job_id === "transportista-combustible";
   const terminal = db.prepare(`SELECT id, province_id, locality_id, terminal_name, stock_hours, capacity_hours
     FROM national_fuel_terminals WHERE id = 'terminal-importacion-matanzas'`)
     .get() as {
@@ -431,8 +433,6 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
   const maxDeliveryHours = Math.max(0, Math.min(
     24, depot.stock_hours, Math.floor(plant.fuel_capacity_hours - plant.fuel_reserve_hours)
   ));
-  const qualified = employment?.job_id === "transportista-combustible"
-    && shift?.job_id === "transportista-combustible";
   const canDeliver = Boolean(qualified && atDepot && elapsedSeconds >= 60 && !alreadyDelivered
     && travel.status !== "in_transit" && maxDeliveryHours > 0);
   const reason = travel.status === "in_transit"
