@@ -7,6 +7,17 @@ import {
   type WeatherCondition,
   type WeatherSnapshot
 } from "./infrastructure-rules.js";
+import {
+  calculateBackboneWear,
+  calculateDistributionHealth,
+  calculateDistributionWear,
+  calculatePowerDispatch,
+  clampInfrastructureHealth,
+  createLocalGridProfile,
+  createLocalTelecomProfile,
+  createProvincePowerProfile,
+  createProvinceTelecomProfile
+} from "./infrastructure-topology.js";
 
 const SIMULATED_HOUR_MS = 60_000;
 const MAX_CATCH_UP_HOURS = 24;
@@ -54,6 +65,105 @@ type MetricsRow = {
   updated_at: string;
 };
 
+function ensureProvinceTopologyRows(provinceId: string, timestamp: string) {
+  const province = PROVINCES.find((item) => item.id === provinceId);
+  if (!province) return;
+
+  const power = createProvincePowerProfile(province.id, province.name, province.localities);
+  db.prepare(`INSERT OR IGNORE INTO province_power_systems
+    (province_id, plant_name, plant_type, capacity_mw, condition_percent,
+      fuel_reserve_hours, fuel_capacity_hours, last_simulated_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(province.id, power.plantName, power.plantType, power.capacityMw,
+      power.conditionPercent, power.fuelReserveHours, power.fuelCapacityHours, timestamp, timestamp);
+
+  const telecom = createProvinceTelecomProfile(province.id, province.name, province.localities.length);
+  db.prepare(`INSERT OR IGNORE INTO province_telecom_networks
+    (province_id, provider_name, backbone_name, capacity_gbps, latency_floor_ms,
+      backbone_health_percent, last_simulated_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(province.id, telecom.providerName, telecom.backboneName, telecom.capacityGbps,
+      telecom.latencyFloorMs, telecom.backboneHealthPercent, timestamp, timestamp);
+}
+
+function ensureLocalityTopologyRows(provinceId: string, localityId: string, timestamp: string) {
+  const province = PROVINCES.find((item) => item.id === provinceId);
+  const locality = province?.localities.find((item) => item.id === localityId);
+  if (!province || !locality) return;
+
+  const grid = createLocalGridProfile(province.name, locality.name, locality.kind);
+  db.prepare(`INSERT OR IGNORE INTO locality_grid_topology
+    (province_id, locality_id, substation_name, feeder_name, transformer_name,
+      base_load_mw, substation_health_percent, feeder_health_percent,
+      transformer_health_percent, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(provinceId, localityId, grid.substationName, grid.feederName,
+      grid.transformerName, grid.baseLoadMw, grid.substationHealthPercent,
+      grid.feederHealthPercent, grid.transformerHealthPercent, timestamp);
+
+  const telecom = createLocalTelecomProfile(province.name, locality.name, locality.id);
+  db.prepare(`INSERT OR IGNORE INTO locality_telecom_topology
+    (province_id, locality_id, access_node_name, tower_name, fiber_route_km,
+      tower_count, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .run(provinceId, localityId, telecom.accessNodeName, telecom.towerName,
+      telecom.fiberRouteKm, telecom.towerCount, timestamp);
+}
+
+function getProvinceLoadMw(provinceId: string): number {
+  const row = db.prepare(`SELECT SUM(g.base_load_mw * (0.55 + COALESCE(m.demand_percent, 45) / 100.0)) AS load_mw
+    FROM locality_grid_topology g
+    LEFT JOIN locality_utility_metrics m
+      ON m.province_id = g.province_id AND m.locality_id = g.locality_id
+    WHERE g.province_id = ?`)
+    .get(provinceId) as { load_mw: number | null } | undefined;
+  return Math.max(0, Number(row?.load_mw ?? 0));
+}
+
+function advanceSharedNetworkSystems(provinceId: string, timestampMs: number) {
+  const timestamp = iso(timestampMs);
+  const power = db.prepare(`SELECT capacity_mw, condition_percent, fuel_reserve_hours,
+      fuel_capacity_hours, last_simulated_at
+    FROM province_power_systems WHERE province_id = ?`)
+    .get(provinceId) as {
+      capacity_mw: number; condition_percent: number; fuel_reserve_hours: number;
+      fuel_capacity_hours: number; last_simulated_at: string;
+    } | undefined;
+  if (power && new Date(power.last_simulated_at).getTime() < timestampMs) {
+    const loadMw = getProvinceLoadMw(provinceId);
+    const dispatch = calculatePowerDispatch({
+      capacityMw: power.capacity_mw,
+      conditionPercent: power.condition_percent,
+      fuelReserveHours: power.fuel_reserve_hours,
+      fuelCapacityHours: power.fuel_capacity_hours,
+      totalLoadMw: loadMw
+    });
+    const regionalWeather = generateLocalWeather(provinceId, "red-electrica-provincial", timestampMs);
+    const maintenanceWear = regionalWeather.condition === "storm" ? 0.16
+      : regionalWeather.condition === "heatwave" ? 0.05 : 0.025;
+    const reserve = Math.max(0, power.fuel_reserve_hours - dispatch.fuelConsumedHours);
+    db.prepare(`UPDATE province_power_systems SET
+      condition_percent = ?, fuel_reserve_hours = ?, last_simulated_at = ?, updated_at = ?
+      WHERE province_id = ? AND last_simulated_at < ?`)
+      .run(clampInfrastructureHealth(power.condition_percent - maintenanceWear),
+        Math.round(reserve * 1000) / 1000, timestamp, timestamp, provinceId, timestamp);
+  }
+
+  const backbone = db.prepare(`SELECT backbone_health_percent, last_simulated_at
+    FROM province_telecom_networks WHERE province_id = ?`)
+    .get(provinceId) as { backbone_health_percent: number; last_simulated_at: string } | undefined;
+  if (backbone && new Date(backbone.last_simulated_at).getTime() < timestampMs) {
+    const regionalWeather = generateLocalWeather(provinceId, "fibra-troncal-provincial", timestampMs);
+    const wear = calculateBackboneWear(regionalWeather.windKmh,
+      regionalWeather.rainfallMmPerHour, regionalWeather.condition === "storm");
+    db.prepare(`UPDATE province_telecom_networks SET
+      backbone_health_percent = ?, last_simulated_at = ?, updated_at = ?
+      WHERE province_id = ? AND last_simulated_at < ?`)
+      .run(clampInfrastructureHealth(backbone.backbone_health_percent - wear),
+        timestamp, timestamp, provinceId, timestamp);
+  }
+}
+
 function ensureLocalityRows(provinceId: string, localityId: string, timestamp: string) {
   db.prepare(`INSERT OR IGNORE INTO locality_infrastructure
     (province_id, locality_id, electricity_available, mobile_network_available, outage_reason, updated_at)
@@ -77,6 +187,9 @@ function ensureLocalityRows(provinceId: string, localityId: string, timestamp: s
       last_simulated_at, updated_at)
     VALUES (?, ?, 96, 96, 96, 100, 45, ?, ?)`)
     .run(provinceId, localityId, timestamp, timestamp);
+
+  ensureProvinceTopologyRows(provinceId, timestamp);
+  ensureLocalityTopologyRows(provinceId, localityId, timestamp);
 }
 
 export function initializeAllLocalityInfrastructure(timestamp = iso()) {
@@ -159,14 +272,49 @@ function processOneHour(
     .get(provinceId, localityId) as Pick<MetricsRow,
       "grid_health_percent" | "tower_health_percent" | "backhaul_health_percent" | "tower_backup_percent">;
 
+  advanceSharedNetworkSystems(provinceId, timestampMs);
+  const topology = db.prepare(`SELECT substation_health_percent, feeder_health_percent,
+      transformer_health_percent
+    FROM locality_grid_topology WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId) as {
+      substation_health_percent: number; feeder_health_percent: number; transformer_health_percent: number;
+    };
+  const wear = calculateDistributionWear(weather.windKmh, weather.rainfallMmPerHour,
+    previous.grid_health_percent, weather.condition === "storm");
+  const substationHealth = clampInfrastructureHealth(topology.substation_health_percent - wear.substation);
+  const feederHealth = clampInfrastructureHealth(topology.feeder_health_percent - wear.feeder);
+  const transformerHealth = clampInfrastructureHealth(topology.transformer_health_percent - wear.transformer);
+  db.prepare(`UPDATE locality_grid_topology SET substation_health_percent = ?,
+    feeder_health_percent = ?, transformer_health_percent = ?, updated_at = ?
+    WHERE province_id = ? AND locality_id = ?`)
+    .run(substationHealth, feederHealth, transformerHealth, timestamp, provinceId, localityId);
+
+  const distributionHealth = calculateDistributionHealth(
+    substationHealth, feederHealth, transformerHealth
+  );
+  const powerPlant = db.prepare(`SELECT capacity_mw, condition_percent, fuel_reserve_hours,
+      fuel_capacity_hours FROM province_power_systems WHERE province_id = ?`)
+    .get(provinceId) as {
+      capacity_mw: number; condition_percent: number; fuel_reserve_hours: number; fuel_capacity_hours: number;
+    };
+  const powerDispatch = calculatePowerDispatch({
+    capacityMw: powerPlant.capacity_mw,
+    conditionPercent: powerPlant.condition_percent,
+    fuelReserveHours: powerPlant.fuel_reserve_hours,
+    fuelCapacityHours: powerPlant.fuel_capacity_hours,
+    totalLoadMw: getProvinceLoadMw(provinceId)
+  }, 0);
+  const telecom = db.prepare(`SELECT backbone_health_percent FROM province_telecom_networks WHERE province_id = ?`)
+    .get(provinceId) as { backbone_health_percent: number };
+
   const result = calculateUtilityTick({
-    gridHealthPercent: previous.grid_health_percent,
+    gridHealthPercent: Math.min(previous.grid_health_percent, distributionHealth),
     towerHealthPercent: previous.tower_health_percent,
-    backhaulHealthPercent: previous.backhaul_health_percent,
+    backhaulHealthPercent: Math.min(previous.backhaul_health_percent, telecom.backbone_health_percent),
     towerBackupPercent: previous.tower_backup_percent,
     electricityAvailable: Boolean(infrastructure.electricity_available),
     mobileNetworkAvailable: Boolean(infrastructure.mobile_network_available)
-  }, weather, 1);
+  }, weather, 1, powerDispatch.supplyPercent);
 
   db.prepare(`UPDATE locality_environment SET
     condition = ?, temperature_c = ?, humidity_percent = ?, wind_kmh = ?,
@@ -194,11 +342,13 @@ function processOneHour(
     .filter(Boolean);
 
   if (result.electricityOutage) {
-    const reason = weather.condition === "heatwave"
-      ? "Demanda eléctrica elevada por calor intenso y sobrecarga de la red."
-      : weather.condition === "storm"
-        ? "Daños en líneas eléctricas por tormenta y viento fuerte."
-        : "La salud de la red eléctrica cayó por debajo del nivel seguro.";
+    const reason = powerDispatch.supplyPercent <= 8
+      ? "La central provincial no puede cubrir la demanda: el combustible o la capacidad de generación se agotó."
+      : weather.condition === "heatwave"
+        ? "Demanda eléctrica elevada por calor intenso y sobrecarga de la red."
+        : weather.condition === "storm"
+          ? "Daños en líneas y subestaciones por tormenta y viento fuerte."
+          : "La salud de la red de distribución cayó por debajo del nivel seguro.";
     reasonParts.push("Electricidad: " + reason);
     db.prepare(`UPDATE locality_infrastructure SET
       electricity_available = 0, outage_reason = ?, updated_at = ?
@@ -228,9 +378,11 @@ function processOneHour(
       timestamp
     );
   } else if (result.internetOutage) {
-    const reason = weather.condition === "storm" || weather.condition === "rain"
-      ? "El temporal dañó el enlace de fibra o el equipo de retorno de datos; la antena todavía conserva señal."
-      : "El enlace de retorno de telecomunicaciones cayó por debajo del nivel operativo; puede haber señal, pero no internet.";
+    const reason = telecom.backbone_health_percent <= 8
+      ? "El anillo provincial de fibra perdió continuidad; la antena conserva señal, pero no hay transporte de datos."
+      : weather.condition === "storm" || weather.condition === "rain"
+        ? "El temporal dañó el enlace de fibra o el equipo de retorno de datos; la antena todavía conserva señal."
+        : "El enlace de retorno de telecomunicaciones cayó por debajo del nivel operativo; puede haber señal, pero no internet.";
     reasonParts.push("Internet: " + reason);
     db.prepare(`UPDATE locality_infrastructure SET
       outage_reason = ?, updated_at = ?
@@ -277,14 +429,55 @@ export function processLocalityInfrastructure(
     WHERE province_id = ? AND locality_id = ?`)
     .get(provinceId, localityId) as MetricsRow;
 
+  const gridTopology = db.prepare(`SELECT * FROM locality_grid_topology
+    WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId) as {
+      substation_name: string; feeder_name: string; transformer_name: string; base_load_mw: number;
+      substation_health_percent: number; feeder_health_percent: number; transformer_health_percent: number;
+    };
+  const telecomTopology = db.prepare(`SELECT * FROM locality_telecom_topology
+    WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId) as {
+      access_node_name: string; tower_name: string; fiber_route_km: number; tower_count: number;
+    };
+  const powerPlant = db.prepare(`SELECT * FROM province_power_systems WHERE province_id = ?`)
+    .get(provinceId) as {
+      plant_name: string; plant_type: string; capacity_mw: number; condition_percent: number;
+      fuel_reserve_hours: number; fuel_capacity_hours: number;
+    };
+  const telecomProvider = db.prepare(`SELECT * FROM province_telecom_networks WHERE province_id = ?`)
+    .get(provinceId) as {
+      provider_name: string; backbone_name: string; capacity_gbps: number;
+      latency_floor_ms: number; backbone_health_percent: number;
+    };
+  const provinceLoadMw = getProvinceLoadMw(provinceId);
+  const powerDispatch = calculatePowerDispatch({
+    capacityMw: powerPlant.capacity_mw,
+    conditionPercent: powerPlant.condition_percent,
+    fuelReserveHours: powerPlant.fuel_reserve_hours,
+    fuelCapacityHours: powerPlant.fuel_capacity_hours,
+    totalLoadMw: provinceLoadMw
+  }, 0);
+  const connectedPlayers = db.prepare(`SELECT COUNT(*) AS count FROM player_presence
+    WHERE province_id = ? AND last_seen > ?`)
+    .get(provinceId, iso(Date.now() - 90_000)) as { count: number };
+  const estimatedNetworkLoadGbps = Math.round((0.18 + connectedPlayers.count * 0.006) * 100) / 100;
+  const networkLoadPercent = Math.min(100, Math.round(
+    estimatedNetworkLoadGbps / telecomProvider.capacity_gbps * 100
+  ));
+  const distributionHealth = calculateDistributionHealth(
+    gridTopology.substation_health_percent, gridTopology.feeder_health_percent,
+    gridTopology.transformer_health_percent
+  );
+
   const calculated = calculateUtilityTick({
-    gridHealthPercent: utility.grid_health_percent,
+    gridHealthPercent: Math.min(utility.grid_health_percent, distributionHealth),
     towerHealthPercent: utility.tower_health_percent,
-    backhaulHealthPercent: utility.backhaul_health_percent,
+    backhaulHealthPercent: Math.min(utility.backhaul_health_percent, telecomProvider.backbone_health_percent),
     towerBackupPercent: utility.tower_backup_percent,
     electricityAvailable: Boolean(infrastructure.electricity_available),
     mobileNetworkAvailable: Boolean(infrastructure.mobile_network_available)
-  }, toWeatherSnapshot(environment), 0);
+  }, toWeatherSnapshot(environment), 0, powerDispatch.supplyPercent);
 
   const outageReason = infrastructure.outage_reason
     || (!calculated.internetAvailable && calculated.mobileNetworkOutage
@@ -312,7 +505,34 @@ export function processLocalityInfrastructure(
     latency_ms: calculated.latencyMs,
     download_mbps: calculated.downloadMbps,
     environmental_impact: weatherImpactDescription(toWeatherSnapshot(environment)),
-    outage_reason: outageReason
+    outage_reason: outageReason,
+    power_plant_name: powerPlant.plant_name,
+    power_plant_type: powerPlant.plant_type,
+    power_capacity_mw: powerPlant.capacity_mw,
+    power_condition_percent: powerPlant.condition_percent,
+    power_fuel_reserve_hours: powerPlant.fuel_reserve_hours,
+    power_fuel_capacity_hours: powerPlant.fuel_capacity_hours,
+    power_output_mw: powerDispatch.outputMw,
+    power_load_mw: powerDispatch.loadMw,
+    power_supply_percent: powerDispatch.supplyPercent,
+    substation_name: gridTopology.substation_name,
+    feeder_name: gridTopology.feeder_name,
+    transformer_name: gridTopology.transformer_name,
+    distribution_health_percent: distributionHealth,
+    substation_health_percent: gridTopology.substation_health_percent,
+    feeder_health_percent: gridTopology.feeder_health_percent,
+    transformer_health_percent: gridTopology.transformer_health_percent,
+    telecom_provider_name: telecomProvider.provider_name,
+    telecom_backbone_name: telecomProvider.backbone_name,
+    telecom_capacity_gbps: telecomProvider.capacity_gbps,
+    telecom_backbone_health_percent: telecomProvider.backbone_health_percent,
+    telecom_latency_floor_ms: telecomProvider.latency_floor_ms,
+    access_node_name: telecomTopology.access_node_name,
+    tower_name: telecomTopology.tower_name,
+    fiber_route_km: telecomTopology.fiber_route_km,
+    tower_count: telecomTopology.tower_count,
+    telecom_estimated_load_gbps: estimatedNetworkLoadGbps,
+    telecom_load_percent: networkLoadPercent
   };
 }
 
@@ -356,6 +576,17 @@ export function applyInfrastructureRepair(
       updated_at = ?
       WHERE province_id = ? AND locality_id = ?`)
       .run(timestamp, provinceId, localityId);
+    db.prepare(`UPDATE locality_grid_topology SET
+      substation_health_percent = MAX(substation_health_percent, 78),
+      feeder_health_percent = MAX(feeder_health_percent, 78),
+      transformer_health_percent = MAX(transformer_health_percent, 78),
+      updated_at = ?
+      WHERE province_id = ? AND locality_id = ?`)
+      .run(timestamp, provinceId, localityId);
+    db.prepare(`UPDATE province_power_systems SET
+      condition_percent = MAX(condition_percent, 78), updated_at = ?
+      WHERE province_id = ?`)
+      .run(timestamp, provinceId);
   } else {
     db.prepare(`UPDATE locality_utility_metrics SET
       tower_health_percent = MAX(tower_health_percent, 78),
@@ -364,6 +595,10 @@ export function applyInfrastructureRepair(
       updated_at = ?
       WHERE province_id = ? AND locality_id = ?`)
       .run(timestamp, provinceId, localityId);
+    db.prepare(`UPDATE province_telecom_networks SET
+      backbone_health_percent = MAX(backbone_health_percent, 78), updated_at = ?
+      WHERE province_id = ?`)
+      .run(timestamp, provinceId);
   }
 }
 
