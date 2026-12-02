@@ -639,6 +639,42 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(bobBusinessState.json().businesses[0].permissions.manageFunds, false);
   assert.equal(bobBusinessState.json().businesses[0].permissions.manageStaff, false);
 
+  const bobCannotChangeOwnRole = await request(
+    "PATCH",
+    "/api/businesses/" + businessId + "/members/" + bob.session.character.id + "/role",
+    bob.cookie,
+    { role: "manager" }
+  );
+  assert.equal(bobCannotChangeOwnRole.statusCode, 403);
+
+  const ownerPromotesBob = await request(
+    "PATCH",
+    "/api/businesses/" + businessId + "/members/" + bob.session.character.id + "/role",
+    alice.cookie,
+    { role: "manager" }
+  );
+  assert.equal(ownerPromotesBob.statusCode, 200, ownerPromotesBob.body);
+  const bobAsManager = await request("GET", "/api/businesses", bob.cookie);
+  assert.equal(bobAsManager.json().businesses[0].role, "manager");
+
+  const ownerAssignsCashier = await request(
+    "PATCH",
+    "/api/businesses/" + businessId + "/members/" + bob.session.character.id + "/role",
+    alice.cookie,
+    { role: "cashier" }
+  );
+  assert.equal(ownerAssignsCashier.statusCode, 200, ownerAssignsCashier.body);
+  const bobAsCashier = await request("GET", "/api/businesses", bob.cookie);
+  assert.equal(bobAsCashier.json().businesses[0].role, "cashier");
+
+  const ownerCannotChangeOwnRole = await request(
+    "PATCH",
+    "/api/businesses/" + businessId + "/members/" + aliceId + "/role",
+    alice.cookie,
+    { role: "manager" }
+  );
+  assert.equal(ownerCannotChangeOwnRole.statusCode, 409);
+
   const bobCannotInvite = await request(
     "POST",
     "/api/businesses/" + businessId + "/invitations",
