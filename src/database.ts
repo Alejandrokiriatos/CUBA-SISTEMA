@@ -68,3 +68,17 @@ db.exec(`
     status TEXT NOT NULL DEFAULT 'in_transit'
   );
 `);
+
+
+// Presence is ephemeral: a character is considered online only while its
+// authenticated client keeps sending heartbeats.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_presence (
+    character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    last_seen TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_presence_location_seen
+    ON player_presence(province_id, locality_id, last_seen);
+`);
