@@ -50,12 +50,13 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Billetera CUP con efectivo, cuenta bancaria y transferencias entre contactos.
 - Cajeros iniciales en las 15 capitales provinciales y Nueva Gerona para depositar o retirar efectivo; operaciones persistentes, con saldo validado y claves de idempotencia.
 - Inventario personal por pilas y entrega local de objetos entre contactos, con límites y protección contra duplicados.
-- Catálogo inicial de empresas públicas, solicitudes de empleo, aprobación administrativa, turnos y pagos de nómina.
+- Catálogo de empresas públicas, solicitudes de empleo, aprobación administrativa, turnos, pagos de nómina y una empresa provincial de logística energética con entregas de combustible.
 - Clima local simulado (tormenta, lluvia, calor, nubes y despejado) que afecta la demanda eléctrica, el tendido, las antenas y los enlaces de internet.
 - Una central generadora por provincia, con capacidad en MW, estado de mantenimiento y reserva de combustible; la generación compartida se compara con la demanda agregada de sus localidades.
 - Red eléctrica desglosada por localidad: subestación, alimentador y transformador con salud independiente; tormentas y sobrecargas desgastan esos activos.
 - Operadores provinciales de telecomunicaciones, anillos troncales de fibra, nodos locales, estaciones de radio y rutas de fibra hasta las antenas.
 - La falta de combustible reduce la capacidad de generación y puede provocar un apagón; la saturación estimada del proveedor se muestra junto a su capacidad.
+- Los transportistas de combustible pueden recoger stock del depósito provincial y entregarlo a la central desde la capital, después de iniciar turno y completar el tiempo mínimo requerido.
 - Calidad de internet por localidad: modo 5G/4G/3G/EDGE/OFF, latencia, velocidad estimada y respaldo de batería de antena; puede haber señal móvil sin acceso a internet si falla el enlace de retorno.
 - Incidencias eléctricas y de telecomunicaciones que empleados cualificados pueden reparar; las mejoras profesionales aumentan su aportación. Las reparaciones eléctricas también recuperan equipos de distribución y mantenimiento de la central provincial.
 - Mercado local con inventario de tiendas compartido por localidad, pagos desde banco o efectivo y actualización transaccional del stock/inventario.
