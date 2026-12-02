@@ -224,6 +224,34 @@
               <span class="muted" id="fuel-logistics-role">Consultando puesto...</span>
             </div>
             <p class="fuel-logistics-caption"><strong id="fuel-depot-name">Depósito provincial</strong><span> abastece a </span><strong id="fuel-plant-name">Central generadora</strong></p>
+            <div class="fuel-cargo-board">
+              <div class="fuel-cargo-board-heading">
+                <div><p class="eyebrow">RUTA DE IMPORTACIÓN</p><h4>Terminal → camión → depósito</h4></div>
+                <span class="muted">Matanzas · red nacional</span>
+              </div>
+              <div class="fuel-cargo-stats">
+                <article><span>Existencias en terminal</span><strong id="fuel-terminal-stock">—</strong></article>
+                <article><span>Combustible en tu camión</span><strong id="fuel-truck-cargo">—</strong></article>
+              </div>
+              <div class="fuel-cargo-actions">
+                <form id="fuel-cargo-load-form">
+                  <label for="fuel-cargo-load-hours">Cargar en terminal (1–24 h)</label>
+                  <div class="fuel-cargo-control">
+                    <input id="fuel-cargo-load-hours" type="number" min="1" max="24" value="24" step="1" required>
+                    <button class="primary-button" id="fuel-cargo-load-submit" type="submit" disabled>Cargar camión</button>
+                  </div>
+                  <small id="fuel-cargo-load-reason">Debes estar en el terminal de Matanzas con turno de transportista.</small>
+                </form>
+                <form id="fuel-cargo-unload-form">
+                  <label>Descargar en el depósito provincial</label>
+                  <div class="fuel-cargo-control">
+                    <button class="primary-button" id="fuel-cargo-unload-submit" type="submit" disabled>Descargar carga</button>
+                  </div>
+                  <small id="fuel-cargo-unload-reason">Debes llegar a la capital de destino y abrir turno de logística.</small>
+                </form>
+              </div>
+              <p class="feedback" id="fuel-cargo-feedback" role="status" aria-live="polite"></p>
+            </div>
             <div class="fuel-logistics-stats">
               <article><span>Existencias del depósito</span><strong id="fuel-depot-stock">—</strong></article>
               <article><span>Reserva de la central</span><strong id="fuel-plant-reserve">—</strong></article>
