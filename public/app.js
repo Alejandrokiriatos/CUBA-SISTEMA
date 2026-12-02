@@ -304,6 +304,7 @@ async function loadContacts() {
     const data = await api("/api/contacts");
     contacts = data.contacts || [];
     renderContacts();
+    if (selectedContactId) updateConversationControls();
     if (lastPresenceData) renderPresence(lastPresenceData);
     if (selectedContactId && !contacts.some((contact) => contact.id === selectedContactId)) {
       selectedContactId = null;
@@ -363,7 +364,9 @@ function renderContacts() {
     const name = document.createElement("strong");
     name.textContent = contact.displayName;
     const status = document.createElement("small");
-    status.textContent = contact.online ? "En línea" : "Desconectado";
+    status.textContent = contact.blockedByYou ? "Bloqueado por ti"
+      : contact.blockedYou ? "Comunicación restringida"
+        : contact.online ? "En línea" : "Desconectado";
     copy.append(name, status);
     button.append(avatar, copy);
 
@@ -376,6 +379,25 @@ function renderContacts() {
     button.addEventListener("click", () => openConversation(contact.id));
     list.append(button);
   }
+}
+
+function updateConversationControls() {
+  const contact = contacts.find((item) => item.id === selectedContactId);
+  if (!contact) return;
+
+  const restricted = Boolean(contact.blockedByYou || contact.blockedYou);
+  $("#chat-block").textContent = contact.blockedByYou ? "Desbloquear" : "Bloquear";
+  $("#chat-contact-status").textContent = contact.blockedByYou
+    ? "Lo has bloqueado"
+    : contact.blockedYou
+      ? "Este ciudadano restringió la comunicación"
+      : contact.online ? "En línea" : "Desconectado";
+  $("#chat-input").disabled = restricted;
+  $("#chat-send").disabled = restricted;
+  $("#chat-input").placeholder = restricted
+    ? "La comunicación está restringida."
+    : "Escribe un mensaje...";
+  $("#chat-block").setAttribute("aria-label", contact.blockedByYou ? "Desbloquear ciudadano" : "Bloquear ciudadano");
 }
 
 async function openConversation(contactId) {
@@ -394,6 +416,7 @@ async function openConversation(contactId) {
   $("#chat-contact-status").textContent = contact.online ? "En línea" : "Última conexión no disponible";
   $("#chat-feedback").textContent = "";
   renderContacts();
+  updateConversationControls();
   await loadConversation();
 }
 
@@ -437,6 +460,59 @@ async function loadConversation() {
     $("#chat-feedback").textContent = error.message || "No se pudo actualizar la conversación.";
   }
 }
+
+$("#chat-block").addEventListener("click", async () => {
+  const contact = contacts.find((item) => item.id === selectedContactId);
+  if (!contact) return;
+  const blocking = !contact.blockedByYou;
+  const button = $("#chat-block");
+  button.disabled = true;
+  try {
+    await api("/api/blocks/" + encodeURIComponent(selectedContactId), {
+      method: blocking ? "POST" : "DELETE"
+    });
+    await loadContacts();
+    if (!blocking) await loadConversation();
+    else $("#chat-feedback").textContent = "Ciudadano bloqueado. Ya no podrá enviarte mensajes.";
+  } catch (error) {
+    $("#chat-feedback").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#chat-report").addEventListener("click", () => {
+  if (!selectedContactId) return;
+  $("#report-feedback").textContent = "";
+  $("#report-form").reset();
+  $("#report-dialog").showModal();
+});
+
+$("#report-cancel").addEventListener("click", () => $("#report-dialog").close());
+
+$("#report-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!selectedContactId) return;
+  const button = $("#report-submit");
+  button.disabled = true;
+  $("#report-feedback").textContent = "";
+  try {
+    await api("/api/reports", {
+      method: "POST",
+      body: JSON.stringify({
+        reportedCharacterId: selectedContactId,
+        reason: $("#report-reason").value,
+        description: $("#report-description").value
+      })
+    });
+    $("#report-dialog").close();
+    $("#chat-feedback").textContent = "Reporte enviado al sistema de moderación.";
+  } catch (error) {
+    $("#report-feedback").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 $("#refresh-contacts").addEventListener("click", loadContacts);
 $("#contact-search").addEventListener("input", renderContacts);
