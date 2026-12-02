@@ -239,7 +239,42 @@
         </section>
 
         <section class="game-screen hidden" id="screen-chat">
-          <div class="coming-soon"><span class="coming-icon">◌</span><p class="eyebrow">ETAPA 5</p><h2>Comunicaciones</h2><p>Contactos, llamadas, SMS, grupos y chat se conectarán al servicio de mensajería en la siguiente etapa.</p><span class="stage-tag">MÓDULO AÚN NO ACTIVO</span></div>
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">ETAPA 5 · COMUNICACIONES</p><h2>Mensajes</h2><p class="muted">Conversaciones privadas entre ciudadanos. Los mensajes quedan guardados en el servidor.</p></div>
+            <span class="stage-tag">MÓDULO INICIAL ACTIVO</span>
+          </div>
+          <div class="chat-layout">
+            <aside class="chat-sidebar">
+              <div class="chat-sidebar-heading">
+                <div><p class="eyebrow">TU AGENDA</p><h3>Contactos</h3></div>
+                <button class="chat-refresh" id="refresh-contacts" type="button" aria-label="Actualizar contactos">↻</button>
+              </div>
+              <div class="contact-list" id="contact-list">
+                <p class="presence-empty">Cargando contactos...</p>
+              </div>
+              <p class="chat-sidebar-note">Agrega ciudadanos desde la lista de jugadores de tu localidad.</p>
+            </aside>
+            <section class="chat-room" aria-label="Conversación">
+              <div class="chat-empty" id="chat-empty">
+                <span class="coming-icon">✉</span>
+                <h3>Tu conversación comienza aquí</h3>
+                <p>Selecciona un contacto para leer y enviar mensajes.</p>
+              </div>
+              <div class="chat-active hidden" id="chat-active">
+                <header class="conversation-head">
+                  <div class="presence-avatar" id="chat-contact-avatar">CS</div>
+                  <div><strong id="chat-contact-name">Contacto</strong><small id="chat-contact-status">Conectando...</small></div>
+                </header>
+                <div class="chat-messages" id="chat-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
+                <form id="chat-form" class="chat-compose">
+                  <label class="sr-only" for="chat-input">Escribe tu mensaje</label>
+                  <textarea id="chat-input" maxlength="500" rows="2" placeholder="Escribe un mensaje..." required></textarea>
+                  <button class="primary-button" id="chat-send" type="submit">Enviar <span aria-hidden="true">→</span></button>
+                </form>
+                <p class="feedback" id="chat-feedback" role="status" aria-live="polite"></p>
+              </div>
+            </section>
+          </div>
         </section>
 
         <section class="game-screen hidden" id="screen-inventory">
