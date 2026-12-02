@@ -2248,6 +2248,43 @@ app.post<{ Params: { businessId: string }; Body: { inviteeCharacterId?: string; 
   }
 );
 
+app.patch<{ Params: { businessId: string; memberId: string }; Body: { role?: string } }>(
+  "/api/businesses/:businessId/members/:memberId/role", async (request, reply) => {
+    const session = getSession(request.cookies[COOKIE_NAME]);
+    if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+    const { businessId, memberId } = request.params;
+    const role = String(request.body?.role ?? "");
+    if (!["manager", "cashier", "worker"].includes(role))
+      return reply.code(400).send({ error: "Selecciona un rol válido." });
+    const owner = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+      .get(businessId, session.character.id) as { role: string } | undefined;
+    if (!owner || owner.role !== "owner")
+      return reply.code(403).send({ error: "Solo el propietario puede cambiar los roles del equipo." });
+    if (memberId === session.character.id)
+      return reply.code(409).send({ error: "No puedes cambiar el rol del propietario." });
+
+    const member = db.prepare("SELECT role, status FROM business_members WHERE business_id = ? AND character_id = ?")
+      .get(businessId, memberId) as { role: string; status: string } | undefined;
+    if (!member || member.status !== "active")
+      return reply.code(404).send({ error: "El integrante no forma parte del equipo activo." });
+    if (member.role === "owner")
+      return reply.code(409).send({ error: "El rol del propietario no se puede modificar." });
+    if (member.role === role)
+      return { ok: true, businessId, memberId, role, unchanged: true };
+
+    const updated = db.prepare("UPDATE business_members SET role = ? WHERE business_id = ? AND character_id = ? AND status = 'active' AND role <> 'owner'")
+      .run(role, businessId, memberId);
+    if (updated.changes !== 1)
+      return reply.code(409).send({ error: "No se pudo actualizar el rol. Actualiza el equipo e inténtalo otra vez." });
+
+    audit(session.account.id, "business.member_role_changed", {
+      businessId, memberId, previousRole: member.role, role
+    });
+    return { ok: true, businessId, memberId, previousRole: member.role, role };
+  }
+);
+
 app.delete<{ Params: { businessId: string; memberId: string } }>(
   "/api/businesses/:businessId/members/:memberId", async (request, reply) => {
     const session = getSession(request.cookies[COOKIE_NAME]);
