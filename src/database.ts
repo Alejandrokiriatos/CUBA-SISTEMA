@@ -359,3 +359,92 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_wallet_cash_transactions_character
     ON wallet_cash_transactions(character_id, created_at);
 `);
+
+
+// First private-business layer: permit applications, approved businesses,
+// business-owned funds, staff memberships and invitations.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_businesses (
+    id TEXT PRIMARY KEY,
+    owner_character_id TEXT NOT NULL UNIQUE REFERENCES characters(id) ON DELETE CASCADE,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    business_type TEXT NOT NULL CHECK (business_type IN ('digital', 'local')),
+    sector TEXT NOT NULL CHECK (sector IN ('commerce', 'services', 'production')),
+    description TEXT NOT NULL DEFAULT '',
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended', 'closed')),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_player_businesses_locality
+    ON player_businesses(province_id, locality_id, status);
+
+  CREATE TABLE IF NOT EXISTS business_applications (
+    id TEXT PRIMARY KEY,
+    applicant_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    business_name TEXT NOT NULL COLLATE NOCASE,
+    business_type TEXT NOT NULL CHECK (business_type IN ('digital', 'local')),
+    sector TEXT NOT NULL CHECK (sector IN ('commerce', 'services', 'production')),
+    description TEXT NOT NULL DEFAULT '',
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending', 'approved', 'rejected', 'withdrawn')),
+    business_id TEXT REFERENCES player_businesses(id),
+    applied_at TEXT NOT NULL,
+    reviewed_at TEXT,
+    review_note TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_business_applications_applicant
+    ON business_applications(applicant_character_id, applied_at);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_business_one_pending_application
+    ON business_applications(applicant_character_id)
+    WHERE status = 'pending';
+
+  CREATE TABLE IF NOT EXISTS business_members (
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('owner', 'manager', 'cashier', 'worker')),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'removed')),
+    joined_at TEXT NOT NULL,
+    PRIMARY KEY (business_id, character_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_business_members_character
+    ON business_members(character_id, status);
+
+  CREATE TABLE IF NOT EXISTS business_invitations (
+    id TEXT PRIMARY KEY,
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    inviter_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    invitee_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('manager', 'cashier', 'worker')),
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending', 'accepted', 'declined', 'cancelled')),
+    created_at TEXT NOT NULL,
+    responded_at TEXT,
+    CHECK (inviter_character_id <> invitee_character_id)
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_business_pending_invitation
+    ON business_invitations(business_id, invitee_character_id)
+    WHERE status = 'pending';
+  CREATE INDEX IF NOT EXISTS idx_business_invitation_inbox
+    ON business_invitations(invitee_character_id, status, created_at);
+
+  CREATE TABLE IF NOT EXISTS business_wallets (
+    business_id TEXT PRIMARY KEY REFERENCES player_businesses(id) ON DELETE CASCADE,
+    balance_cents INTEGER NOT NULL DEFAULT 0 CHECK (balance_cents >= 0),
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS business_transactions (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    actor_character_id TEXT NOT NULL REFERENCES characters(id),
+    kind TEXT NOT NULL CHECK (kind IN ('capital_contribution', 'expense', 'sale')),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_business_transactions_business
+    ON business_transactions(business_id, created_at);
+`);
