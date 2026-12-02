@@ -310,9 +310,15 @@ async function loadPhone() {
     $("#battery-level").style.background = percent <= 15 ? "#ff9a91" : "var(--mint)";
     $("#phone-state").textContent = phoneState.poweredOn ? "Encendido" : "Apagado";
     $("#phone-note").textContent = phoneState.note;
+    $("#phone-charge-reason").textContent = phoneState.charging
+      ? "Conectado al cargador de tu vivienda en Centro Habana."
+      : (phoneState.chargeReason || "Carga no disponible.");
+    $("#phone-charge").textContent = phoneState.charging ? "Detener carga" : "Conectar cargador";
+    $("#phone-charge").disabled = !phoneState.canCharge && !phoneState.charging;
+    $("#phone-charge").classList.toggle("charging", phoneState.charging);
     $("#top-battery").textContent = "Batería " + label;
     $("#home-phone").textContent = phoneState.model.name;
-    $("#home-battery").textContent = "Batería " + label + (phoneState.poweredOn ? " · Encendido" : " · Apagado");
+    $("#home-battery").textContent = "Batería " + label + (phoneState.poweredOn ? " · Encendido" : " · Apagado") + (phoneState.charging ? " · Cargando" : "");
     const capabilities = $("#phone-apps");
     capabilities.replaceChildren();
     (phoneState.apps || []).forEach((name) => {
@@ -407,6 +413,22 @@ async function setPhonePower(poweredOn) {
 }
 $("#phone-turn-on").addEventListener("click", () => setPhonePower(true));
 $("#phone-app-power").addEventListener("click", () => setPhonePower(!phoneState?.poweredOn));
+
+$("#phone-charge").addEventListener("click", async () => {
+  if (!phoneState) return;
+  const button = $("#phone-charge");
+  button.disabled = true;
+  try {
+    await api("/api/phone/charging", {
+      method: "POST",
+      body: JSON.stringify({ charging: !phoneState.charging })
+    });
+    await loadPhone();
+  } catch (error) {
+    $("#phone-charge-reason").textContent = error.message;
+    button.disabled = false;
+  }
+});
 
 function updateDeviceClock() {
   const now = new Date();
