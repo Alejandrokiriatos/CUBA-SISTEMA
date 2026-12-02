@@ -334,6 +334,7 @@ Con `WORLD_ADMIN_TOKEN`:
 - `POST /api/admin/locality-weather` permite forzar una condición ambiental de prueba: `clear`, `cloudy`, `rain`, `storm` o `heatwave`.
 - `POST /api/admin/locality-services` conserva la capacidad de forzar una interrupción/restauración de electricidad o red móvil.
 - `POST /api/admin/province-power/refuel` repone combustible en la central de una provincia (1-240 horas por operación).
+- `POST /api/admin/province-fuel-depot/restock` repone entre 1 y 240 horas de combustible en el depósito provincial, respetando la capacidad máxima.
 - `GET /api/world/service-alerts` entrega las incidencias abiertas y las reparaciones recientes de la localidad actual a todos sus ciudadanos.
 
 La pantalla Servicios consulta esos datos desde el servidor, muestra avisos de reparación y permite consultar la logística de combustible. El abastecimiento de la central ya puede hacerse mediante transportistas con empleo y turno activo; la reposición del stock de los depósitos sigue siendo una operación administrativa/de prueba. Una condición forzada dura entre una y 24 horas simuladas (cuatro por defecto); después vuelve el patrón meteorológico automático.
@@ -405,6 +406,6 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 - La carga se limita automáticamente por el combustible disponible y por el espacio restante de la central.
 - Cuando no queda combustible, los operarios eléctricos no pueden cerrar averías de suministro hasta que se complete una entrega.
 - La pantalla Servicios muestra stock del depósito, reserva de la central, capacidad de carga y el formulario de entrega. El servidor valida empleo, turno, tiempo mínimo, ubicación y capacidad.
-- La reposición administrativa sigue disponible como herramienta de pruebas; la ruta normal de juego ya permite abastecimiento por jugadores.
+- La reposición administrativa sigue disponible como herramienta de pruebas; la ruta normal de juego ya permite abastecimiento por jugadores. La ruta administrativa adicional de depósito sirve para preparar escenarios de prueba y no sustituye la logística que realizan los transportistas.
 - Se añadieron pruebas unitarias de cálculo de entrega, stock y límite de capacidad. No se han ejecutado aún; tampoco typecheck, compilación ni pruebas de integración.
 
