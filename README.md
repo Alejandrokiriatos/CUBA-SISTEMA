@@ -50,6 +50,7 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Billetera CUP y transferencias bancarias entre contactos, con libro de movimientos e idempotencia.
 - Inventario personal por pilas y entrega local de objetos entre contactos, con límites y protección contra duplicados.
 - Catálogo inicial de empresas públicas, solicitudes de empleo, aprobación administrativa, turnos y pagos de nómina.
+- Incidencias eléctricas y de red móvil por localidad que empleados cualificados pueden reparar con aportaciones registradas durante turnos.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
 La mensajería directa, el banco inicial, las entregas de inventario y las solicitudes de empleo ya tienen operaciones conectadas. Llamadas, SMS independientes, turnos laborales, nóminas y consumo de objetos todavía están pendientes.
@@ -61,8 +62,11 @@ La mensajería directa, el banco inicial, las entregas de inventario y las solic
 - `POST /api/jobs/apply` — solicitar una vacante: `{ "jobId": "operario-electrico", "message": "..." }`.
 - `POST /api/jobs/shift/start` — comenzar turno en el centro de trabajo.
 - `POST /api/jobs/shift/end` — cerrar turno y acreditar la nómina en el banco.
+- `GET /api/jobs/tasks` — consultar incidencias abiertas y progreso de reparación de la localidad.
+- `POST /api/jobs/tasks/:incidentId/work` — aportar trabajo desde un turno activo; el servidor valida oficio, ubicación y turno.
 - `POST /api/jobs/quit` — renunciar al empleo actual.
 - `POST /api/admin/jobs/review` — aprobar/rechazar una solicitud, protegido por `WORLD_ADMIN_TOKEN`.
+
 
 La regla provisional de trabajo es un minuto real por hora simulada, con un máximo de ocho horas remuneradas por turno. El pago se calcula desde el salario mensual de referencia y se acredita en CUP al banco del ciudadano.
 ### Salud y cuenta
@@ -127,6 +131,6 @@ Las rutas protegidas requieren una sesión iniciada.
 
 Este es un prototipo local/de desarrollo, no un servidor público preparado para miles de jugadores.
 
-La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. La mensajería y las notificaciones de lectura usan solicitudes HTTP periódicas, no WebSockets. No hay llamadas reales, SMS independientes, tareas de trabajo, formación ni ascensos. Los turnos iniciales y los pagos de nómina ya se registran en el servidor. La carga funciona por ahora en la vivienda inicial de Centro Habana; el apagón simulado desconecta ese cargador. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
+La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. La mensajería y las notificaciones de lectura usan solicitudes HTTP periódicas, no WebSockets. No hay llamadas reales, SMS independientes, formación ni ascensos. Los turnos iniciales, la nómina y la reparación de averías eléctricas/móviles por contribución de empleados ya se registran en el servidor. La carga funciona por ahora en la vivienda inicial de Centro Habana; el apagón simulado desconecta ese cargador. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
 
 Consulta el [estado detallado de interfaces y sistemas](INTERFACES/ESTADO_ACTUAL.md) y el [plan maestro de 10 etapas](INTERFACES/PLAN_MAESTRO_10_ETAPAS.md).
