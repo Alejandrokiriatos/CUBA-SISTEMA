@@ -446,8 +446,9 @@ function renderNationalInfrastructure() {
     const provider = province.telecomProvider || {};
     const powerLine = document.createElement("p");
     powerLine.textContent = (power.plantName || "Central provincial")
-      + " · generación " + Math.round(power.supplyPercent ?? 0) + "% · combustible "
-      + Math.floor(power.fuelReserveHours ?? 0) + " h";
+      + " · generación " + Math.round(power.supplyPercent ?? 0) + "% · central "
+      + Math.floor(power.fuelReserveHours ?? 0) + " h · depósito "
+      + Math.floor(power.fuelDepotStockHours ?? 0) + " h";
     const telecomLine = document.createElement("p");
     telecomLine.textContent = (provider.name || "Operador provincial")
       + " · fibra " + Math.round(provider.backboneHealthPercent ?? 0) + "%";
