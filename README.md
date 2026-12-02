@@ -35,6 +35,7 @@ La base SQLite local se crea en `data/cuba-sistema.sqlite`. Se puede cambiar med
 - Servicios compartidos de electricidad y red móvil por localidad; los apagones desconectan la carga.
 - Presencia inicial de jugadores por localidad mediante señales periódicas.
 - Contactos mutuos y mensajes privados persistentes, con estados enviado/entregado/leído y dependencia de red móvil.
+- Billetera CUP y transferencias bancarias entre contactos, con libro de movimientos e idempotencia.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
 La interfaz muestra también las próximas secciones. Chat, llamadas, SMS e inventario todavía no tienen operaciones jugables.
@@ -57,6 +58,12 @@ La interfaz muestra también las próximas secciones. Chat, llamadas, SMS e inve
 - `GET /api/world/location` — ubicación actual del personaje.
 - `POST /api/travel` — iniciar viaje a un destino válido.
 - `GET /api/travel` — estado y hora estimada de llegada.
+
+### Economía personal
+- `GET /api/economy` — saldos y movimientos.
+- `POST /api/economy/transfer` — transferencia a un contacto:
+  `{ "recipientId": "...", "amountCents": 2500, "note": "Pago", "idempotencyKey": "clave-unica-0001" }`.
+- `POST /api/admin/economy/grant` — asignación administrativa de saldo, protegida por `WORLD_ADMIN_TOKEN`.
 
 ### Contactos y mensajes
 - `GET /api/contacts` — lista de contactos y mensajes no leídos.
