@@ -413,6 +413,7 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
     depotName: depot.depot_name,
     depotStockHours: depot.stock_hours,
     depotCapacityHours: depot.capacity_hours,
+    depotName: depot.depot_name,
     plantName: plant.plant_name,
     plantFuelReserveHours: plant.fuel_reserve_hours,
     plantFuelCapacityHours: plant.fuel_capacity_hours,
@@ -450,6 +451,8 @@ app.get("/api/world/infrastructure-overview", async (request, reply) => {
       };
     });
     const first = getLocalityInfrastructure(province.id, province.localities[0].id);
+    const depot = db.prepare("SELECT stock_hours FROM province_fuel_depots WHERE province_id = ?")
+      .get(province.id) as { stock_hours: number } | undefined;
     const electricityOnline = localities.filter((place) => place.electricityAvailable).length;
     const internetOnline = localities.filter((place) => place.internetAvailable).length;
     return {
@@ -468,6 +471,7 @@ app.get("/api/world/infrastructure-overview", async (request, reply) => {
         loadMw: first.power_load_mw,
         supplyPercent: first.power_supply_percent,
         fuelReserveHours: first.power_fuel_reserve_hours,
+        fuelDepotStockHours: depot?.stock_hours ?? 0,
         conditionPercent: first.power_condition_percent
       },
       telecomProvider: {
