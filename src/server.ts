@@ -394,6 +394,15 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
   const maxDeliveryHours = Math.max(0, Math.min(
     24, depot.stock_hours, Math.floor(plant.fuel_capacity_hours - plant.fuel_reserve_hours)
   ));
+  const recentDeliveries = db.prepare(`SELECT d.fuel_hours, d.delivered_at, c.display_name
+    FROM province_fuel_deliveries d
+    JOIN characters c ON c.id = d.character_id
+    WHERE d.province_id = ?
+    ORDER BY d.delivered_at DESC
+    LIMIT 6`)
+    .all(character.province_id) as Array<{
+      fuel_hours: number; delivered_at: string; display_name: string;
+    }>;
   const qualified = employment?.job_id === "transportista-combustible"
     && shift?.job_id === "transportista-combustible";
   const canDeliver = Boolean(qualified && atDepot && elapsedSeconds >= 60 && !alreadyDelivered
@@ -428,7 +437,12 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
     plantFuelCapacityHours: plant.fuel_capacity_hours,
     maxDeliveryHours,
     canDeliver,
-    reason
+    reason,
+    recentDeliveries: recentDeliveries.map((delivery) => ({
+      fuelHours: delivery.fuel_hours,
+      deliveredAt: delivery.delivered_at,
+      displayName: delivery.display_name
+    }))
   };
 });
 
