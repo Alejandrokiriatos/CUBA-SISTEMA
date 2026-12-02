@@ -1301,3 +1301,34 @@ input:focus, select:focus { border-color: var(--mint); }
   .job-company-header { flex-direction: column; }
   .job-company-location { align-self: flex-start; }
 }
+
+
+.employment-status-copy { min-width: 0; flex: 1; }
+.work-shift-control {
+  min-width: 155px;
+  display: grid;
+  gap: 7px;
+  padding: 10px;
+  border: 1px solid rgba(120,223,189,.22);
+  border-radius: 10px;
+  background: rgba(5,16,24,.24);
+}
+.work-shift-control > div { display: flex; justify-content: space-between; align-items: center; gap: 9px; }
+.work-shift-control span { color: #a8c0c5; font-size: 8px; font-weight: 800; text-transform: uppercase; }
+.work-shift-control strong { color: var(--mint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.work-shift-button {
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 1px solid rgba(120,223,189,.35);
+  border-radius: 8px;
+  background: rgba(23,61,56,.55);
+  color: var(--mint);
+  font-size: 9px;
+  font-weight: 850;
+  cursor: pointer;
+}
+.work-shift-button:disabled { border-color: var(--line); background: #101b28; color: #778a9c; cursor: not-allowed; }
+@media (max-width: 760px) {
+  .employment-status-panel { flex-wrap: wrap; }
+  .work-shift-control { flex-basis: 100%; }
+}
