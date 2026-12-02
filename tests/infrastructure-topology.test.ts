@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   calculateBackboneWear,
+  calculateProviderCongestion,
   calculateDistributionHealth,
   calculateDistributionWear,
   calculatePowerDispatch,
@@ -102,4 +103,18 @@ test("provider and local grid/tower topology are stable and identifiable", () =>
   assert.match(telecom.accessNodeName, /Centro Habana/);
   assert.ok(telecom.fiberRouteKm > 0);
   assert.ok(telecom.towerCount >= 1);
+});
+
+
+test("provider congestion reduces quality and increases network latency after load exceeds safe capacity", () => {
+  const normal = calculateProviderCongestion(4, 10);
+  const congested = calculateProviderCongestion(12, 10);
+  const severe = calculateProviderCongestion(30, 10);
+  assert.equal(normal.loadPercent, 40);
+  assert.equal(normal.qualityFactor, 1);
+  assert.equal(normal.latencyPenaltyMs, 0);
+  assert.ok(congested.loadPercent > normal.loadPercent);
+  assert.ok(congested.qualityFactor < normal.qualityFactor);
+  assert.ok(congested.latencyPenaltyMs > 0);
+  assert.ok(severe.qualityFactor >= 0.45);
 });
