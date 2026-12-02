@@ -343,3 +343,19 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_market_transactions_locality
     ON market_transactions(province_id, locality_id, created_at);
 `);
+
+
+// Cash/bank conversions made at ATMs are kept in a dedicated idempotent ledger.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS wallet_cash_transactions (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('deposit', 'withdraw')),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_wallet_cash_transactions_character
+    ON wallet_cash_transactions(character_id, created_at);
+`);
