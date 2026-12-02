@@ -549,6 +549,9 @@ test("two accounts share server-managed presence, travel and phone charging rule
   });
   assert.equal(trip.statusCode, 202, trip.body);
   assert.equal(trip.json().durationSeconds, 15);
+  // Keep the journey deterministically active while validating travel restrictions.
+  db.prepare("UPDATE player_travel SET arrival_at = ? WHERE character_id = ?")
+    .run(new Date(Date.now() + 60_000).toISOString(), aliceId);
 
   const phoneDuringTrip = await request("GET", "/api/phone", alice.cookie);
   assert.equal(phoneDuringTrip.json().charging, false);
