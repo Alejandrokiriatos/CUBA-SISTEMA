@@ -385,3 +385,10 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 - Cada incidencia abierta permite saltar a Empleo para consultar las tareas; la autorización real para reparar sigue validándose en el servidor.
 - La caché PWA se actualizó a la versión v6 para refrescar la nueva pantalla.
 
+
+
+### Actualización de interfaz — resumen nacional de servicios
+- La pantalla Servicios incorpora un resumen de todas las provincias y localidades del catálogo nacional.
+- Filtros para Occidente, Centro y Oriente, con disponibilidad de electricidad e internet por localidad.
+- Cada provincia muestra su central, reserva de combustible, operador y salud de fibra; al desplegarla se ven las localidades con sus estados y motivos de interrupción.
+- El resumen se obtiene desde `GET /api/world/infrastructure-overview`, calculado por el servidor con el estado compartido de las localidades.
