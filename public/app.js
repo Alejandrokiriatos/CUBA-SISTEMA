@@ -1283,7 +1283,7 @@ function renderJobTasks() {
     const progressLabel = document.createElement("span");
     progressLabel.textContent = "Trabajo comunitario";
     const progressCount = document.createElement("strong");
-    progressCount.textContent = task.completedWork + " / " + task.requiredWork + " aportaciones";
+    progressCount.textContent = task.completedWork + " / " + task.requiredWork + " unidades de trabajo";
     progressMeta.append(progressLabel, progressCount);
 
     const track = document.createElement("div");
@@ -1300,7 +1300,7 @@ function renderJobTasks() {
     action.type = "button";
     action.className = "job-task-action";
     action.disabled = !task.canContribute;
-    action.textContent = task.canContribute ? "Aportar trabajo" : "No disponible";
+    action.textContent = task.canContribute ? "Aportar " + (task.workPoints || 1) + " punto(s)" : "No disponible";
     if (task.canContribute) {
       action.addEventListener("click", () => contributeToServiceTask(task.id, action));
     }
@@ -1322,10 +1322,87 @@ async function contributeToServiceTask(incidentId, button) {
     $("#job-task-feedback").style.color = "var(--mint)";
     $("#job-task-feedback").textContent = result.resolved
       ? "¡Reparación completada! El servicio ha sido restablecido para todos los ciudadanos de la localidad."
-      : "Aportación registrada: " + result.completedWork + " de " + result.requiredWork + ". Finaliza el turno y vuelve a trabajar para aportar otra vez.";
+      : "Aportación registrada: +" + (result.workPoints || 1) + " · " + result.completedWork + " de " + result.requiredWork + " unidades. Finaliza el turno y comienza otro para volver a ayudar.";
   } catch (error) {
     $("#job-task-feedback").style.color = "var(--danger)";
     $("#job-task-feedback").textContent = error.message || "No se pudo registrar tu aportación.";
+    button.disabled = false;
+  }
+}
+
+function renderJobTalents() {
+  const panel = $("#job-talent-panel");
+  const progress = jobState?.jobProgress;
+  panel.classList.toggle("hidden", !progress);
+  const list = $("#job-talent-list");
+  list.replaceChildren();
+  if (!progress) {
+    $("#job-talent-feedback").textContent = "";
+    return;
+  }
+
+  $("#job-talent-title").textContent = progress.title;
+  $("#job-talent-description").textContent = progress.description;
+  $("#job-talent-level").textContent = "Nivel " + progress.level;
+  const percent = Math.max(0, Math.min(100,
+    Math.round((progress.xpIntoLevel / Math.max(1, progress.xpForNextLevel)) * 100)
+  ));
+  $("#job-talent-xp-bar").style.width = percent + "%";
+  $("#job-talent-progress").textContent = progress.xpIntoLevel + " / " + progress.xpForNextLevel + " XP para el siguiente nivel";
+  $("#job-talent-points").textContent = progress.talentPoints + (progress.talentPoints === 1 ? " punto de talento" : " puntos de talento");
+
+  (progress.talents || []).forEach((talent) => {
+    const card = document.createElement("article");
+    card.className = "job-talent-card";
+    const copy = document.createElement("div");
+    copy.className = "job-talent-copy";
+    const title = document.createElement("div");
+    title.className = "job-talent-title-row";
+    const name = document.createElement("strong");
+    name.textContent = talent.name;
+    const rank = document.createElement("span");
+    rank.className = "job-talent-rank";
+    rank.textContent = "Rango " + talent.rank + " / " + talent.maxRank;
+    title.append(name, rank);
+    const description = document.createElement("p");
+    description.textContent = talent.description;
+    copy.append(title, description);
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "job-talent-upgrade";
+    action.disabled = !talent.canUpgrade;
+    action.textContent = talent.implemented === false
+      ? "Próximamente"
+      : talent.rank >= talent.maxRank
+        ? "Máximo"
+        : !talent.prerequisiteMet
+          ? "Talento bloqueado"
+        : progress.talentPoints < talent.pointCost
+          ? "Necesitas " + talent.pointCost + " punto(s)"
+          : "Mejorar · " + talent.pointCost + " punto(s)";
+    if (talent.canUpgrade) {
+      action.addEventListener("click", () => upgradeJobTalent(talent.id, action));
+    }
+    card.append(copy, action);
+    list.append(card);
+  });
+}
+
+async function upgradeJobTalent(talentId, button) {
+  button.disabled = true;
+  $("#job-talent-feedback").style.color = "var(--muted)";
+  $("#job-talent-feedback").textContent = "Aplicando mejora...";
+  try {
+    const result = await api("/api/jobs/talents/" + encodeURIComponent(talentId) + "/upgrade", {
+      method: "POST"
+    });
+    jobState.jobProgress = result.jobProgress;
+    renderJobTalents();
+    $("#job-talent-feedback").style.color = "var(--mint)";
+    $("#job-talent-feedback").textContent = "Talento mejorado. Tu especialización se ha guardado.";
+  } catch (error) {
+    $("#job-talent-feedback").style.color = "var(--danger)";
+    $("#job-talent-feedback").textContent = error.message || "No se pudo mejorar el talento.";
     button.disabled = false;
   }
 }
@@ -1368,6 +1445,8 @@ function renderJobs() {
     shiftButton.textContent = "Comenzar turno";
     shiftButton.disabled = true;
   }
+
+  renderJobTalents();
 
   const companies = $("#job-company-list");
   companies.replaceChildren();
@@ -1506,8 +1585,11 @@ $("#work-shift-action").addEventListener("click", async () => {
     if (endingShift) {
       const result = await api("/api/jobs/shift/end", { method: "POST" });
       await Promise.allSettled([loadJobs(), loadEconomy()]);
+      const progression = result.progressionAward || {};
       $("#employment-status-description").textContent =
-        "Turno completado: " + result.creditedHours + " hora(s). Se han abonado " + formatCUP(result.paidCents) + " en tu cuenta bancaria.";
+        "Turno completado: " + result.creditedHours + " hora(s). Nómina: " + formatCUP(result.paidCents) +
+        ". Progreso: +" + (progression.experienceGained || 0) + " XP" +
+        (progression.talentPointsGained ? " · +" + progression.talentPointsGained + " punto(s) de talento." : ".");
     } else {
       await api("/api/jobs/shift/start", { method: "POST" });
       await loadJobs();
@@ -2024,7 +2106,87 @@ function renderBusinesses() {
   renderBusinessMembers(activeBusiness);
   renderBusinessLedger(activeBusiness);
   renderBusinessStock(activeBusiness);
+  renderBusinessAutomation(activeBusiness);
   renderBusinessPos(activeBusiness);
+}
+
+function renderBusinessAutomation(business) {
+  const permissions = business.permissions || {};
+  const automation = business.automation || {};
+  const canManageAutomation = Boolean(permissions.manageStock);
+  const canPurchaseStock = Boolean(permissions.purchaseStock);
+  const panel = $("#business-automation-tool");
+  panel.classList.toggle("hidden", business.type !== "local" || (!canManageAutomation && !canPurchaseStock));
+
+  const metrics = $("#business-automation-metrics");
+  metrics.replaceChildren();
+  const metricValues = [
+    ["Unidades vendidas · últimas 24 h", String(automation.automatedUnitsLast24Hours || 0)],
+    ["Ingresos automáticos · últimas 24 h", formatCUP(automation.automatedRevenueLast24HoursCents || 0)],
+    ["Descuento mayorista del equipo", (automation.procurementDiscountPercent || 0) + " %"],
+    ["Máximo por pedido manual", (automation.manualOrderMaxQuantity || 100) + " unidades"]
+  ];
+  metricValues.forEach(([label, value]) => {
+    const item = document.createElement("div");
+    const caption = document.createElement("span");
+    caption.textContent = label;
+    const number = document.createElement("strong");
+    number.textContent = value;
+    item.append(caption, number);
+    metrics.append(item);
+  });
+
+  const settingsForm = $("#business-automation-form");
+  settingsForm.classList.toggle("hidden", !canManageAutomation);
+  if (canManageAutomation) {
+    const isNewBusinessForm = settingsForm.dataset.businessId !== business.id;
+    if (isNewBusinessForm) {
+      $("#business-auto-sales-enabled").checked = Boolean(automation.autoSalesEnabled);
+      $("#business-auto-restock-enabled").checked = Boolean(automation.autoRestockEnabled);
+      $("#business-restock-threshold").value = String(automation.restockThreshold || 3);
+      $("#business-restock-quantity").value = String(automation.restockQuantity || 8);
+      settingsForm.dataset.businessId = business.id;
+    }
+    const autoRestock = $("#business-auto-restock-enabled");
+    autoRestock.disabled = !automation.autoRestockAvailable && !automation.autoRestockEnabled;
+    $("#business-auto-restock-help").textContent = automation.autoRestockAvailable
+      ? "Talento de almacenero detectado en el equipo. La reposición automática está desbloqueada."
+      : automation.autoRestockEnabled
+        ? "No se detecta un almacenero cualificado. La reposición no avanzará hasta que vuelva a estar disponible."
+        : "Para desbloquear la reposición automática, un integrante debe trabajar como almacenero y mejorar el talento «Reposición automática».";
+    $("#business-automation-submit").disabled = false;
+  }
+
+  const supplierForm = $("#business-supplier-order-form");
+  supplierForm.classList.toggle("hidden", !canPurchaseStock);
+  if (canPurchaseStock) {
+    const select = $("#business-supplier-product");
+    const products = business.products || [];
+    const productSignature = products.map((product) => product.itemId + ":" + product.unitPriceCents).join("|");
+    if (select.dataset.productSignature !== productSignature) {
+      const previous = select.value;
+      select.replaceChildren();
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = products.length ? "Selecciona un producto configurado" : "Configura primero un producto";
+      select.append(placeholder);
+      products.forEach((product) => {
+        const option = document.createElement("option");
+        option.value = product.itemId;
+        option.textContent = product.name + " · " + formatCUP(product.unitPriceCents) + " precio de venta";
+        select.append(option);
+      });
+      if (products.some((product) => product.itemId === previous)) select.value = previous;
+      select.dataset.productSignature = productSignature;
+    }
+    const maximumOrderQuantity = automation.manualOrderMaxQuantity || 100;
+    const orderQuantity = $("#business-supplier-quantity");
+    orderQuantity.max = String(maximumOrderQuantity);
+    if (Number(orderQuantity.value) > maximumOrderQuantity) {
+      orderQuantity.value = String(maximumOrderQuantity);
+    }
+    $("#business-supplier-order-submit").disabled = !(business.products || []).length;
+  }
 }
 
 function renderBusinessPos(business) {
@@ -2171,6 +2333,78 @@ $("#business-pos-form").addEventListener("submit", async (event) => {
     $("#business-pos-feedback").style.color = "var(--danger)";
     $("#business-pos-feedback").textContent = error.message || "No se pudo completar la venta.";
     if (!(error instanceof TypeError)) pendingBusinessPosKeys.delete(keyIdentity);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#business-automation-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.status === "active" && item.type === "local");
+  if (!business) return;
+  const autoSalesEnabled = $("#business-auto-sales-enabled").checked;
+  const autoRestockEnabled = $("#business-auto-restock-enabled").checked;
+  const restockThreshold = Number($("#business-restock-threshold").value);
+  const restockQuantity = Number($("#business-restock-quantity").value);
+  if (!Number.isSafeInteger(restockThreshold) || restockThreshold < 1 || restockThreshold > 100
+    || !Number.isSafeInteger(restockQuantity) || restockQuantity < 1 || restockQuantity > 100) {
+    $("#business-automation-feedback").textContent = "Usa cantidades enteras entre 1 y 100.";
+    return;
+  }
+  const button = $("#business-automation-submit");
+  button.disabled = true;
+  $("#business-automation-feedback").style.color = "var(--muted)";
+  $("#business-automation-feedback").textContent = "Guardando reglas...";
+  try {
+    await api("/api/businesses/" + encodeURIComponent(business.id) + "/automation", {
+      method: "PATCH",
+      body: JSON.stringify({ autoSalesEnabled, autoRestockEnabled, restockThreshold, restockQuantity })
+    });
+    $("#business-automation-feedback").style.color = "var(--mint)";
+    $("#business-automation-feedback").textContent = "Automatización actualizada.";
+    $("#business-automation-form").dataset.businessId = "";
+    await loadBusinesses();
+  } catch (error) {
+    $("#business-automation-feedback").style.color = "var(--danger)";
+    $("#business-automation-feedback").textContent = error.message || "No se pudo guardar la automatización.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+let pendingSupplierOrderKey = null;
+$("#business-supplier-order-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.status === "active" && item.type === "local");
+  if (!business) return;
+  const itemId = $("#business-supplier-product").value;
+  const quantity = Number($("#business-supplier-quantity").value);
+  const maximumOrderQuantity = business.automation?.manualOrderMaxQuantity || 100;
+  if (!itemId || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > maximumOrderQuantity) {
+    $("#business-supplier-order-feedback").textContent = "Selecciona un producto y una cantidad entre 1 y " + maximumOrderQuantity + ".";
+    return;
+  }
+  pendingSupplierOrderKey ||= (crypto.randomUUID?.()
+    || ("supplier-order-" + Date.now() + "-" + Math.random().toString(36).slice(2)));
+  const button = $("#business-supplier-order-submit");
+  button.disabled = true;
+  $("#business-supplier-order-feedback").style.color = "var(--muted)";
+  $("#business-supplier-order-feedback").textContent = "Procesando compra mayorista...";
+  try {
+    const result = await api("/api/businesses/" + encodeURIComponent(business.id) + "/supplier-order", {
+      method: "POST",
+      body: JSON.stringify({ itemId, quantity, idempotencyKey: pendingSupplierOrderKey })
+    });
+    pendingSupplierOrderKey = null;
+    $("#business-supplier-order-feedback").style.color = "var(--mint)";
+    $("#business-supplier-order-feedback").textContent = (result.replayed ? "Este pedido ya estaba registrado. " : "Pedido recibido. ")
+      + "Coste: " + formatCUP(result.totalCostCents) + ". La mercancía ya está en el almacén.";
+    $("#business-supplier-quantity").value = "1";
+    await Promise.allSettled([loadBusinesses(), loadMarket(), loadEconomy()]);
+  } catch (error) {
+    $("#business-supplier-order-feedback").style.color = "var(--danger)";
+    $("#business-supplier-order-feedback").textContent = error.message || "No se pudo completar la compra.";
+    if (!(error instanceof TypeError)) pendingSupplierOrderKey = null;
   } finally {
     button.disabled = false;
   }

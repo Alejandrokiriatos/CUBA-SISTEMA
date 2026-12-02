@@ -9,6 +9,8 @@ import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
+import { JOB_TALENT_TREES, calculateJobProgressAward, findJobTalent, jobLevelFromXp } from "./job-talents.js";
+import { configureBusinessAutomation, createManualSupplierOrder, getActiveBusinessTalentRank, getBusinessAutomationSnapshot, hasBusinessTalent, processAllBusinessAutomations, processBusinessAutomation } from "./business-automation.js";
 
 const app = Fastify({ logger: true, bodyLimit: 16_384 });
 const PORT = Number(process.env.PORT ?? 3000);
@@ -24,6 +26,47 @@ type CharacterRow = { id: string; display_name: string; province_id: string; loc
 
 const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 const now = () => new Date().toISOString();
+
+function getJobProgressSummary(characterId: string, jobId: string) {
+  const tree = JOB_TALENT_TREES[jobId];
+  if (!tree) return null;
+  const timestamp = now();
+  db.prepare(`INSERT OR IGNORE INTO player_job_progress
+    (character_id, job_id, experience_xp, talent_points, updated_at)
+    VALUES (?, ?, 0, 0, ?)`)
+    .run(characterId, jobId, timestamp);
+  const progress = db.prepare(`SELECT experience_xp, talent_points
+    FROM player_job_progress WHERE character_id = ? AND job_id = ?`)
+    .get(characterId, jobId) as { experience_xp: number; talent_points: number };
+  const ranks = db.prepare(`SELECT talent_id, rank FROM player_job_talents
+    WHERE character_id = ? AND job_id = ?`)
+    .all(characterId, jobId) as { talent_id: string; rank: number }[];
+  const rankById = new Map(ranks.map((item) => [item.talent_id, item.rank]));
+  const level = jobLevelFromXp(progress.experience_xp);
+  return {
+    jobId,
+    title: tree.title,
+    description: tree.description,
+    experienceXp: progress.experience_xp,
+    level,
+    xpIntoLevel: progress.experience_xp % 100,
+    xpForNextLevel: 100,
+    talentPoints: progress.talent_points,
+    talents: tree.talents.map((talent) => {
+      const rank = rankById.get(talent.id) ?? 0;
+      const requiredRank = talent.requires ? (rankById.get(talent.requires.talentId) ?? 0) : 0;
+      const prerequisiteMet = !talent.requires || requiredRank >= talent.requires.rank;
+      return {
+        ...talent,
+        implemented: talent.implemented !== false,
+        rank,
+        prerequisiteMet,
+        requiredTalentRank: talent.requires ? requiredRank : null,
+        canUpgrade: talent.implemented !== false && rank < talent.maxRank && prerequisiteMet && progress.talent_points >= talent.pointCost
+      };
+    })
+  };
+}
 
 function getSession(token?: string) {
   if (!token) return null;
@@ -725,6 +768,7 @@ app.get("/api/jobs", async (request, reply) => {
     }[];
 
   const currentOffer = employment ? findJobOffer(employment.job_id) : null;
+  const jobProgress = employment ? getJobProgressSummary(session.character.id, employment.job_id) : null;
   const travelStatus = refreshTravel(session.character.id);
   const position = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
@@ -769,6 +813,7 @@ app.get("/api/jobs", async (request, reply) => {
       hiredAt: employment.hired_at,
       status: employment.status
     } : null,
+    jobProgress,
     applications: applications.map((application) => {
       const offer = findJobOffer(application.job_id);
       return {
@@ -795,6 +840,63 @@ app.get("/api/jobs", async (request, reply) => {
   };
 });
 
+
+app.post<{ Params: { talentId: string } }>("/api/jobs/talents/:talentId/upgrade", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const employment = db.prepare("SELECT job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { job_id: string } | undefined;
+  if (!employment) return reply.code(409).send({ error: "Necesitas un empleo activo para mejorar talentos." });
+
+  const talent = findJobTalent(employment.job_id, request.params.talentId);
+  if (!talent) return reply.code(404).send({ error: "Ese talento no pertenece a tu empleo actual." });
+
+  const current = getJobProgressSummary(session.character.id, employment.job_id);
+  if (!current) return reply.code(409).send({ error: "Este empleo todavía no tiene una rama de talentos." });
+  const currentTalent = current.talents.find((item) => item.id === talent.id);
+  if (talent.implemented === false)
+    return reply.code(409).send({ error: "Este talento todavía no está disponible en esta versión." });
+  if (!currentTalent || currentTalent.rank >= talent.maxRank)
+    return reply.code(409).send({ error: "Este talento ya alcanzó su rango máximo." });
+  if (!currentTalent.prerequisiteMet)
+    return reply.code(409).send({ error: "Debes mejorar primero el talento requerido." });
+  if (current.talentPoints < talent.pointCost)
+    return reply.code(409).send({ error: "No tienes puntos de talento suficientes." });
+
+  const timestamp = now();
+  try {
+    const upgrade = db.transaction(() => {
+      const debit = db.prepare(`UPDATE player_job_progress
+        SET talent_points = talent_points - ?, updated_at = ?
+        WHERE character_id = ? AND job_id = ? AND talent_points >= ?`)
+        .run(talent.pointCost, timestamp, session.character!.id, employment.job_id, talent.pointCost);
+      if (debit.changes !== 1) throw new Error("NOT_ENOUGH_TALENT_POINTS");
+
+      const upgraded = db.prepare(`INSERT INTO player_job_talents
+        (character_id, job_id, talent_id, rank, updated_at)
+        VALUES (?, ?, ?, 1, ?)
+        ON CONFLICT(character_id, job_id, talent_id) DO UPDATE SET
+          rank = player_job_talents.rank + 1,
+          updated_at = excluded.updated_at
+        WHERE player_job_talents.rank < ?`)
+        .run(session.character!.id, employment.job_id, talent.id, timestamp, talent.maxRank);
+      if (upgraded.changes !== 1) throw new Error("TALENT_ALREADY_MAX");
+    });
+    upgrade();
+  } catch (error) {
+    if (error instanceof Error && error.message === "NOT_ENOUGH_TALENT_POINTS")
+      return reply.code(409).send({ error: "No tienes puntos de talento suficientes." });
+    if (error instanceof Error && error.message === "TALENT_ALREADY_MAX")
+      return reply.code(409).send({ error: "Este talento ya alcanzó su rango máximo." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo mejorar el talento." });
+  }
+
+  audit(session.account.id, "job.talent_upgraded", { jobId: employment.job_id, talentId: talent.id });
+  return { ok: true, jobProgress: getJobProgressSummary(session.character.id, employment.job_id) };
+});
+
 app.get("/api/jobs/tasks", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
@@ -811,6 +913,15 @@ app.get("/api/jobs/tasks", async (request, reply) => {
   const shiftElapsedSeconds = shift
     ? Math.max(0, Math.floor((Date.now() - new Date(shift.started_at).getTime()) / 1000))
     : 0;
+  const repairTalentId = employment?.job_id === "operario-electrico"
+    ? "reparacion-eficiente"
+    : employment?.job_id === "tecnico-telecom" ? "reparacion-red" : "";
+  const repairRank = repairTalentId
+    ? Number((db.prepare(`SELECT rank FROM player_job_talents
+        WHERE character_id = ? AND job_id = ? AND talent_id = ?`)
+        .get(session.character.id, employment!.job_id, repairTalentId) as { rank: number } | undefined)?.rank ?? 0)
+    : 0;
+  const workPoints = 1 + repairRank;
 
   const rows = db.prepare(`SELECT id, province_id, locality_id, service_type, title, description,
       required_work, completed_work, status, created_at
@@ -850,7 +961,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
                 ? "Ya has contribuido durante este turno."
                 : shiftElapsedSeconds < 60
                   ? "Completa al menos un minuto de turno para aportar."
-                  : "Puedes aportar un punto de trabajo.";
+                  : "Puedes aportar " + workPoints + " punto(s) de trabajo.";
       return {
         id: incident.id,
         serviceType: incident.service_type,
@@ -858,6 +969,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
         description: incident.description,
         completedWork: incident.completed_work,
         requiredWork: incident.required_work,
+        workPoints,
         progressPercent: Math.min(100, Math.round(incident.completed_work / incident.required_work * 100)),
         status: incident.status,
         createdAt: incident.created_at,
@@ -899,7 +1011,7 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
 
   const contributionId = randomUUID();
   const createdAt = now();
-  let result: { completedWork: number; requiredWork: number; resolved: boolean; serviceType: string };
+  let result: { completedWork: number; requiredWork: number; workPoints: number; resolved: boolean; serviceType: string };
 
   try {
     const contribute = db.transaction(() => {
@@ -925,15 +1037,25 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
       if (incident.service_type !== expectedService)
         throw new Error("JOB_NOT_QUALIFIED");
 
+      const repairTalentId = employment.job_id === "operario-electrico"
+        ? "reparacion-eficiente"
+        : employment.job_id === "tecnico-telecom" ? "reparacion-red" : "";
+      const repairRank = repairTalentId
+        ? Number((db.prepare(`SELECT rank FROM player_job_talents
+            WHERE character_id = ? AND job_id = ? AND talent_id = ?`)
+            .get(session.character!.id, employment.job_id, repairTalentId) as { rank: number } | undefined)?.rank ?? 0)
+        : 0;
+      const workPoints = 1 + repairRank;
+
       db.prepare(`INSERT INTO player_work_contributions
         (id, shift_id, incident_id, character_id, work_points, created_at)
-        VALUES (?, ?, ?, ?, 1, ?)`)
-        .run(contributionId, shift.id, incident.id, session.character!.id, createdAt);
+        VALUES (?, ?, ?, ?, ?, ?)`)
+        .run(contributionId, shift.id, incident.id, session.character!.id, workPoints, createdAt);
 
       db.prepare(`UPDATE locality_service_incidents
-        SET completed_work = MIN(required_work, completed_work + 1)
+        SET completed_work = MIN(required_work, completed_work + ?)
         WHERE id = ? AND status = 'open'`)
-        .run(incident.id);
+        .run(workPoints, incident.id);
 
       const updated = db.prepare("SELECT completed_work, required_work, service_type FROM locality_service_incidents WHERE id = ?")
         .get(incident.id) as { completed_work: number; required_work: number; service_type: string };
@@ -958,6 +1080,7 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
       return {
         completedWork: updated.completed_work,
         requiredWork: updated.required_work,
+        workPoints,
         resolved,
         serviceType: updated.service_type
       };
@@ -980,7 +1103,7 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
 
   audit(session.account.id, "world.service_work_contributed", {
     incidentId, contributionId, completedWork: result.completedWork, requiredWork: result.requiredWork,
-    resolved: result.resolved, serviceType: result.serviceType
+    workPoints: result.workPoints, resolved: result.resolved, serviceType: result.serviceType
   });
   return {
     ok: true,
@@ -988,6 +1111,7 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
     contributionId,
     completedWork: result.completedWork,
     requiredWork: result.requiredWork,
+    workPoints: result.workPoints,
     resolved: result.resolved,
     serviceType: result.serviceType
   };
@@ -1161,11 +1285,18 @@ app.post("/api/jobs/shift/end", async (request, reply) => {
   if (!offer) return reply.code(409).send({ error: "No se encontró la oferta vinculada al turno." });
   const creditedHours = Math.min(8, Math.floor(elapsedSeconds / 60));
   const hourlyRateCents = Math.floor(offer.job.salaryCentsMonthly / 160);
-  const paidCents = hourlyRateCents * creditedHours;
+  const basePaidCents = hourlyRateCents * creditedHours;
+  const productivityRank = shift.job_id === "mecanico-transporte"
+    ? Number((db.prepare(`SELECT rank FROM player_job_talents
+        WHERE character_id = ? AND job_id = ? AND talent_id = 'productividad-taller'`)
+        .get(session.character.id, shift.job_id) as { rank: number } | undefined)?.rank ?? 0)
+    : 0;
+  const paidCents = Math.floor(basePaidCents * (1 + Math.min(3, productivityRank) * 0.03));
   const endedAt = now();
   const transactionId = randomUUID();
   const idempotencyKey = "wage:" + shift.id;
 
+  let progressionAward = { experienceGained: 0, totalExperienceXp: 0, level: 1, talentPointsGained: 0 };
   try {
     const completeShift = db.transaction(() => {
       const current = db.prepare("SELECT status FROM player_work_shifts WHERE id = ? AND character_id = ?")
@@ -1186,6 +1317,26 @@ app.post("/api/jobs/shift/end", async (request, reply) => {
         ended_at = ?, duration_seconds = ?, paid_cents = ?, status = 'completed'
         WHERE id = ? AND character_id = ? AND status = 'active'`)
         .run(endedAt, elapsedSeconds, paidCents, shift.id, session.character!.id);
+
+      db.prepare(`INSERT OR IGNORE INTO player_job_progress
+        (character_id, job_id, experience_xp, talent_points, updated_at)
+        VALUES (?, ?, 0, 0, ?)`)
+        .run(session.character!.id, shift.job_id, endedAt);
+      const progress = db.prepare(`SELECT experience_xp FROM player_job_progress
+        WHERE character_id = ? AND job_id = ?`)
+        .get(session.character!.id, shift.job_id) as { experience_xp: number };
+      const experienceGained = creditedHours * 25;
+      const award = calculateJobProgressAward(progress.experience_xp, experienceGained);
+      db.prepare(`UPDATE player_job_progress
+        SET experience_xp = ?, talent_points = talent_points + ?, updated_at = ?
+        WHERE character_id = ? AND job_id = ?`)
+        .run(award.xp, award.talentPointsGained, endedAt, session.character!.id, shift.job_id);
+      progressionAward = {
+        experienceGained,
+        totalExperienceXp: award.xp,
+        level: award.level,
+        talentPointsGained: award.talentPointsGained
+      };
     });
     completeShift();
   } catch (error) {
@@ -1195,13 +1346,14 @@ app.post("/api/jobs/shift/end", async (request, reply) => {
     return reply.code(409).send({ error: "No se pudo cerrar el turno ni registrar la nómina." });
   }
 
-  audit(session.account.id, "job.shift_completed", { shiftId: shift.id, creditedHours, paidCents });
+  audit(session.account.id, "job.shift_completed", { shiftId: shift.id, creditedHours, paidCents, progressionAward });
   return {
     ok: true,
     shiftId: shift.id,
     elapsedSeconds,
     creditedHours,
     paidCents,
+    progressionAward,
     endedAt
   };
 });
@@ -1985,8 +2137,11 @@ app.get("/api/businesses", async (request, reply) => {
         manageFunds: business.role === "owner",
         manageBusiness: business.role === "owner",
         manageStock: business.role === "owner" || business.role === "manager",
-        sellProducts: ["owner", "manager", "cashier"].includes(business.role)
+        sellProducts: ["owner", "manager", "cashier"].includes(business.role),
+        purchaseStock: ["owner", "manager"].includes(business.role)
+          || (business.role === "worker" && hasBusinessTalent(business.id, "almacenero", "control-inventario"))
       },
+      automation: getBusinessAutomationSnapshot(business.id),
       inventory: inventory.map((item) => {
         const definition = findInventoryItem(item.item_id);
         return {
@@ -3192,6 +3347,111 @@ app.post<{ Params: { businessId: string }; Body: {
   }
 });
 
+
+app.patch<{
+  Params: { businessId: string };
+  Body: {
+    autoSalesEnabled?: boolean;
+    autoRestockEnabled?: boolean;
+    restockThreshold?: number;
+    restockQuantity?: number;
+  };
+}>("/api/businesses/:businessId/automation", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const businessId = request.params.businessId;
+  const membership = db.prepare(`SELECT bm.role, b.business_type, b.status
+    FROM business_members bm
+    JOIN player_businesses b ON b.id = bm.business_id
+    WHERE bm.business_id = ? AND bm.character_id = ? AND bm.status = 'active'`)
+    .get(businessId, session.character.id) as {
+      role: string; business_type: string; status: string;
+    } | undefined;
+  if (!membership || !["owner", "manager"].includes(membership.role))
+    return reply.code(403).send({ error: "Solo el propietario o encargado puede configurar la automatización." });
+  if (membership.business_type !== "local" || membership.status !== "active")
+    return reply.code(409).send({ error: "La automatización solo está disponible en negocios locales activos." });
+
+  const autoSalesEnabled = request.body?.autoSalesEnabled;
+  const autoRestockEnabled = request.body?.autoRestockEnabled;
+  const restockThreshold = Number(request.body?.restockThreshold);
+  const restockQuantity = Number(request.body?.restockQuantity);
+  if (typeof autoSalesEnabled !== "boolean" || typeof autoRestockEnabled !== "boolean"
+    || !Number.isSafeInteger(restockThreshold) || restockThreshold < 1 || restockThreshold > 100
+    || !Number.isSafeInteger(restockQuantity) || restockQuantity < 1 || restockQuantity > 100)
+    return reply.code(400).send({ error: "Revisa las opciones de automatización y las cantidades configuradas." });
+
+  if (autoRestockEnabled && !hasBusinessTalent(businessId, "almacenero", "reposicion-automatica"))
+    return reply.code(409).send({ error: "Para activar la reposición automática necesitas un almacenero del equipo con ese talento desbloqueado." });
+
+  processBusinessAutomation(businessId);
+  configureBusinessAutomation(businessId, {
+    autoSalesEnabled, autoRestockEnabled, restockThreshold, restockQuantity
+  });
+  audit(session.account.id, "business.automation_updated", {
+    businessId, autoSalesEnabled, autoRestockEnabled, restockThreshold, restockQuantity
+  });
+  return { ok: true, automation: getBusinessAutomationSnapshot(businessId) };
+});
+
+app.post<{
+  Params: { businessId: string };
+  Body: { itemId?: string; quantity?: number; idempotencyKey?: string };
+}>("/api/businesses/:businessId/supplier-order", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const businessId = request.params.businessId;
+  const itemId = String(request.body?.itemId ?? "").trim();
+  const quantity = request.body?.quantity;
+  const idempotencyKey = String(request.body?.idempotencyKey ?? "").trim();
+  const membership = db.prepare(`SELECT bm.role, b.business_type, b.status
+    FROM business_members bm
+    JOIN player_businesses b ON b.id = bm.business_id
+    WHERE bm.business_id = ? AND bm.character_id = ? AND bm.status = 'active'`)
+    .get(businessId, session.character.id) as {
+      role: string; business_type: string; status: string;
+    } | undefined;
+
+  const canOrder = Boolean(membership && (
+    ["owner", "manager"].includes(membership.role)
+    || (membership.role === "worker" && hasBusinessTalent(businessId, "almacenero", "control-inventario"))
+  ));
+  if (!membership || !canOrder)
+    return reply.code(403).send({ error: "Tu rol o tus talentos no permiten realizar compras mayoristas." });
+  if (membership.business_type !== "local" || membership.status !== "active")
+    return reply.code(409).send({ error: "Las compras mayoristas solo están disponibles en negocios locales activos." });
+  const inventoryControlRank = getActiveBusinessTalentRank(businessId, "almacenero", "control-inventario");
+  const maximumOrderQuantity = Math.min(150, 100 + Math.max(0, inventoryControlRank - 1) * 25);
+  if (!itemId || itemId.length > 80 || !Number.isSafeInteger(quantity) || Number(quantity) < 1 || Number(quantity) > maximumOrderQuantity)
+    return reply.code(400).send({ error: "Selecciona un producto y una cantidad entre 1 y " + maximumOrderQuantity + "." });
+  if (idempotencyKey.length < 8 || idempotencyKey.length > 100)
+    return reply.code(400).send({ error: "No se pudo validar la clave de esta compra." });
+
+  processBusinessAutomation(businessId);
+  try {
+    const result = createManualSupplierOrder({
+      businessId,
+      actorCharacterId: session.character.id,
+      itemId,
+      quantity: Number(quantity),
+      suppliedKey: idempotencyKey
+    });
+    audit(session.account.id, "business.supplier_order", {
+      businessId, itemId, quantity, totalCostCents: result.totalCostCents, replayed: result.replayed
+    });
+    return reply.code(result.replayed ? 200 : 201).send(result);
+  } catch (error) {
+    if (error instanceof Error && error.message === "PRODUCT_NOT_CONFIGURED")
+      return reply.code(404).send({ error: "Ese producto todavía no está configurado en el catálogo del negocio." });
+    if (error instanceof Error && error.message === "INSUFFICIENT_BUSINESS_FUNDS")
+      return reply.code(409).send({ error: "La caja empresarial no tiene fondos suficientes para esa compra." });
+    if (error instanceof Error && error.message === "IDEMPOTENCY_CONFLICT")
+      return reply.code(409).send({ error: "La clave de esta compra ya se utilizó con otros datos." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo completar la compra mayorista." });
+  }
+});
+
 app.get("/api/economy", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
@@ -3639,6 +3899,18 @@ app.setNotFoundHandler((request, reply) => {
   if (request.url.startsWith("/api/")) return reply.code(404).send({ error: "Ruta API inexistente." });
   return reply.code(404).type("text/plain").send("No encontrado");
 });
+
+
+if (process.env.NODE_ENV !== "test") {
+  const businessAutomationTimer = setInterval(() => {
+    try {
+      processAllBusinessAutomations();
+    } catch (error) {
+      app.log.error(error, "No se pudo procesar la simulación comercial automática.");
+    }
+  }, 60_000);
+  businessAutomationTimer.unref();
+}
 
 if (process.env.NODE_ENV !== "test") {
   try {

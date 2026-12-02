@@ -347,6 +347,24 @@
             <button type="button" class="secondary-button hidden" id="quit-employment">Renunciar</button>
           </section>
 
+          <section class="job-talent-panel hidden" id="job-talent-panel">
+            <div class="job-talent-header">
+              <div>
+                <p class="eyebrow">PROGRESIÓN PROFESIONAL</p>
+                <h3 id="job-talent-title">Especialización</h3>
+                <p id="job-talent-description" class="muted">Mejora tus habilidades con la experiencia de trabajo.</p>
+              </div>
+              <span class="job-talent-level" id="job-talent-level">Nivel 1</span>
+            </div>
+            <div class="job-talent-progress-track"><div id="job-talent-xp-bar"></div></div>
+            <div class="job-talent-summary">
+              <span id="job-talent-progress">0 / 100 XP</span>
+              <strong id="job-talent-points">0 puntos de talento</strong>
+            </div>
+            <div class="job-talent-list" id="job-talent-list"></div>
+            <p class="feedback" id="job-talent-feedback" role="status" aria-live="polite"></p>
+          </section>
+
           <div class="section-heading">
             <div><p class="eyebrow">INCIDENCIAS LOCALES</p><h3>Reparaciones de servicios</h3></div>
             <span class="muted" id="job-task-location">Tu localidad</span>
@@ -481,7 +499,7 @@
                 <div><p class="eyebrow">STOCK Y PRODUCTOS</p><h4>Inventario de tu negocio</h4></div>
                 <span class="business-status-pill" id="business-stock-total">0 objetos</span>
               </div>
-              <p class="business-intro">Deposita objetos de tu inventario personal y publica productos con un precio para venderlos a otros ciudadanos de tu localidad.</p>
+              <p class="business-intro">Deposita mercancía inicial y publica productos. Después puedes comprar al por mayor manualmente o delegar la reposición automática en un almacenero cualificado.</p>
               <div class="business-stock-forms">
                 <form id="business-stock-deposit-form">
                   <label>Objeto personal
@@ -507,12 +525,58 @@
               <div class="business-stock-list" id="business-stock-list"><p class="presence-empty">Consultando existencias...</p></div>
             </section>
 
+            <section class="business-tool-card business-automation-tool hidden" id="business-automation-tool">
+              <div class="business-panel-heading">
+                <div><p class="eyebrow">OPERACIÓN AUTOMÁTICA</p><h4>Ventas y abastecimiento</h4></div>
+                <span class="business-status-pill">Simulación activa</span>
+              </div>
+              <p class="business-intro">Las ventas habituales se calculan mediante la demanda simulada de la localidad. No tienes que atender una caja ni interactuar con NPC ficticios. El sistema registra ventas agregadas, descuenta existencias y acredita la caja empresarial.</p>
+              <div class="business-automation-metrics" id="business-automation-metrics">
+                <div><span>Unidades vendidas · 24 h</span><strong>0</strong></div>
+                <div><span>Ingresos automáticos · 24 h</span><strong>0,00 CUP</strong></div>
+              </div>
+              <form id="business-automation-form" class="business-automation-form">
+                <div class="business-panel-heading"><div><p class="eyebrow">REGLAS DEL NEGOCIO</p><h4>Configurar automatización</h4></div></div>
+                <label class="business-toggle-row">
+                  <input id="business-auto-sales-enabled" type="checkbox">
+                  <span><strong>Ventas por demanda local</strong><small>El sistema simula compras del mercado sin crear clientes NPC individuales.</small></span>
+                </label>
+                <label class="business-toggle-row">
+                  <input id="business-auto-restock-enabled" type="checkbox">
+                  <span><strong>Reposición automática</strong><small>Realiza compras mayoristas cuando el stock baja del mínimo.</small></span>
+                </label>
+                <div class="business-form-grid">
+                  <label>Reponer cuando queden
+                    <input id="business-restock-threshold" type="number" min="1" max="100" step="1" value="3" required>
+                  </label>
+                  <label>Cantidad por pedido
+                    <input id="business-restock-quantity" type="number" min="1" max="100" step="1" value="8" required>
+                  </label>
+                </div>
+                <p class="business-automation-help" id="business-auto-restock-help">La reposición automática requiere un almacenero del equipo con el talento correspondiente.</p>
+                <button class="primary-button" id="business-automation-submit" type="submit">Guardar automatización <span aria-hidden="true">→</span></button>
+                <p class="feedback" id="business-automation-feedback" role="status" aria-live="polite"></p>
+              </form>
+              <form id="business-supplier-order-form" class="business-supplier-order-form">
+                <div class="business-panel-heading"><div><p class="eyebrow">COMPRA MAYORISTA</p><h4>Reposición manual</h4></div></div>
+                <p class="business-intro">Compra mercancía al proveedor del sistema y recibe las unidades directamente en el almacén. El coste sale de la caja empresarial.</p>
+                <label>Producto
+                  <select id="business-supplier-product" required><option value="">Selecciona un producto del catálogo</option></select>
+                </label>
+                <label>Cantidad
+                  <input id="business-supplier-quantity" type="number" min="1" max="100" step="1" value="1" required>
+                </label>
+                <button class="primary-button" id="business-supplier-order-submit" type="submit">Comprar al por mayor <span aria-hidden="true">→</span></button>
+                <p class="feedback" id="business-supplier-order-feedback" role="status" aria-live="polite"></p>
+              </form>
+            </section>
+
             <section class="business-tool-card business-pos-tool hidden" id="business-pos-tool">
               <div class="business-panel-heading">
-                <div><p class="eyebrow">PUNTO DE VENTA</p><h4>Terminal de caja</h4></div>
+                <div><p class="eyebrow">VENTA ENTRE JUGADORES</p><h4>Venta directa a otro ciudadano</h4></div>
                 <span class="business-status-pill">Integrantes autorizados</span>
               </div>
-              <p class="business-intro">Cobra una venta a un ciudadano de tu agenda que esté en la misma localidad. El cobro, la caja y las existencias se actualizan de forma segura.</p>
+              <p class="business-intro">Este terminal es solo para una venta directa entre dos jugadores reales. Las ventas ordinarias del negocio ya se simulan por demanda local; no necesitas usarlo para atender NPC.</p>
               <form id="business-pos-form" class="business-pos-form">
                 <label>Cliente
                   <select id="business-pos-customer" required><option value="">Selecciona un contacto conectado</option></select>

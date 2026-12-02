@@ -508,3 +508,69 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_business_sales_buyer
     ON business_sales(buyer_character_id, created_at);
 `);
+
+
+// Job progression: experience and talent ranks are persistent per character and profession.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_job_progress (
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    job_id TEXT NOT NULL,
+    experience_xp INTEGER NOT NULL DEFAULT 0 CHECK (experience_xp >= 0),
+    talent_points INTEGER NOT NULL DEFAULT 0 CHECK (talent_points >= 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (character_id, job_id)
+  );
+  CREATE TABLE IF NOT EXISTS player_job_talents (
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    job_id TEXT NOT NULL,
+    talent_id TEXT NOT NULL,
+    rank INTEGER NOT NULL DEFAULT 0 CHECK (rank >= 1),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (character_id, job_id, talent_id),
+    FOREIGN KEY (character_id, job_id)
+      REFERENCES player_job_progress(character_id, job_id) ON DELETE CASCADE
+  );
+  CREATE INDEX IF NOT EXISTS idx_job_progress_character
+    ON player_job_progress(character_id, updated_at);
+`);
+
+// Local businesses run aggregate market demand without spawning or checking out physical NPC customers.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS business_automation (
+    business_id TEXT PRIMARY KEY REFERENCES player_businesses(id) ON DELETE CASCADE,
+    auto_sales_enabled INTEGER NOT NULL DEFAULT 1 CHECK (auto_sales_enabled IN (0, 1)),
+    auto_restock_enabled INTEGER NOT NULL DEFAULT 0 CHECK (auto_restock_enabled IN (0, 1)),
+    restock_threshold INTEGER NOT NULL DEFAULT 3 CHECK (restock_threshold BETWEEN 1 AND 100),
+    restock_quantity INTEGER NOT NULL DEFAULT 8 CHECK (restock_quantity BETWEEN 1 AND 100),
+    last_processed_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS business_automated_sales (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents > 0),
+    total_price_cents INTEGER NOT NULL CHECK (total_price_cents > 0),
+    simulation_hour TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (business_id, item_id, simulation_hour)
+  );
+  CREATE INDEX IF NOT EXISTS idx_business_automated_sales_business
+    ON business_automated_sales(business_id, created_at);
+  CREATE TABLE IF NOT EXISTS business_supplier_orders (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    actor_character_id TEXT NOT NULL REFERENCES characters(id),
+    item_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    unit_cost_cents INTEGER NOT NULL CHECK (unit_cost_cents > 0),
+    total_cost_cents INTEGER NOT NULL CHECK (total_cost_cents > 0),
+    automatic INTEGER NOT NULL DEFAULT 0 CHECK (automatic IN (0, 1)),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_business_supplier_orders_business
+    ON business_supplier_orders(business_id, created_at);
+`);

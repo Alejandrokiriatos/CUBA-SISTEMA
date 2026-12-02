@@ -245,3 +245,49 @@ No es todavía un servidor público escalable. No se ha migrado a PostgreSQL ni 
 6. Incorporar WebSocket para mensajería/presencia y después posición/movimiento compartido.
 
 **Regla de avance:** cada función nueva debe conectar interfaz → API → validación del servidor → persistencia → actualización visible, y tener una prueba que cubra su comportamiento principal.
+
+ 
+---
+
+## Actualización 2 de diciembre de 2026 — progresión profesional y comercio automático
+
+El desarrollo activo continúa exclusivamente en sistemas de interfaz y backend. El mundo 3D permanece aplazado hasta autorización expresa.
+
+### Decisión de diseño comercial
+
+Las ventas ordinarias de los negocios no deben exigir que el jugador atienda una caja ni que interactúe físicamente con clientes NPC ficticios. El servidor simula la demanda agregada de la localidad por producto y periodo, registra el resultado económico, descuenta inventario y acredita los ingresos al negocio. No crea personajes NPC compradores ni simula una cola de clientes.
+
+El punto de venta existente se conserva únicamente para una operación directa entre dos jugadores reales que decidan comerciar. No es un requisito para que el negocio funcione.
+
+### Compras y almacén
+
+- El propietario o encargado puede hacer pedidos mayoristas manuales desde la caja empresarial.
+- Un trabajador puede obtener permiso de compra al mejorar el primer talento de almacén.
+- La reposición automática se puede activar cuando existe un almacenero del equipo con el talento «Reposición automática».
+- El propietario configura el mínimo de existencias y las unidades deseadas por pedido.
+- Los pedidos descuentan fondos empresariales, añaden mercancía al inventario y dejan un registro contable y de abastecimiento.
+- El talento «Compra inteligente» reduce el coste mayorista un 3 % por rango, hasta un 9 %.
+- «Planificación de abastecimiento» añade dos unidades al pedido automático por rango.
+- La compra manual usa el precio publicado como referencia de coste mayorista (60 % antes de descuentos). Es una regla inicial de balance, no un precio definitivo.
+
+### Talentos y experiencia laboral
+
+Se añadieron ramas específicas para todas las profesiones públicas registradas: operario eléctrico, técnico de telecomunicaciones, dependiente de comercio, almacenero y mecánico de transporte. La oferta de almacenero se añadió a Comercio y Abastecimiento.
+
+El sistema registra experiencia por personaje y profesión. Cada hora de trabajo acreditada concede 25 XP; cada 100 XP concede un nivel y un punto de talento. Las mejoras se validan y guardan en el servidor.
+
+Efectos conectados en esta primera entrega:
+- Reparación eléctrica y de telecomunicaciones: cada rango de la mejora de reparación suma un punto de trabajo por aportación.
+- Comercio: lectura de demanda aumenta seis puntos porcentuales la posibilidad de venta automática por rango; rotación de productos aumenta las unidades por operación automática.
+- Almacén: control de inventario habilita pedidos manuales a los trabajadores; reposición automática desbloquea el abastecimiento programado; compra inteligente reduce costes y planificación aumenta el tamaño del pedido.
+- Mecánica: productividad de taller aumenta la nómina un 3 % por rango. Las tareas de mantenimiento de flota quedan para el sistema de vehículos futuro.
+
+### Ritmo de simulación
+
+Para mantener coherencia con el sistema de turnos, un minuto real representa una hora simulada. La simulación de comercios procesa periodos pendientes y limita cada recuperación a 24 pasos por ejecución. Las ventas automáticas se registran de forma agregada y con claves de idempotencia para evitar duplicados.
+
+### Estado de verificación
+
+El código, las migraciones, las interfaces y pruebas unitarias iniciales se han preparado en la rama `feature/job-talents-automatic-commerce`. Esta entrega no se ha integrado en `main`; no se ha ejecutado GitHub Actions ni se declara la compilación o las pruebas como superadas. Antes de integrar la rama deben ejecutarse localmente el chequeo de tipos y la suite de pruebas, además de revisar la migración en una copia de la base de datos.
+
+Las mejoras que todavía dependen de sistemas no construidos se muestran como «Próximamente» y el servidor impide gastar puntos en ellas. Los talentos disponibles sí tienen efectos conectados y se prueban con reglas unitarias. El control de inventario amplía el límite del pedido manual de 100 a 150 unidades según rango.
