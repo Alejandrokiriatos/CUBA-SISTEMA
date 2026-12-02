@@ -56,7 +56,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 La ruta administrativa `POST /api/admin/locality-services` solo se habilita cuando se define `WORLD_ADMIN_TOKEN` en el entorno del servidor. Exige ese valor en la cabecera `x-world-admin-token`; no se expone el control a cuentas normales.
 
-**Pendiente:** compra y transporte de combustible por jugadores/empresas, contratos con proveedores, varias plantas por provincia, rutas eléctricas entre provincias, tarifas de suministro y limitación real de datos por congestión.
+**Pendiente:** reposición de existencias en los depósitos provinciales mediante contratos y proveedores, varias plantas por provincia, rutas eléctricas entre provincias, tarifas de suministro y control de tráfico por paquetes. El transporte desde el depósito provincial hasta la central ya puede realizarse mediante el empleo de transportista de combustible.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
@@ -336,7 +336,7 @@ Con `WORLD_ADMIN_TOKEN`:
 - `POST /api/admin/province-power/refuel` repone combustible en la central de una provincia (1-240 horas por operación).
 - `GET /api/world/service-alerts` entrega las incidencias abiertas y las reparaciones recientes de la localidad actual a todos sus ciudadanos.
 
-La pantalla Servicios consulta esos datos desde el servidor y permite saltar al módulo Empleo para ver las tareas de reparación. La reposición de combustible es todavía administrativa; no equivale a una cadena de suministro operada por jugadores. Una condición forzada dura entre una y 24 horas simuladas (cuatro por defecto); después vuelve el patrón meteorológico automático.
+La pantalla Servicios consulta esos datos desde el servidor, muestra avisos de reparación y permite consultar la logística de combustible. El abastecimiento de la central ya puede hacerse mediante transportistas con empleo y turno activo; la reposición del stock de los depósitos sigue siendo una operación administrativa/de prueba. Una condición forzada dura entre una y 24 horas simuladas (cuatro por defecto); después vuelve el patrón meteorológico automático.
 
 ### Verificación de esta entrega
 Se añadieron pruebas unitarias de las reglas ambientales y una interfaz para los indicadores. Se verificó estáticamente la sintaxis de JavaScript y del Service Worker; no se ha ejecutado GitHub Actions, ni se afirma todavía que typecheck, compilación, migración y pruebas de integración hayan pasado. La rama sigue separada de `main` hasta completar esas comprobaciones.
@@ -371,7 +371,7 @@ Esta iteración convierte la electricidad y las telecomunicaciones en redes con 
 
 ### Administración y límites
 - POST /api/admin/province-power/refuel suma entre 1 y 240 horas de reserva de combustible a la central de una provincia y requiere WORLD_ADMIN_TOKEN.
-- El abastecimiento de combustible aún es administrativo: todavía no existen camiones, contratos mayoristas ni empresas de logística que lo distribuyan.
+- El transporte de combustible desde el depósito provincial a la central ya es una actividad de jugador con empleo, turno y transacción idempotente. Aún no se simulan vehículos físicos ni la reposición del stock de los depósitos mediante contratos mayoristas.
 - El modelo inicial asigna una central y un operador principal por provincia; no representa todavía las rutas físicas completas del sistema eléctrico nacional ni redundancia multioperador.
 
 ### Verificación de esta iteración
@@ -383,7 +383,7 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 - Presenta disponibilidad de electricidad e internet, clima, generación y combustible provincial, producción/demanda en MW, estado de subestación/alimentador/transformador, operador, carga de fibra y respaldo de las antenas.
 - El panel muestra incidencias activas y reparaciones recientes de la localidad, con progreso y estado restaurado/en curso/pendiente.
 - Cada incidencia abierta permite saltar a Empleo para consultar las tareas; la autorización real para reparar sigue validándose en el servidor.
-- La caché PWA se actualizó a la versión v6 para refrescar la nueva pantalla.
+- La caché PWA se actualiza al cambiar la interfaz; esta rama usa la versión v10 tras la pantalla de Servicios y el formulario de logística.
 
 
 
