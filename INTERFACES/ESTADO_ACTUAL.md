@@ -143,7 +143,7 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 **Pendiente:** uso real de consumibles, equipamiento de herramientas, almacenamiento/cajas, ventas de jugadores y compras de NPC. El saldo y los objetos iniciales todavía pueden asignarse mediante herramientas administrativas; los salarios de empleo ya acreditan saldo mediante la nómina.
 
 ### Reclutamiento y empleo público — etapa 7, parcial
-- Catálogo inicial de cuatro empresas públicas ficticias: electricidad, telecomunicaciones, comercio/abastecimiento y transporte.
+- Catálogo inicial de cinco empresas públicas ficticias: electricidad, telecomunicaciones, comercio/abastecimiento, transporte y logística energética.
 - Una vacante inicial por empresa, con salario mensual de referencia, horario, descripción y requisitos.
 - Solicitud de empleo persistente por personaje.
 - Una solicitud pendiente como máximo por ciudadano y un solo empleo activo.
