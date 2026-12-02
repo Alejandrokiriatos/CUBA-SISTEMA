@@ -58,7 +58,7 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - La falta de combustible reduce la capacidad de generación y puede provocar un apagón; la saturación estimada del proveedor se muestra junto a su capacidad.
 - Los transportistas de combustible pueden recoger stock del depósito provincial y entregarlo a la central desde la capital, después de iniciar turno y completar el tiempo mínimo requerido.
 - Calidad de internet por localidad: modo 5G/4G/3G/EDGE/OFF, latencia, velocidad estimada y respaldo de batería de antena; puede haber señal móvil sin acceso a internet si falla el enlace de retorno.
-- Incidencias eléctricas y de telecomunicaciones que empleados cualificados pueden reparar; las mejoras profesionales aumentan su aportación. Las reparaciones eléctricas también recuperan equipos de distribución y mantenimiento de la central provincial.
+- Incidencias eléctricas y de telecomunicaciones que empleados cualificados pueden reparar; las mejoras profesionales aumentan su aportación. Las reparaciones eléctricas también recuperan equipos de distribución y mantenimiento de la central provincial. Los operarios también pueden realizar mantenimiento preventivo cuando no hay averías abiertas.
 - Mercado local con inventario de tiendas compartido por localidad, pagos desde banco o efectivo y actualización transaccional del stock/inventario.
 - Negocios privados con solicitud de licencia, revisión administrativa, equipo, caja separada, inventario empresarial, catálogo de productos y ventas locales a otros ciudadanos.
 - Tiendas privadas publicadas en el mercado de la localidad; compradores pueden pagar en efectivo o banco y reciben los objetos en su inventario.
