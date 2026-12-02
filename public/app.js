@@ -1635,15 +1635,54 @@ function renderBusinessMembers(business) {
     role.textContent = BUSINESS_ROLE_LABELS[member.role] || member.role;
     row.append(info, role);
     if (member.role !== "owner") {
+      const controls = document.createElement("div");
+      controls.className = "business-member-actions";
+
+      const roleSelect = document.createElement("select");
+      roleSelect.className = "business-role-select";
+      for (const [value, label] of [["worker", "Trabajador"], ["cashier", "Cajero"], ["manager", "Encargado"]]) {
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        roleSelect.append(option);
+      }
+      roleSelect.value = member.role;
+
+      const saveRole = document.createElement("button");
+      saveRole.type = "button";
+      saveRole.className = "business-role-save";
+      saveRole.textContent = "Guardar";
+      saveRole.addEventListener("click", () =>
+        changeBusinessMemberRole(business.id, member.characterId, roleSelect.value, saveRole)
+      );
+
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "business-remove-button";
       remove.textContent = "Retirar";
       remove.addEventListener("click", () => removeBusinessMember(business.id, member.characterId, remove));
-      row.append(remove);
+      controls.append(roleSelect, saveRole, remove);
+      row.append(controls);
     }
     list.append(row);
   });
+}
+
+async function changeBusinessMemberRole(businessId, memberId, role, button) {
+  button.disabled = true;
+  try {
+    await api("/api/businesses/" + encodeURIComponent(businessId) + "/members/" + encodeURIComponent(memberId) + "/role", {
+      method: "PATCH",
+      body: JSON.stringify({ role })
+    });
+    $("#business-feedback").style.color = "var(--mint)";
+    $("#business-feedback").textContent = "Rol del integrante actualizado.";
+    await loadBusinesses();
+  } catch (error) {
+    $("#business-feedback").style.color = "var(--danger)";
+    $("#business-feedback").textContent = error.message || "No se pudo cambiar el rol.";
+    button.disabled = false;
+  }
 }
 
 async function removeBusinessMember(businessId, memberId, button) {
