@@ -1236,7 +1236,6 @@ app.get("/api/jobs/tasks", async (request, reply) => {
         : employment?.job_id === "tecnico-telecom" ? "mobile_network" : null;
       const matchingJob = expectedService === incident.service_type;
       const generationFuelBlocked = incident.service_type === "electricity"
-        && incident.description.toLowerCase().includes("combustible")
         && (powerFuel?.fuel_reserve_hours ?? 0) <= 0;
       const contributed = shift
         ? Boolean(db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?")
@@ -1333,7 +1332,7 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
         throw new Error("INCIDENT_DIFFERENT_LOCALITY");
       if (incident.service_type !== expectedService)
         throw new Error("JOB_NOT_QUALIFIED");
-      if (incident.service_type === "electricity" && incident.description.toLowerCase().includes("combustible")) {
+      if (incident.service_type === "electricity") {
         const plant = db.prepare("SELECT fuel_reserve_hours FROM province_power_systems WHERE province_id = ?")
           .get(incident.province_id) as { fuel_reserve_hours: number } | undefined;
         if (!plant || plant.fuel_reserve_hours <= 0)
