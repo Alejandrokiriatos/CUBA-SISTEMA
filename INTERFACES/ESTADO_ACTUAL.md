@@ -203,6 +203,9 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - El propietario, encargado o cajero puede cobrar a un contacto que esté en la misma localidad; el servidor comprueba rol, relación, bloqueos, teléfono, red móvil, ubicación, saldo y existencias.
 - La venta reduce el stock empresarial, entrega el objeto al inventario del comprador y acredita la caja de la empresa en una transacción atómica.
 - Cada venta queda en el libro de movimientos empresarial y usa idempotencia para evitar cobros o entregas duplicados.
+- El terminal POS muestra el importe total antes de cobrar y permite seleccionar cliente, producto, cantidad y método de pago.
+- El cajero puede consultar sus propias ventas recientes; el propietario ve el libro completo de la empresa.
+- Los compradores reciben recibos privados de sus compras en negocios ciudadanos, separados de las compras a tiendas comunitarias.
 - Los integrantes de una empresa no pueden comprar existencias de su propio negocio.
 - Propietario y encargado pueden administrar el stock y el catálogo; el cajero puede procesar ventas desde el POS y el trabajador no puede modificar inventario ni cobrar ventas.
 
