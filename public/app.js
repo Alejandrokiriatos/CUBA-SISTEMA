@@ -8,6 +8,7 @@ let mobileNetworkAvailable = null;
 let contacts = [];
 let inventoryItems = [];
 let jobState = null;
+let jobTaskState = null;
 let selectedContactId = null;
 let lastPresenceData = null;
 let phoneState = null;
@@ -684,14 +685,120 @@ $("#refresh-economy").addEventListener("click", loadEconomy);
 
 async function loadJobs() {
   try {
-    jobState = await api("/api/jobs");
+    const [jobs, tasks] = await Promise.all([
+      api("/api/jobs"),
+      api("/api/jobs/tasks")
+    ]);
+    jobState = jobs;
+    jobTaskState = tasks;
     renderJobs();
+    renderJobTasks();
   } catch (error) {
     $("#job-company-list").replaceChildren();
     const message = document.createElement("p");
     message.className = "presence-empty";
     message.textContent = error.message || "No se pudieron consultar las ofertas.";
     $("#job-company-list").append(message);
+    $("#job-task-list").replaceChildren();
+    const taskMessage = document.createElement("p");
+    taskMessage.className = "presence-empty";
+    taskMessage.textContent = error.message || "No se pudieron consultar las incidencias.";
+    $("#job-task-list").append(taskMessage);
+  }
+}
+
+function renderJobTasks() {
+  const list = $("#job-task-list");
+  list.replaceChildren();
+  if (!jobTaskState) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "No se pudo consultar el estado de los servicios.";
+    list.append(empty);
+    return;
+  }
+
+  $("#job-task-location").textContent = jobTaskState.locality?.localityId === "centro-habana"
+    ? "Centro Habana · La Habana"
+    : "Tu localidad";
+
+  const tasks = jobTaskState.tasks || [];
+  if (!tasks.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "No hay averías abiertas en esta localidad. Los servicios funcionan con normalidad.";
+    list.append(empty);
+    return;
+  }
+
+  tasks.forEach((task) => {
+    const card = document.createElement("article");
+    card.className = "job-task-card " + task.serviceType;
+    const top = document.createElement("div");
+    top.className = "job-task-top";
+    const titleWrap = document.createElement("div");
+    const type = document.createElement("span");
+    type.className = "eyebrow";
+    type.textContent = task.serviceType === "electricity" ? "RED ELÉCTRICA" : "RED MÓVIL";
+    const title = document.createElement("h4");
+    title.textContent = task.title;
+    titleWrap.append(type, title);
+    const status = document.createElement("span");
+    status.className = "job-task-status";
+    status.textContent = "Incidencia abierta";
+    top.append(titleWrap, status);
+
+    const description = document.createElement("p");
+    description.textContent = task.description;
+    const progressMeta = document.createElement("div");
+    progressMeta.className = "job-task-progress-meta";
+    const progressLabel = document.createElement("span");
+    progressLabel.textContent = "Trabajo comunitario";
+    const progressCount = document.createElement("strong");
+    progressCount.textContent = task.completedWork + " / " + task.requiredWork + " aportaciones";
+    progressMeta.append(progressLabel, progressCount);
+
+    const track = document.createElement("div");
+    track.className = "job-task-progress";
+    const fill = document.createElement("div");
+    fill.style.width = Math.max(0, Math.min(100, task.progressPercent || 0)) + "%";
+    track.append(fill);
+
+    const bottom = document.createElement("div");
+    bottom.className = "job-task-bottom";
+    const reason = document.createElement("small");
+    reason.textContent = task.reason;
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "job-task-action";
+    action.disabled = !task.canContribute;
+    action.textContent = task.canContribute ? "Aportar trabajo" : "No disponible";
+    if (task.canContribute) {
+      action.addEventListener("click", () => contributeToServiceTask(task.id, action));
+    }
+    bottom.append(reason, action);
+    card.append(top, description, progressMeta, track, bottom);
+    list.append(card);
+  });
+}
+
+async function contributeToServiceTask(incidentId, button) {
+  button.disabled = true;
+  $("#job-task-feedback").style.color = "var(--muted)";
+  $("#job-task-feedback").textContent = "Registrando tu aportación...";
+  try {
+    const result = await api("/api/jobs/tasks/" + encodeURIComponent(incidentId) + "/work", {
+      method: "POST"
+    });
+    await Promise.allSettled([loadJobs(), loadServices()]);
+    $("#job-task-feedback").style.color = "var(--mint)";
+    $("#job-task-feedback").textContent = result.resolved
+      ? "¡Reparación completada! El servicio ha sido restablecido para todos los ciudadanos de la localidad."
+      : "Aportación registrada: " + result.completedWork + " de " + result.requiredWork + ". Finaliza el turno y vuelve a trabajar para aportar otra vez.";
+  } catch (error) {
+    $("#job-task-feedback").style.color = "var(--danger)";
+    $("#job-task-feedback").textContent = error.message || "No se pudo registrar tu aportación.";
+    button.disabled = false;
   }
 }
 
