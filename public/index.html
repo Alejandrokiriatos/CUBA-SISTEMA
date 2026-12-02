@@ -507,6 +507,35 @@
               <div class="business-stock-list" id="business-stock-list"><p class="presence-empty">Consultando existencias...</p></div>
             </section>
 
+            <section class="business-tool-card business-pos-tool hidden" id="business-pos-tool">
+              <div class="business-panel-heading">
+                <div><p class="eyebrow">PUNTO DE VENTA</p><h4>Terminal de caja</h4></div>
+                <span class="business-status-pill">Integrantes autorizados</span>
+              </div>
+              <p class="business-intro">Cobra una venta a un ciudadano de tu agenda que esté en la misma localidad. El cobro, la caja y las existencias se actualizan de forma segura.</p>
+              <form id="business-pos-form" class="business-pos-form">
+                <label>Cliente
+                  <select id="business-pos-customer" required><option value="">Selecciona un contacto conectado</option></select>
+                </label>
+                <label>Producto
+                  <select id="business-pos-product" required><option value="">Selecciona un producto publicado</option></select>
+                </label>
+                <div class="business-form-grid">
+                  <label>Cantidad
+                    <input id="business-pos-quantity" type="number" min="1" step="1" value="1" required>
+                  </label>
+                  <label>Forma de pago
+                    <select id="business-pos-payment">
+                      <option value="bank">Cuenta bancaria</option>
+                      <option value="cash">Efectivo</option>
+                    </select>
+                  </label>
+                </div>
+                <button class="primary-button" id="business-pos-submit" type="submit">Cobrar venta <span aria-hidden="true">→</span></button>
+                <p class="feedback" id="business-pos-feedback" role="status" aria-live="polite"></p>
+              </form>
+            </section>
+
             <div class="business-section-heading"><div><p class="eyebrow">PERSONAL</p><h4>Equipo de trabajo</h4></div><span class="muted" id="business-member-count">0 empleados</span></div>
             <div class="business-member-list" id="business-member-list"><p class="presence-empty">Consultando equipo...</p></div>
 
