@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   calculateBackboneWear,
   calculateCommunityEnergyLoad,
+  calculateCommunityNetworkLoad,
   calculateFuelDelivery,
   calculateFuelDepotRestock,
   calculateProviderCongestion,
@@ -247,4 +248,33 @@ test("community electric demand clamps negative counts and floors fractional cou
   assert.equal(load.activePlayerCount, 1);
   assert.equal(load.publicShopCount, 1);
   assert.equal(load.totalLoadMw, 0.147);
+});
+
+
+test("local businesses, digital businesses, active players and public shops add telecom traffic", () => {
+  const load = calculateCommunityNetworkLoad({
+    localBusinessCount: 4,
+    digitalBusinessCount: 2,
+    activePlayerCount: 25,
+    publicShopCount: 3
+  });
+  assert.equal(load.businessLoadGbps, 0.24);
+  assert.equal(load.playerLoadGbps, 0.15);
+  assert.equal(load.publicShopLoadGbps, 0.036);
+  assert.equal(load.baseLoadGbps, 0.18);
+  assert.equal(load.totalLoadGbps, 0.606);
+});
+
+test("community network load clamps invalid counts", () => {
+  const load = calculateCommunityNetworkLoad({
+    localBusinessCount: -1,
+    digitalBusinessCount: 1.8,
+    activePlayerCount: 2.9,
+    publicShopCount: -4
+  });
+  assert.equal(load.localBusinessCount, 0);
+  assert.equal(load.digitalBusinessCount, 1);
+  assert.equal(load.activePlayerCount, 2);
+  assert.equal(load.publicShopCount, 0);
+  assert.equal(load.totalLoadGbps, 0.322);
 });
