@@ -398,3 +398,42 @@ export function calculateCommunityEnergyLoad(input: CommunityEnergyLoadInput): C
     totalLoadMw: Math.round(totalLoadMw * 1000) / 1000
   };
 }
+
+
+export type CommunityNetworkLoadInput = {
+  localBusinessCount: number;
+  digitalBusinessCount: number;
+  activePlayerCount: number;
+  publicShopCount: number;
+};
+
+export type CommunityNetworkLoad = CommunityNetworkLoadInput & {
+  businessLoadGbps: number;
+  playerLoadGbps: number;
+  publicShopLoadGbps: number;
+  baseLoadGbps: number;
+  totalLoadGbps: number;
+};
+
+/** Estimates provincial data traffic from player presence and active economic entities. */
+export function calculateCommunityNetworkLoad(input: CommunityNetworkLoadInput): CommunityNetworkLoad {
+  const localBusinessCount = Math.max(0, Math.floor(clamp(input.localBusinessCount, 0, 100_000)));
+  const digitalBusinessCount = Math.max(0, Math.floor(clamp(input.digitalBusinessCount, 0, 100_000)));
+  const activePlayerCount = Math.max(0, Math.floor(clamp(input.activePlayerCount, 0, 1_000_000)));
+  const publicShopCount = Math.max(0, Math.floor(clamp(input.publicShopCount, 0, 100_000)));
+  const businessLoadGbps = localBusinessCount * 0.025 + digitalBusinessCount * 0.07;
+  const playerLoadGbps = activePlayerCount * 0.006;
+  const publicShopLoadGbps = publicShopCount * 0.012;
+  const baseLoadGbps = 0.18;
+  return {
+    localBusinessCount,
+    digitalBusinessCount,
+    activePlayerCount,
+    publicShopCount,
+    businessLoadGbps: Math.round(businessLoadGbps * 1000) / 1000,
+    playerLoadGbps: Math.round(playerLoadGbps * 1000) / 1000,
+    publicShopLoadGbps: Math.round(publicShopLoadGbps * 1000) / 1000,
+    baseLoadGbps,
+    totalLoadGbps: Math.round((baseLoadGbps + businessLoadGbps + playerLoadGbps + publicShopLoadGbps) * 1000) / 1000
+  };
+}
