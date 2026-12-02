@@ -289,7 +289,7 @@ export function calculateFuelDepotRestock(
   currentStockHours: number,
   capacityHours: number
 ): FuelDepotRestockResult {
-  const requested = Math.floor(clamp(requestedHours, 1, 240));
+  const requested = Math.floor(clamp(requestedHours, 1, 2400));
   const capacity = Math.max(0, Math.floor(clamp(capacityHours, 0, 1_000_000)));
   const stock = Math.max(0, Math.min(capacity,
     Math.floor(clamp(currentStockHours, 0, 1_000_000))
