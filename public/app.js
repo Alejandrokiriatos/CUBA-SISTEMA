@@ -68,7 +68,7 @@ function setScreen(name) {
   const available = ["home", "phone", "map", "jobs", "chat", "inventory", "profile"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
-  $(".nav-button[data-screen]").forEach((button) => {
+  $$(".nav-button[data-screen]").forEach((button) => {
     const active = button.dataset.screen === name;
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page");
