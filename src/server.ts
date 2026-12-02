@@ -11,7 +11,12 @@ import { PUBLIC_COMPANIES, findJobOffer, getJobWorkplaceInstruction, isJobWorkpl
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { PROVINCES } from "./world-data.js";
 import { weatherConditionLabel } from "./infrastructure-rules.js";
-import { calculateFuelDelivery, calculateFuelDepotRestock } from "./infrastructure-topology.js";
+import {
+  calculateDepotFuelUnload,
+  calculateFuelDelivery,
+  calculateFuelDepotRestock,
+  calculateTerminalFuelLoad
+} from "./infrastructure-topology.js";
 import { applyInfrastructureRepair, applyPreventiveInfrastructureMaintenance, initializeAllLocalityInfrastructure, processAllLocalityInfrastructure, processLocalityInfrastructure, setLocalityWeatherCondition } from "./infrastructure-simulation.js";
 import { JOB_TALENT_TREES, calculateJobProgressAward, findJobTalent, jobLevelFromXp } from "./job-talents.js";
 import { configureBusinessAutomation, createManualSupplierOrder, getActiveBusinessTalentRank, getBusinessAutomationSnapshot, hasBusinessTalent, processAllBusinessAutomations, processBusinessAutomation } from "./business-automation.js";
@@ -391,6 +396,29 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
   const alreadyDelivered = shift
     ? Boolean(db.prepare("SELECT 1 FROM province_fuel_deliveries WHERE shift_id = ?").get(shift.id))
     : false;
+  const terminal = db.prepare(`SELECT id, province_id, locality_id, terminal_name, stock_hours, capacity_hours
+    FROM national_fuel_terminals WHERE id = 'terminal-importacion-matanzas'`)
+    .get() as {
+      id: string; province_id: string; locality_id: string; terminal_name: string;
+      stock_hours: number; capacity_hours: number;
+    } | undefined;
+  const atTerminal = Boolean(terminal && character.province_id === terminal.province_id
+    && character.locality_id === terminal.locality_id);
+  const cargo = db.prepare("SELECT fuel_hours FROM player_fuel_cargo WHERE character_id = ?")
+    .get(session.character.id) as { fuel_hours: number } | undefined;
+  const cargoHours = cargo?.fuel_hours ?? 0;
+  const alreadyLoadedThisShift = shift
+    ? Boolean(db.prepare("SELECT 1 FROM fuel_terminal_loads WHERE shift_id = ?").get(shift.id))
+    : false;
+  const alreadyUnloadedThisShift = shift
+    ? Boolean(db.prepare("SELECT 1 FROM fuel_depot_deliveries WHERE shift_id = ?").get(shift.id))
+    : false;
+  const loadCapacity = Math.max(0, Math.min(24, terminal?.stock_hours ?? 0, 24 - cargoHours));
+  const unloadCapacity = Math.max(0, Math.min(cargoHours, depot.capacity_hours - depot.stock_hours));
+  const canLoadCargo = Boolean(qualified && atTerminal && elapsedSeconds >= 60
+    && !alreadyLoadedThisShift && loadCapacity > 0 && travel.status !== "in_transit");
+  const canUnloadCargo = Boolean(qualified && atDepot && elapsedSeconds >= 60
+    && !alreadyUnloadedThisShift && unloadCapacity > 0 && travel.status !== "in_transit");
   const recentDeliveries = db.prepare(`SELECT d.id, d.fuel_hours, d.delivered_at, c.display_name
     FROM province_fuel_deliveries d
     JOIN characters c ON c.id = d.character_id
@@ -438,6 +466,19 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
     maxDeliveryHours,
     canDeliver,
     reason,
+    terminalName: terminal?.terminal_name ?? "Terminal no disponible",
+    terminalProvinceId: terminal?.province_id ?? null,
+    terminalLocalityId: terminal?.locality_id ?? null,
+    terminalStockHours: terminal?.stock_hours ?? 0,
+    terminalCapacityHours: terminal?.capacity_hours ?? 0,
+    atTerminal,
+    cargoHours,
+    loadCapacityHours: loadCapacity,
+    unloadCapacityHours: unloadCapacity,
+    canLoadCargo,
+    canUnloadCargo,
+    alreadyLoadedThisShift,
+    alreadyUnloadedThisShift,
     recentDeliveries: recentDeliveries.map((delivery) => ({
       id: delivery.id,
       characterName: delivery.display_name,
