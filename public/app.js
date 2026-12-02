@@ -735,6 +735,40 @@ function renderPrivateBusinessMarket() {
     && store.items.some((item) => (item.name + " " + item.description + " " + item.category).toLocaleLowerCase("es").includes(query))
   );
 
+  const purchaseHistory = $("#private-business-purchase-history");
+  purchaseHistory.replaceChildren();
+  const purchases = privateBusinessMarketData?.purchases || [];
+  if (!purchases.length) {
+    const emptyPurchase = document.createElement("p");
+    emptyPurchase.className = "presence-empty";
+    emptyPurchase.textContent = "Todavía no has comprado a negocios privados.";
+    purchaseHistory.append(emptyPurchase);
+  } else {
+    for (const purchase of purchases) {
+      const row = document.createElement("article");
+      row.className = "market-receipt";
+      const details = document.createElement("span");
+      details.className = "market-receipt-details";
+      const title = document.createElement("strong");
+      title.textContent = purchase.productName + " × " + purchase.quantity;
+      const date = new Date(purchase.createdAt);
+      const time = Number.isNaN(date.getTime())
+        ? purchase.businessName
+        : date.toLocaleString("es-ES", {
+          day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"
+        });
+      const note = document.createElement("small");
+      note.textContent = purchase.businessName + " · " + time + " · "
+        + (purchase.paymentMethod === "cash" ? "Efectivo" : "Banco");
+      const total = document.createElement("strong");
+      total.className = "market-receipt-total";
+      total.textContent = formatCUP(purchase.totalPriceCents);
+      details.append(title, note);
+      row.append(details, total);
+      purchaseHistory.append(row);
+    }
+  }
+
   if (!visibleStores.length) {
     const empty = document.createElement("p");
     empty.className = "presence-empty";
