@@ -3,7 +3,7 @@ import cookie from "@fastify/cookie";
 import fastifyStatic from "@fastify/static";
 import { resolve } from "node:path";
 import argon2 from "argon2";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { db, audit } from "./database.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 
@@ -188,6 +188,39 @@ app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/world/loc
 const PHONE_MODELS = [
   { id: "basico-01", name: "Móvil Básico", tier: "Económico", apps: ["Llamadas", "Contactos", "SMS", "Ajustes"] }
 ];
+
+type LocalityInfrastructureRow = {
+  province_id: string;
+  locality_id: string;
+  electricity_available: number;
+  mobile_network_available: number;
+  outage_reason: string;
+  updated_at: string;
+};
+
+function getLocalityInfrastructure(provinceId: string, localityId: string): LocalityInfrastructureRow {
+  let row = db.prepare("SELECT * FROM locality_infrastructure WHERE province_id = ? AND locality_id = ?")
+    .get(provinceId, localityId) as LocalityInfrastructureRow | undefined;
+  if (!row) {
+    db.prepare(`INSERT OR IGNORE INTO locality_infrastructure
+      (province_id, locality_id, electricity_available, mobile_network_available, outage_reason, updated_at)
+      VALUES (?, ?, 1, 1, '', ?)`)
+      .run(provinceId, localityId, now());
+    row = db.prepare("SELECT * FROM locality_infrastructure WHERE province_id = ? AND locality_id = ?")
+      .get(provinceId, localityId) as LocalityInfrastructureRow | undefined;
+  }
+  if (!row) throw new Error("No se pudo consultar la infraestructura de la localidad.");
+  return row;
+}
+
+function isWorldAdmin(request: { headers: Record<string, string | string[] | undefined> }): boolean {
+  const expected = process.env.WORLD_ADMIN_TOKEN;
+  const supplied = request.headers["x-world-admin-token"];
+  if (!expected || typeof supplied !== "string") return false;
+  const expectedBytes = Buffer.from(expected);
+  const suppliedBytes = Buffer.from(supplied);
+  return expectedBytes.length === suppliedBytes.length && timingSafeEqual(expectedBytes, suppliedBytes);
+}
 function updatePhoneBattery(characterId: string) {
   let phone = db.prepare("SELECT * FROM player_phones WHERE character_id = ?").get(characterId) as
     { character_id: string; model_id: string; battery_percent: number; last_battery_update: string; is_powered_on: number } | undefined;
@@ -204,11 +237,15 @@ function updatePhoneBattery(characterId: string) {
   const atStarterHome = travelStatus.status !== "in_transit"
     && character?.province_id === "la-habana"
     && character.locality_id === "centro-habana";
+  const infrastructure = character
+    ? getLocalityInfrastructure(character.province_id, character.locality_id)
+    : null;
+  const powerAvailable = Boolean(infrastructure?.electricity_available);
   const charger = db.prepare("SELECT is_charging FROM player_phone_charging WHERE character_id = ?")
     .get(characterId) as { is_charging: number } | undefined;
-  let charging = Boolean(charger?.is_charging) && Boolean(atStarterHome);
+  let charging = Boolean(charger?.is_charging) && Boolean(atStarterHome) && powerAvailable;
 
-  if (charger?.is_charging && !atStarterHome) {
+  if (charger?.is_charging && (!atStarterHome || !powerAvailable)) {
     db.prepare("UPDATE player_phone_charging SET is_charging = 0, updated_at = ? WHERE character_id = ?")
       .run(now(), characterId);
     charging = false;
@@ -235,12 +272,17 @@ function updatePhoneBattery(characterId: string) {
     battery_percent: remaining,
     is_powered_on: powered,
     is_charging: charging ? 1 : 0,
-    can_charge: Boolean(atStarterHome) && remaining < 100,
-    charge_reason: !atStarterHome
-      ? "Por ahora solo puedes cargar en tu vivienda inicial de Centro Habana."
-      : remaining >= 100
-        ? "La batería ya está al máximo."
-        : "Cargador doméstico disponible."
+    can_charge: Boolean(atStarterHome) && powerAvailable && remaining < 100,
+    power_available: powerAvailable,
+    charge_reason: travelStatus.status === "in_transit"
+      ? "No puedes cargar mientras estás viajando."
+      : !atStarterHome
+        ? "Por ahora solo puedes cargar en tu vivienda inicial de Centro Habana."
+        : !powerAvailable
+          ? "Apagón: el suministro eléctrico de tu localidad está interrumpido."
+          : remaining >= 100
+            ? "La batería ya está al máximo."
+            : "Cargador doméstico disponible."
   };
 }
 
