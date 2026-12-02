@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   calculateBackboneWear,
+  calculateCommunityEnergyLoad,
   calculateFuelDelivery,
   calculateFuelDepotRestock,
   calculateProviderCongestion,
@@ -211,4 +212,39 @@ test("preventive maintenance improves local and provincial assets with a bounded
   assert.equal(specialist.localBoostPercent, 7.5);
   assert.equal(specialist.regionalBoostPercent, 2.25);
   assert.deepEqual(excessive, specialist);
+});
+
+
+test("local businesses, digital businesses, active players and public shops add electric demand", () => {
+  const empty = calculateCommunityEnergyLoad({
+    localBusinessCount: 0,
+    digitalBusinessCount: 0,
+    activePlayerCount: 0,
+    publicShopCount: 0
+  });
+  const active = calculateCommunityEnergyLoad({
+    localBusinessCount: 4,
+    digitalBusinessCount: 2,
+    activePlayerCount: 25,
+    publicShopCount: 3
+  });
+  assert.equal(empty.totalLoadMw, 0);
+  assert.equal(active.businessLoadMw, 0.82);
+  assert.equal(active.playerLoadMw, 0.3);
+  assert.equal(active.publicShopLoadMw, 0.105);
+  assert.equal(active.totalLoadMw, 1.225);
+});
+
+test("community electric demand clamps negative counts and floors fractional counts", () => {
+  const load = calculateCommunityEnergyLoad({
+    localBusinessCount: -2,
+    digitalBusinessCount: 2.9,
+    activePlayerCount: 1.8,
+    publicShopCount: 1.4
+  });
+  assert.equal(load.localBusinessCount, 0);
+  assert.equal(load.digitalBusinessCount, 2);
+  assert.equal(load.activePlayerCount, 1);
+  assert.equal(load.publicShopCount, 1);
+  assert.equal(load.totalLoadMw, 0.147);
 });
