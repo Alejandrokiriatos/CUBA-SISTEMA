@@ -651,6 +651,8 @@ function renderPhoneApp(name) {
   $("#phone-app-info").textContent = name === "settings"
     ? "Modelo: " + phoneState.model.name + "\nBatería: " + Math.round(phoneState.batteryPercent) + "%\nEstado: " + (phoneState.poweredOn ? "encendido" : "apagado") + "\nLa energía y la cobertura serán sistemas independientes."
     : app.info;
+  $("#phone-app-launch-chat").classList.toggle("hidden", !["contacts", "messages"].includes(name));
+  $("#phone-app-launch-chat").textContent = name === "contacts" ? "Abrir agenda de contactos" : "Abrir mensajes";
   $("#phone-app-power").classList.toggle("hidden", name !== "settings");
   $("#phone-app-power").textContent = phoneState.poweredOn ? "Apagar teléfono" : "Encender teléfono";
   $("#phone-app-screen").classList.remove("hidden");
@@ -676,6 +678,12 @@ $("#phone-lock").addEventListener("click", () => {
 $("#phone-app-back").addEventListener("click", () => {
   activePhoneApp = null;
   renderPhone();
+});
+
+$("#phone-app-launch-chat").addEventListener("click", () => {
+  activePhoneApp = null;
+  renderPhone();
+  setScreen("chat");
 });
 $("#phone-lock-refresh").addEventListener("click", loadPhone);
 
