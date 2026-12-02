@@ -196,19 +196,28 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - El propietario puede retirar del equipo a trabajadores, cajeros o encargados; el titular no puede retirarse a sí mismo ni puede ser retirado.
 - Los aportes y gastos se registran en un libro de movimientos empresarial y usan idempotencia para evitar dobles cargos.
 - Las comprobaciones de permisos y fondos se ejecutan en el servidor; un empleado no puede invitar personal ni aportar capital en nombre del propietario.
+- Inventario empresarial separado del inventario personal, con depósito de objetos desde el inventario del propietario o encargado.
+- Catálogo comercial de productos basado en objetos existentes, con precio en CUP y opción de publicar o retirar del mercado.
+- Los negocios locales aparecen en la sección “Negocios de ciudadanos” del mercado de su localidad.
+- Los compradores pueden pagar en efectivo o por banco; el servidor comprueba teléfono, red móvil, ubicación, saldo y existencias.
+- La venta reduce el stock empresarial, entrega el objeto al inventario del comprador y acredita la caja de la empresa en una transacción atómica.
+- Cada venta queda en el libro de movimientos empresarial y usa idempotencia para evitar cobros o entregas duplicados.
+- Los integrantes de una empresa no pueden comprar existencias de su propio negocio.
+- Propietario y encargado pueden administrar el stock y el catálogo; el cajero y el trabajador no pueden modificar inventario ni catálogo.
 
-**Límites actuales:** el primer negocio no vende productos ni servicios todavía. No existen caja diaria, catálogo comercial propio, inventario empresarial, nóminas privadas, permisos configurables por acción, presupuestos, sucursales ni cierre/suspensión desde la interfaz. Por ahora solo el propietario gestiona equipo y capital; los roles asignados a empleados aún no habilitan facultades operativas; el propietario conserva todas las operaciones financieras y de gestión.
+**Límites actuales:** el catálogo solo admite objetos predefinidos del juego; no hay creación libre de artículos, proveedores NPC, compras mayoristas, pedidos, entregas, impuestos, comisiones, sucursales ni caja diaria. El cajero no dispone todavía de una terminal POS propia para registrar ventas asistidas, y los roles manager/cashier/worker tienen permisos operativos limitados.
 
 ## Pruebas y verificación
 
 El flujo de CI de GitHub ejecuta:
 1. Pruebas unitarias de catálogo geográfico, búsqueda de localidades, duración de viaje y reglas de batería/carga.
-2. Prueba de integración con dos cuentas: presencia, viajes, batería/carga, apagones, contactos, mensajes, bloqueos/reportes, saldos, transferencias bancarias, inventario, entrega local de objetos, aprobación de negocios, invitaciones, permisos, aportes/gastos idempotentes y retirada de empleados.
-3. Prueba de integración de mercado local, pagos con banco/efectivo, compras idempotentes, reposición protegida y operaciones de cajero (depósitos/retiros y fallos de saldo/conectividad).
-4. Comprobación de sintaxis de `public/app.js` y `public/sw.js`.
-5. Lectura del manifest como JSON válido.
-6. Typecheck de TypeScript.
-7. Compilación del proyecto.
+2. Prueba de integración con varias cuentas: presencia, viajes, batería/carga, apagones, contactos, mensajes, bloqueos/reportes, saldos, transferencias, inventario, entregas locales, empleo y ciclo de negocios privados.
+3. Prueba de tiendas privadas: depósito idempotente de stock, publicación/retirada de productos, compras con banco y efectivo, bloqueo de auto-compra de empleados, saldo/caja, stock y entrega al inventario.
+4. Prueba del mercado público: compras comunitarias, idempotencia, reposición protegida y cajeros (depósitos/retiros y fallos de saldo/conectividad).
+5. Comprobación de sintaxis de `public/app.js` y `public/sw.js`.
+6. Lectura del manifest como JSON válido.
+7. Typecheck de TypeScript.
+8. Compilación del proyecto.
 
 Las pruebas automatizadas no sustituyen una inspección visual real en móviles ni una prueba de concurrencia a gran escala. Todavía no se ha validado la experiencia en dispositivos físicos ni se ha medido el rendimiento con muchos jugadores.
 
@@ -225,8 +234,8 @@ No es todavía un servidor público escalable. No se ha migrado a PostgreSQL ni 
 ## Próximos bloques recomendados
 
 1. Extender los cajeros a municipios secundarios y añadir límites, comisiones configurables y horarios.
-2. Completar empresas privadas: operaciones de venta, gastos, inventario empresarial, permisos por rol y nóminas privadas.
-3. Vincular negocios con el mercado local y sus proveedores, sin perder el stock compartido por localidad.
+2. Completar empresas privadas: terminal de caja para empleados, permisos granulares por acción, gastos autorizados por rol y nóminas privadas.
+3. Vincular negocios con proveedores y abastecimiento mayorista, sin perder el stock compartido por localidad.
 4. Dar uso jugable a los consumibles y herramientas del inventario.
 5. Construir el mapa geográfico real y completar las aplicaciones telefónicas pendientes.
 6. Incorporar WebSocket para mensajería/presencia y después posición/movimiento compartido.
