@@ -5,6 +5,7 @@ import {
   calculateFuelDelivery,
   calculateFuelDepotRestock,
   calculateProviderCongestion,
+  calculatePreventiveMaintenanceImpact,
   calculateDistributionHealth,
   calculateDistributionWear,
   calculatePowerDispatch,
@@ -193,4 +194,21 @@ test("truck cargo unload is bounded by the provincial depot's available storage"
   const fullDepot = calculateDepotFuelUnload(24, 720, 720);
   assert.equal(fullDepot.movedHours, 0);
   assert.equal(fullDepot.sourceRemainingHours, 24);
+});
+
+
+test("preventive maintenance improves local and provincial assets with a bounded talent bonus", () => {
+  const base = calculatePreventiveMaintenanceImpact(1);
+  const specialist = calculatePreventiveMaintenanceImpact(3);
+  const excessive = calculatePreventiveMaintenanceImpact(99);
+
+  assert.deepEqual(base, {
+    workPoints: 1,
+    localBoostPercent: 2.5,
+    regionalBoostPercent: 0.75
+  });
+  assert.equal(specialist.workPoints, 3);
+  assert.equal(specialist.localBoostPercent, 7.5);
+  assert.equal(specialist.regionalBoostPercent, 2.25);
+  assert.deepEqual(excessive, specialist);
 });
