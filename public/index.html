@@ -4,6 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#101827">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <meta name="description" content="CUBA: SISTEMA — videojuego social y económico multijugador.">
   <title>CUBA: SISTEMA</title>
   <link rel="stylesheet" href="/styles.css">
@@ -16,6 +21,7 @@
         <p class="eyebrow">SIMULACIÓN SOCIAL · MULTIJUGADOR</p>
         <h1>CUBA: SISTEMA</h1>
       </div>
+      <button class="install-button hidden" id="pwa-install" type="button">Instalar juego</button>
       <div class="server-indicator" id="server-indicator" role="status">
         <i></i><span id="server-label">Conectando</span>
       </div>
