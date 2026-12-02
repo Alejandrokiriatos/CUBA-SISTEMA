@@ -1698,6 +1698,25 @@ function renderJobTasks() {
     ? "Centro Habana · La Habana"
     : "Tu localidad";
 
+  const maintenance = jobTaskState.maintenance || {};
+  const maintenancePanel = $("#preventive-maintenance-panel");
+  maintenancePanel.classList.toggle("hidden", !maintenance.eligible);
+  if (maintenance.eligible) {
+    const isElectric = maintenance.serviceType === "electricity";
+    $("#preventive-maintenance-title").textContent = isElectric
+      ? "Mantenimiento de la red eléctrica"
+      : "Mantenimiento de antenas y fibra";
+    $("#preventive-maintenance-description").textContent = isElectric
+      ? "Refuerza subestación, alimentador, transformador y estado de la central."
+      : "Mejora la salud de la antena y el enlace provincial de datos.";
+    $("#preventive-maintenance-reason").textContent = maintenance.reason || "Consulta tu turno.";
+    const maintenanceButton = $("#preventive-maintenance-button");
+    maintenanceButton.disabled = !maintenance.canMaintain;
+    maintenanceButton.textContent = maintenance.canMaintain
+      ? "Realizar mantenimiento · +" + (maintenance.workPoints || 1) + " puntos"
+      : "No disponible";
+  }
+
   const tasks = jobTaskState.tasks || [];
   if (!tasks.length) {
     const empty = document.createElement("p");
@@ -1756,6 +1775,30 @@ function renderJobTasks() {
     card.append(top, description, progressMeta, track, bottom);
     list.append(card);
   });
+}
+
+async function performPreventiveMaintenance(button) {
+  button.disabled = true;
+  const feedback = $("#job-task-feedback");
+  feedback.style.color = "var(--muted)";
+  feedback.textContent = "Revisando y reforzando la infraestructura local...";
+  try {
+    const result = await api("/api/jobs/maintenance", { method: "POST" });
+    await Promise.allSettled([loadJobs(), loadServices()]);
+    feedback.style.color = "var(--mint)";
+    const isElectric = result.serviceType === "electricity";
+    feedback.textContent = "Mantenimiento completado: +" + result.workPoints
+      + " puntos · +" + result.localBoostPercent + "% en los equipos locales"
+      + (isElectric
+        ? " · salud de red " + result.gridHealthPercent + "%"
+        : " · antena " + result.towerHealthPercent + "% · fibra " + result.backhaulHealthPercent + "%")
+      + ". El efecto ya es compartido por la localidad.";
+  } catch (error) {
+    feedback.style.color = "var(--danger)";
+    feedback.textContent = error.message || "No se pudo completar el mantenimiento.";
+    await loadJobs();
+    button.disabled = false;
+  }
 }
 
 async function contributeToServiceTask(incidentId, button) {
@@ -2024,6 +2067,10 @@ async function submitJobApplication(jobId, companyName, jobTitle) {
 }
 
 $("#refresh-jobs").addEventListener("click", loadJobs);
+
+$("#preventive-maintenance-button").addEventListener("click", () =>
+  performPreventiveMaintenance($("#preventive-maintenance-button"))
+);
 
 $("#work-shift-action").addEventListener("click", async () => {
   const button = $("#work-shift-action");
