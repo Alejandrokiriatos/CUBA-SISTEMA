@@ -46,15 +46,17 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 ### Electricidad y red móvil — etapa 4, parcial
 - Estado persistente de electricidad y red móvil por localidad.
-- Las localidades nuevas empiezan con ambos servicios disponibles.
-- API protegida para consultar los servicios de la localidad actual.
-- Herramienta administrativa protegida para simular una interrupción o restauración de electricidad/red móvil.
-- Un apagón detiene la carga doméstica y la interfaz refleja el estado del servicio.
-- La señal del teléfono distingue conexión con el servidor y disponibilidad de la red móvil simulada.
+- Una central generadora provincial comparte capacidad y reserva de combustible entre las localidades conectadas.
+- Cada localidad tiene subestación, alimentador y transformador propios; su desgaste se calcula por tormentas y demanda.
+- El proveedor provincial de telecomunicaciones gestiona un anillo troncal de fibra, nodos de acceso, rutas locales y estaciones de radio.
+- La API consulta generación, demanda, combustible, salud de distribución, proveedor, fibra y respaldo de antena.
+- Herramientas administrativas protegidas para simular clima, servicios y reposición de combustible.
+- Un apagón detiene la carga doméstica y consume la batería de respaldo de las antenas.
+- La señal del teléfono distingue conexión con el servidor, señal móvil e internet de datos.
 
 La ruta administrativa `POST /api/admin/locality-services` solo se habilita cuando se define `WORLD_ADMIN_TOKEN` en el entorno del servidor. Exige ese valor en la cabecera `x-world-admin-token`; no se expone el control a cuentas normales.
 
-**Pendiente:** calendario y duración de apagones, generación y plantas eléctricas, baterías de respaldo, mantenimiento, empresas/jugadores proveedores, calidad de cobertura por zonas y consumo de datos.
+**Pendiente:** compra y transporte de combustible por jugadores/empresas, contratos con proveedores, varias plantas por provincia, rutas eléctricas entre provincias, tarifas de suministro y limitación real de datos por congestión.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
@@ -337,3 +339,36 @@ Se añadieron pruebas unitarias de las reglas ambientales y una interfaz para lo
 
 
 Además, cuando el suministro sigue conectado pero su estabilidad cae, el cargador doméstico mantiene la carga a menor velocidad; si se declara apagón, el cargador se desconecta.
+
+
+---
+
+## Actualización 2 de diciembre de 2026 — plantas generadoras, distribución y operadores provinciales
+
+Esta iteración convierte la electricidad y las telecomunicaciones en redes con infraestructura identificable, no solo porcentajes genéricos.
+
+### Generación eléctrica
+- Cada provincia tiene una central generadora persistente con tipo, potencia instalada (MW), estado de mantenimiento y reserva/capacidad de combustible.
+- La central calcula el despacho frente a la carga agregada estimada de las localidades conectadas.
+- El combustible se consume según la energía despachada. Por debajo de 24 horas de reserva comienza el recorte de capacidad; con el depósito vacío no hay generación térmica.
+- Una capacidad insuficiente acelera el deterioro de la estabilidad; el colapso de generación puede provocar apagón en las localidades.
+- Los operarios eléctricos, al completar reparaciones, recuperan también el estado de mantenimiento de la central.
+
+### Red de distribución local
+- Cada localidad posee una subestación, un alimentador y un transformador con salud independiente.
+- Tormentas, viento, lluvia y picos de demanda deterioran esos activos con diferentes intensidades.
+- La integridad de distribución se pondera con mayor peso del alimentador y se incorpora a la salud de la red que consulta el jugador.
+
+### Telecomunicaciones
+- Cada provincia tiene un operador de juego, un anillo troncal de fibra, capacidad agregada en Gbps y una latencia mínima de referencia.
+- Cada localidad registra su nodo de acceso, estación de radio, número de torres y distancia de la ruta de fibra.
+- El desgaste del anillo provincial afecta el enlace de retorno; puede perderse internet en varias localidades sin que todas pierdan la señal de radio.
+- La interfaz muestra capacidad del operador y una carga estimada según los ciudadanos conectados. La congestión se informa, pero aún no limita el caudal real de paquetes.
+
+### Administración y límites
+- POST /api/admin/province-power/refuel suma entre 1 y 240 horas de reserva de combustible a la central de una provincia y requiere WORLD_ADMIN_TOKEN.
+- El abastecimiento de combustible aún es administrativo: todavía no existen camiones, contratos mayoristas ni empresas de logística que lo distribuyan.
+- El modelo inicial asigna una central y un operador principal por provincia; no representa todavía las rutas físicas completas del sistema eléctrico nacional ni redundancia multioperador.
+
+### Verificación de esta iteración
+Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste de activos eléctricos, integridad de distribución y backbone de fibra. Las pruebas fueron escritas, pero todavía no se han ejecutado. Tampoco se ha ejecutado typecheck, compilación ni GitHub Actions; el estado continúa pendiente de validación en runtime y con una base SQLite migrada.
