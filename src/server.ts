@@ -2200,6 +2200,36 @@ app.post<{ Params: { businessId: string }; Body: { inviteeCharacterId?: string; 
   }
 );
 
+app.delete<{ Params: { businessId: string; memberId: string } }>(
+  "/api/businesses/:businessId/members/:memberId", async (request, reply) => {
+    const session = getSession(request.cookies[COOKIE_NAME]);
+    if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+    const { businessId, memberId } = request.params;
+    const owner = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+      .get(businessId, session.character.id) as { role: string } | undefined;
+    if (!owner || owner.role !== "owner")
+      return reply.code(403).send({ error: "Solo el propietario puede retirar personal." });
+    if (memberId === session.character.id)
+      return reply.code(409).send({ error: "No puedes retirar al propietario del negocio." });
+
+    const member = db.prepare("SELECT role, status FROM business_members WHERE business_id = ? AND character_id = ?")
+      .get(businessId, memberId) as { role: string; status: string } | undefined;
+    if (!member || member.status !== "active")
+      return reply.code(404).send({ error: "El integrante no forma parte del equipo activo." });
+    if (member.role === "owner")
+      return reply.code(409).send({ error: "El propietario no puede ser retirado del equipo." });
+
+    const updated = db.prepare("UPDATE business_members SET status = 'removed' WHERE business_id = ? AND character_id = ? AND status = 'active' AND role <> 'owner'")
+      .run(businessId, memberId);
+    if (updated.changes !== 1)
+      return reply.code(409).send({ error: "No se pudo actualizar la membresía. Actualiza el equipo e inténtalo otra vez." });
+
+    audit(session.account.id, "business.member_removed", { businessId, memberId, role: member.role });
+    return { ok: true, businessId, memberId, status: "removed" };
+  }
+);
+
 app.post<{ Params: { invitationId: string }; Body: { decision?: string } }>(
   "/api/business-invitations/:invitationId/respond", async (request, reply) => {
     const session = getSession(request.cookies[COOKIE_NAME]);
