@@ -391,6 +391,15 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
   const alreadyDelivered = shift
     ? Boolean(db.prepare("SELECT 1 FROM province_fuel_deliveries WHERE shift_id = ?").get(shift.id))
     : false;
+  const recentDeliveries = db.prepare(`SELECT d.id, d.fuel_hours, d.delivered_at, c.display_name
+    FROM province_fuel_deliveries d
+    JOIN characters c ON c.id = d.character_id
+    WHERE d.province_id = ?
+    ORDER BY d.delivered_at DESC
+    LIMIT 8`)
+    .all(character.province_id) as {
+      id: string; fuel_hours: number; delivered_at: string; display_name: string;
+    }[];
   const maxDeliveryHours = Math.max(0, Math.min(
     24, depot.stock_hours, Math.floor(plant.fuel_capacity_hours - plant.fuel_reserve_hours)
   ));
@@ -437,6 +446,12 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
     plantFuelCapacityHours: plant.fuel_capacity_hours,
     maxDeliveryHours,
     canDeliver,
+    recentDeliveries: recentDeliveries.map((delivery) => ({
+      id: delivery.id,
+      characterName: delivery.display_name,
+      fuelHours: delivery.fuel_hours,
+      deliveredAt: delivery.delivered_at
+    })),
     reason,
     recentDeliveries: recentDeliveries.map((delivery) => ({
       fuelHours: delivery.fuel_hours,
