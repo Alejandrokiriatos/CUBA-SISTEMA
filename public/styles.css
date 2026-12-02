@@ -918,3 +918,60 @@ input:focus, select:focus { border-color: var(--mint); }
 
 .contact-search-label { margin: 13px 0 4px; color: #91a5b8; font-size: 9px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
 .contact-search-label input { min-height: 39px; margin-top: 6px; padding: 9px 10px; font-size: 11px; }
+
+
+.conversation-title { min-width: 0; flex: 1; }
+.conversation-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; }
+.chat-action-button {
+  min-height: 34px;
+  padding: 7px 9px;
+  border: 1px solid #485b70;
+  border-radius: 8px;
+  background: #0c1724;
+  color: #c3d0dc;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.chat-action-button:hover { border-color: rgba(120,223,189,.4); color: var(--mint); }
+.chat-action-button.report { border-color: rgba(229,139,119,.3); color: #eaa493; }
+.chat-action-button:disabled { opacity: .45; cursor: wait; }
+.chat-compose textarea:disabled { opacity: .55; cursor: not-allowed; }
+.report-dialog {
+  width: min(100% - 28px, 430px);
+  max-width: 430px;
+  padding: 0;
+  overflow: visible;
+  border: 1px solid #3a4b60;
+  border-radius: 17px;
+  background: #142235;
+  color: var(--text);
+  box-shadow: 0 25px 90px rgba(0,0,0,.55);
+}
+.report-dialog::backdrop { background: rgba(3,8,14,.78); backdrop-filter: blur(4px); }
+.report-dialog form { padding: 22px; }
+.report-dialog-heading h3 { margin: 4px 0 7px; font-size: 22px; letter-spacing: -.04em; }
+.report-dialog-heading .muted { margin: 0 0 17px; }
+.report-dialog textarea {
+  display: block;
+  width: 100%;
+  min-height: 90px;
+  margin-top: 8px;
+  padding: 11px;
+  resize: vertical;
+  border: 1px solid #34465b;
+  border-radius: 10px;
+  background: #0b1522;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+.report-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 13px; }
+.report-dialog-actions .primary-button { width: auto; min-width: 145px; margin: 0; }
+.report-dialog-actions .secondary-button { border-color: var(--line); color: #c0ceda; }
+@media (max-width: 520px) {
+  .conversation-head { flex-wrap: wrap; }
+  .conversation-actions { width: 100%; margin-left: 0; }
+  .chat-action-button { flex: 1; }
+  .report-dialog form { padding: 17px; }
+}
