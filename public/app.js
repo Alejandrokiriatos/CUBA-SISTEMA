@@ -31,6 +31,7 @@ let phoneUnlocked = false;
 let activePhoneApp = null;
 let lastArrivalNotice = "";
 let lastKnownLocation = "";
+let pendingFuelDeliveryKey = null;
 
 const landing = $("#landing");
 const gamePanel = $("#game-panel");
@@ -288,6 +289,41 @@ async function loadInfrastructureDetails() {
     return services;
   } catch (error) {
     if (feedback) feedback.textContent = error.message || "No se pudo consultar la infraestructura.";
+    return null;
+  }
+}
+
+async function loadFuelLogistics() {
+  const button = $("#fuel-delivery-submit");
+  const feedback = $("#fuel-logistics-feedback");
+  if (feedback) feedback.textContent = "Consultando depósito y reserva provincial...";
+  try {
+    const data = await api("/api/world/fuel-logistics");
+    setInfrastructureText("fuel-logistics-role",
+      data.canDeliver ? "Transportista habilitado" : "Logística provincial");
+    setInfrastructureText("fuel-depot-stock",
+      Math.floor(data.depotStockHours ?? 0) + " / " + (data.depotCapacityHours ?? "—") + " h");
+    setInfrastructureText("fuel-plant-reserve",
+      Math.floor(data.plantFuelReserveHours ?? 0) + " / " + (data.plantFuelCapacityHours ?? "—") + " h");
+    setInfrastructureText("fuel-delivery-capacity",
+      Math.max(0, Math.floor(data.maxDeliveryHours ?? 0)) + " h por entrega");
+
+    const input = $("#fuel-delivery-hours");
+    const maximum = Math.max(1, Math.min(24, Math.floor(data.maxDeliveryHours ?? 0)));
+    input.max = String(maximum);
+    if (Number(input.value) > maximum) input.value = String(maximum);
+    if (Number(input.value) < 1 && data.maxDeliveryHours > 0) input.value = "1";
+    if (button) button.disabled = !data.canDeliver;
+    setInfrastructureText("fuel-logistics-reason", data.reason || "Estado de logística actualizado.");
+    if (feedback && !feedback.textContent.startsWith("Entrega registrada")) {
+      feedback.textContent = "";
+    }
+    return data;
+  } catch (error) {
+    if (button) button.disabled = true;
+    setInfrastructureText("fuel-logistics-role", "No disponible");
+    setInfrastructureText("fuel-logistics-reason", error.message || "No se pudo consultar la logística.");
+    if (feedback) feedback.textContent = error.message || "No se pudo consultar la logística energética.";
     return null;
   }
 }
@@ -3501,6 +3537,47 @@ $("#fuel-delivery-form")?.addEventListener("submit", async (event) => {
 });
 
 $("#services-refresh")?.addEventListener("click", () => loadInfrastructureDetails());
+$("#fuel-delivery-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = $("#fuel-delivery-submit");
+  const feedback = $("#fuel-logistics-feedback");
+  const requestedHours = Number($("#fuel-delivery-hours").value);
+  if (!Number.isSafeInteger(requestedHours) || requestedHours < 1 || requestedHours > 24) {
+    feedback.textContent = "Selecciona entre 1 y 24 horas de combustible.";
+    return;
+  }
+
+  button.disabled = true;
+  feedback.textContent = "Preparando la entrega...";
+  if (!pendingFuelDeliveryKey) {
+    pendingFuelDeliveryKey = globalThis.crypto?.randomUUID
+      ? globalThis.crypto.randomUUID()
+      : "fuel-" + Date.now() + "-" + Math.random().toString(36).slice(2);
+  }
+
+  try {
+    const result = await api("/api/jobs/fuel-delivery", {
+      method: "POST",
+      body: JSON.stringify({
+        fuelHours: requestedHours,
+        idempotencyKey: pendingFuelDeliveryKey
+      })
+    });
+    pendingFuelDeliveryKey = null;
+    feedback.textContent = "Entrega registrada: +" + result.fuelHoursDelivered
+      + " horas de reserva. " + (result.duplicate ? "La operación ya había sido procesada." : "El combustible llegó a la central.");
+    await Promise.allSettled([loadInfrastructureDetails(), loadFuelLogistics()]);
+  } catch (error) {
+    feedback.textContent = error.message || "No se pudo registrar la entrega.";
+    await loadFuelLogistics();
+  } finally {
+    button.disabled = false;
+    await loadFuelLogistics();
+  }
+});
+
+
 $("#services-alerts-refresh")?.addEventListener("click", () => loadServiceAlerts());
 $("[data-national-region]").forEach((button) => {
   button.addEventListener("click", () => {
