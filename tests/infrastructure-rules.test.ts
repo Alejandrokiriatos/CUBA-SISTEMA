@@ -153,3 +153,17 @@ test("tower backup starts draining in the same hour that an electricity outage b
   assert.equal(result.mobileNetworkAvailable, false);
   assert.equal(result.internetAvailable, false);
 });
+
+
+test("a province-wide generation collapse triggers a local electrical outage", () => {
+  const result = calculateUtilityTick(stableState, clearWeather, 1, 0);
+  assert.equal(result.electricityOutage, true);
+  assert.equal(result.electricityAvailable, false);
+});
+
+test("insufficient provincial generation accelerates grid deterioration", () => {
+  const supplied = calculateUtilityTick(stableState, clearWeather, 1, 100);
+  const constrained = calculateUtilityTick(stableState, clearWeather, 1, 45);
+  assert.ok(constrained.gridDamage > supplied.gridDamage);
+  assert.ok(constrained.gridHealthPercent < supplied.gridHealthPercent);
+});
