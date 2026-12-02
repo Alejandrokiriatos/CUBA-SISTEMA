@@ -9,6 +9,7 @@ import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
+import { PROVINCES } from "./world-data.js";
 import { weatherConditionLabel } from "./infrastructure-rules.js";
 import { calculateFuelDelivery } from "./infrastructure-topology.js";
 import { applyInfrastructureRepair, initializeAllLocalityInfrastructure, processAllLocalityInfrastructure, processLocalityInfrastructure, setLocalityWeatherCondition } from "./infrastructure-simulation.js";
@@ -357,6 +358,11 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
   if (!character)
     return reply.code(404).send({ error: "Personaje no encontrado." });
 
+  const province = PROVINCES.find((item) => item.id === character.province_id);
+  const depotLocality = province?.localities.find((item) => item.kind === "capital")
+    ?? province?.localities[0];
+  const atDepot = Boolean(depotLocality && character.locality_id === depotLocality.id);
+
   const depot = db.prepare(`SELECT depot_name, stock_hours, capacity_hours
     FROM province_fuel_depots WHERE province_id = ?`)
     .get(character.province_id) as {
@@ -410,6 +416,9 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
   return {
     provinceId: character.province_id,
     localityId: character.locality_id,
+    depotLocalityId: depotLocality?.id ?? null,
+    depotLocalityName: depotLocality?.name ?? "Depósito provincial",
+    atDepot,
     depotName: depot.depot_name,
     depotStockHours: depot.stock_hours,
     depotCapacityHours: depot.capacity_hours,
@@ -1304,6 +1313,16 @@ app.post<{ Body: {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character)
     return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const province = PROVINCES.find((item) => item.id === character.province_id);
+  const depotLocality = province?.localities.find((item) => item.kind === "capital")
+    ?? province?.localities[0];
+  if (!depotLocality || character.locality_id !== depotLocality.id) {
+    return reply.code(409).send({
+      error: "Debes estar en " + (depotLocality?.name ?? "el depósito de la capital")
+        + " para cargar y entregar combustible."
+    });
+  }
 
   const previous = db.prepare(`SELECT id, character_id, province_id, fuel_hours, delivered_at
     FROM province_fuel_deliveries WHERE idempotency_key = ?`)
