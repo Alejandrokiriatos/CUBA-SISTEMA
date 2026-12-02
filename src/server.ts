@@ -569,6 +569,16 @@ app.get("/api/presence/locality", async (request, reply) => {
   };
 });
 
+function getCommunicationBlock(firstCharacterId: string, secondCharacterId: string) {
+  const blockedByFirst = Boolean(db.prepare(`SELECT 1 FROM player_blocks
+    WHERE blocker_character_id = ? AND blocked_character_id = ?`)
+    .get(firstCharacterId, secondCharacterId));
+  const blockedBySecond = Boolean(db.prepare(`SELECT 1 FROM player_blocks
+    WHERE blocker_character_id = ? AND blocked_character_id = ?`)
+    .get(secondCharacterId, firstCharacterId));
+  return { blockedByFirst, blockedBySecond, blocked: blockedByFirst || blockedBySecond };
+}
+
 app.post<{ Params: { targetId: string } }>("/api/blocks/:targetId", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
