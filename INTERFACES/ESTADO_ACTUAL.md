@@ -191,17 +191,18 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Las invitaciones quedan pendientes hasta que el ciudadano las acepte o rechace.
 - La interfaz muestra invitaciones recibidas, miembros y rol dentro de cada negocio.
 - El propietario puede aportar capital desde su saldo bancario a la caja empresarial.
-- Los aportes se registran en un libro de movimientos empresarial y usan idempotencia para evitar dobles descuentos.
+- El propietario puede registrar gastos contra el saldo de la caja, con motivo y validación de fondos.
+- Los aportes y gastos se registran en un libro de movimientos empresarial y usan idempotencia para evitar dobles cargos.
 - Las comprobaciones de permisos y fondos se ejecutan en el servidor; un empleado no puede invitar personal ni aportar capital en nombre del propietario.
 
-**Límites actuales:** el primer negocio no vende productos ni servicios todavía. No existen gastos, caja diaria, catálogo comercial propio, inventario empresarial, nóminas privadas, permisos configurables por acción, presupuestos, sucursales ni cierre/suspensión desde la interfaz. Por ahora solo el propietario gestiona equipo y capital; los roles asignados a empleados aún no habilitan facultades operativas.
+**Límites actuales:** el primer negocio no vende productos ni servicios todavía. No existen caja diaria, catálogo comercial propio, inventario empresarial, nóminas privadas, permisos configurables por acción, presupuestos, sucursales ni cierre/suspensión desde la interfaz. Por ahora solo el propietario gestiona equipo y capital; los roles asignados a empleados aún no habilitan facultades operativas.
 
 ## Pruebas y verificación
 
 El flujo de CI de GitHub ejecuta:
 1. Pruebas unitarias de catálogo geográfico, búsqueda de localidades, duración de viaje y reglas de batería/carga.
-2. Prueba de integración con dos cuentas: presencia, viajes, batería/carga, apagones, contactos, mensajes, bloqueos/reportes, saldos, transferencias bancarias, inventario, entrega local de objetos y ciclo de solicitudes de empleo.
-3. Prueba de integración de mercado local, compras idempotentes, reposición protegida y operaciones de cajero (depósitos/retiros y fallos de saldo/conectividad).
+2. Prueba de integración con dos cuentas: presencia, viajes, batería/carga, apagones, contactos, mensajes, bloqueos/reportes, saldos, transferencias bancarias, inventario, entrega local de objetos, permisos de negocio, invitaciones y aportes/gastos idempotentes.
+3. Prueba de integración de mercado local, pagos con banco/efectivo, compras idempotentes, reposición protegida y operaciones de cajero (depósitos/retiros y fallos de saldo/conectividad).
 4. Comprobación de sintaxis de `public/app.js` y `public/sw.js`.
 5. Lectura del manifest como JSON válido.
 6. Typecheck de TypeScript.
