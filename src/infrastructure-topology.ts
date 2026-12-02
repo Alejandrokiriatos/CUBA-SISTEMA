@@ -246,3 +246,32 @@ export function calculateProviderCongestion(
     latencyPenaltyMs: Math.round(overloadPercent * 1.6)
   };
 }
+
+
+export type FuelDeliveryResult = {
+  requestedHours: number;
+  deliveredHours: number;
+  depotStockAfterHours: number;
+  plantReserveAfterHours: number;
+};
+
+/** Limits each employee delivery by cargo, depot stock and remaining plant capacity. */
+export function calculateFuelDelivery(
+  requestedHours: number,
+  depotStockHours: number,
+  plantReserveHours: number,
+  plantCapacityHours: number
+): FuelDeliveryResult {
+  const requested = Math.floor(clamp(requestedHours, 1, 24));
+  const stock = Math.max(0, Math.floor(clamp(depotStockHours, 0, 1_000_000)));
+  const reserve = Math.max(0, clamp(plantReserveHours, 0, 1_000_000));
+  const capacity = Math.max(0, clamp(plantCapacityHours, 0, 1_000_000));
+  const availableCapacity = Math.max(0, capacity - reserve);
+  const deliveredHours = Math.max(0, Math.min(requested, stock, Math.floor(availableCapacity)));
+  return {
+    requestedHours: requested,
+    deliveredHours,
+    depotStockAfterHours: stock - deliveredHours,
+    plantReserveAfterHours: Math.round((reserve + deliveredHours) * 1000) / 1000
+  };
+}
