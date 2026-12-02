@@ -99,14 +99,14 @@ export const PUBLIC_COMPANIES: PublicCompany[] = [
     id: "logistica-energetica",
     name: "Logística Energética Provincial",
     sector: "Energía y abastecimiento",
-    description: "Almacenamiento, transporte y entrega de combustible para mantener las centrales generadoras.",
-    serviceImpact: "Las entregas de combustible recuperan la reserva de las centrales y ayudan a evitar apagones.",
-    location: "Depósito energético provincial",
+    description: "Recepción de importaciones en Matanzas, transporte de combustible hacia los depósitos provinciales y abastecimiento de centrales generadoras.",
+    serviceImpact: "Las entregas de los transportistas mantienen existencias en los depósitos y permiten abastecer las centrales de cada provincia.",
+    location: "Terminal nacional de Matanzas y depósitos provinciales",
     jobs: [
       {
         id: "transportista-combustible",
         title: "Transportista de combustible",
-        description: "Recoger combustible en el depósito provincial y entregarlo a la central generadora.",
+        description: "Cargar combustible importado en el terminal de Matanzas, transportarlo hasta los depósitos provinciales y abastecer la central local.",
         salaryCentsMonthly: 510000,
         schedule: "Turnos rotativos",
         requirements: ["Licencia de transporte dentro del juego", "Responsabilidad y conocimiento de rutas"],
