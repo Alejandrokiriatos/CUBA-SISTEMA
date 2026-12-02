@@ -414,9 +414,9 @@
           <div class="economy-balance-grid">
             <article class="balance-card cash">
               <span class="balance-icon">＄</span>
-              <span class="balance-label">Efectivo · Próximamente</span>
+              <span class="balance-label">Efectivo disponible</span>
               <strong id="cash-balance">0,00 CUP</strong>
-              <small>El efectivo físico se habilitará con pagos presenciales y comercios.</small>
+              <small>Dinero físico para pagos y operaciones en cajero.</small>
             </article>
             <article class="balance-card bank">
               <span class="balance-icon">▤</span>
@@ -431,6 +431,32 @@
               <small id="bank-account-note">Datos sincronizados</small>
             </article>
           </div>
+
+          <section class="atm-panel">
+            <div class="atm-panel-heading">
+              <div><p class="eyebrow">SERVICIO FINANCIERO</p><h3>Cajero automático</h3></div>
+              <span class="atm-service-state" id="atm-service-state">Comprobando...</span>
+            </div>
+            <div class="atm-location-row">
+              <span class="atm-icon">▣</span>
+              <div><strong id="atm-location-name">Cajero de tu localidad</strong><small id="atm-location-note">Consultando disponibilidad...</small></div>
+              <button class="chat-refresh" id="refresh-atm" type="button" aria-label="Actualizar cajero">↻</button>
+            </div>
+            <form id="atm-form" class="atm-form">
+              <label>Operación
+                <select id="atm-operation">
+                  <option value="deposit">Depositar efectivo en el banco</option>
+                  <option value="withdraw">Retirar efectivo del banco</option>
+                </select>
+              </label>
+              <label>Importe (CUP)
+                <input id="atm-amount" type="number" inputmode="decimal" min="1" max="1000000" step="0.01" placeholder="0,00" required>
+              </label>
+              <button class="primary-button" id="atm-submit" type="submit">Confirmar operación <span aria-hidden="true">→</span></button>
+              <p class="feedback" id="atm-feedback" role="status" aria-live="polite"></p>
+            </form>
+            <p class="atm-requirements"><span class="note-dot"></span> Necesitas estar en la localidad del cajero, tener el teléfono encendido y disponer de red móvil. Las operaciones quedan registradas y no se duplican al reintentar.</p>
+          </section>
 
           <div class="economy-layout">
             <section class="economy-panel">
