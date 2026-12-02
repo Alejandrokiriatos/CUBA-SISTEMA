@@ -52,8 +52,12 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Inventario personal por pilas y entrega local de objetos entre contactos, con límites y protección contra duplicados.
 - Catálogo inicial de empresas públicas, solicitudes de empleo, aprobación administrativa, turnos y pagos de nómina.
 - Clima local simulado (tormenta, lluvia, calor, nubes y despejado) que afecta la demanda eléctrica, el tendido, las antenas y los enlaces de internet.
+- Una central generadora por provincia, con capacidad en MW, estado de mantenimiento y reserva de combustible; la generación compartida se compara con la demanda agregada de sus localidades.
+- Red eléctrica desglosada por localidad: subestación, alimentador y transformador con salud independiente; tormentas y sobrecargas desgastan esos activos.
+- Operadores provinciales de telecomunicaciones, anillos troncales de fibra, nodos locales, estaciones de radio y rutas de fibra hasta las antenas.
+- La falta de combustible reduce la capacidad de generación y puede provocar un apagón; la saturación estimada del proveedor se muestra junto a su capacidad.
 - Calidad de internet por localidad: modo 5G/4G/3G/EDGE/OFF, latencia, velocidad estimada y respaldo de batería de antena; puede haber señal móvil sin acceso a internet si falla el enlace de retorno.
-- Incidencias eléctricas y de telecomunicaciones que empleados cualificados pueden reparar; las mejoras profesionales aumentan su aportación.
+- Incidencias eléctricas y de telecomunicaciones que empleados cualificados pueden reparar; las mejoras profesionales aumentan su aportación. Las reparaciones eléctricas también recuperan equipos de distribución y mantenimiento de la central provincial.
 - Mercado local con inventario de tiendas compartido por localidad, pagos desde banco o efectivo y actualización transaccional del stock/inventario.
 - Negocios privados con solicitud de licencia, revisión administrativa, equipo, caja separada, inventario empresarial, catálogo de productos y ventas locales a otros ciudadanos.
 - Tiendas privadas publicadas en el mercado de la localidad; compradores pueden pagar en efectivo o banco y reciben los objetos en su inventario.
@@ -86,9 +90,10 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 
 ### Mundo y viajes
 - `GET /api/world/summary` — resumen y presencia provincial.
-- `GET /api/world/services` — clima local, electricidad, señal móvil, calidad de internet, latencia, velocidad y respaldo de antena.
+- `GET /api/world/services` — clima, estado eléctrico, despacho de la central provincial, activos de distribución, operador, fibra, nodos locales, señal e internet.
 - `POST /api/admin/locality-services` — control administrativo de servicios (requiere `WORLD_ADMIN_TOKEN`).
 - `POST /api/admin/locality-weather` — forzar clima de prueba (`clear`, `cloudy`, `rain`, `storm`, `heatwave`) durante 1-24 horas simuladas (4 por defecto), protegido por `WORLD_ADMIN_TOKEN`.
+- `POST /api/admin/province-power/refuel` — añadir de 1 a 240 horas de reserva de combustible a la central provincial: `{ "provinceId": "la-habana", "fuelHours": 48 }`; protegido por `WORLD_ADMIN_TOKEN`.
 - `GET /api/world/provinces` — catálogo de provincias y localidades.
 - `GET /api/world/location` — ubicación actual del personaje.
 - `POST /api/travel` — iniciar viaje a un destino válido.
