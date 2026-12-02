@@ -200,16 +200,19 @@ async function heartbeatPresence() {
 }
 
 function renderPresence(data) {
+  const travelling = data.scope === "travel";
   $("#presence-count").textContent = String(data.onlineCount ?? 0);
-  $("#presence-state").textContent = "Actualizado";
-  $("#presence-scope").textContent = "Tu localidad";
+  $("#presence-state").textContent = travelling ? "En viaje" : "Actualizado";
+  $("#presence-scope").textContent = travelling ? "Desplazamiento" : "Tu localidad";
   const list = $("#players-list");
   list.replaceChildren();
 
   if (!data.players?.length) {
     const empty = document.createElement("p");
     empty.className = "presence-empty";
-    empty.textContent = "Todavía no hay ciudadanos conectados en esta localidad.";
+    empty.textContent = travelling
+      ? "Durante el viaje no apareces en la lista de una localidad. Volverás a aparecer al llegar."
+      : "Todavía no hay ciudadanos conectados en esta localidad.";
     list.append(empty);
   } else {
     for (const player of data.players) {
@@ -229,7 +232,9 @@ function renderPresence(data) {
     }
   }
 
-  $("#presence-note").textContent = "La lista incluye ciudadanos con sesión activa que han enviado una señal al servidor en los últimos 45 segundos. Se limita a tu localidad actual.";
+  $("#presence-note").textContent = travelling
+    ? "La presencia local se pausa mientras estás en tránsito. La batería tampoco puede conectarse al cargador de casa durante un viaje."
+    : "La lista incluye ciudadanos con sesión activa que han enviado una señal al servidor en los últimos 45 segundos. Se limita a tu localidad actual.";
 }
 
 async function syncPresence() {
