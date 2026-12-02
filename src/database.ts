@@ -324,6 +324,54 @@ db.exec(`
     PRIMARY KEY (province_id, locality_id)
   );
 
+  CREATE TABLE IF NOT EXISTS province_power_systems (
+    province_id TEXT PRIMARY KEY,
+    plant_name TEXT NOT NULL,
+    plant_type TEXT NOT NULL CHECK (plant_type IN ('termica-mixta', 'diesel-hibrida')),
+    capacity_mw REAL NOT NULL CHECK (capacity_mw > 0),
+    condition_percent REAL NOT NULL DEFAULT 94 CHECK (condition_percent BETWEEN 0 AND 100),
+    fuel_reserve_hours REAL NOT NULL DEFAULT 180 CHECK (fuel_reserve_hours >= 0),
+    fuel_capacity_hours REAL NOT NULL DEFAULT 240 CHECK (fuel_capacity_hours > 0),
+    last_simulated_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS locality_grid_topology (
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    substation_name TEXT NOT NULL,
+    feeder_name TEXT NOT NULL,
+    transformer_name TEXT NOT NULL,
+    base_load_mw REAL NOT NULL CHECK (base_load_mw > 0),
+    substation_health_percent REAL NOT NULL DEFAULT 95 CHECK (substation_health_percent BETWEEN 0 AND 100),
+    feeder_health_percent REAL NOT NULL DEFAULT 94 CHECK (feeder_health_percent BETWEEN 0 AND 100),
+    transformer_health_percent REAL NOT NULL DEFAULT 96 CHECK (transformer_health_percent BETWEEN 0 AND 100),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (province_id, locality_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS province_telecom_networks (
+    province_id TEXT PRIMARY KEY,
+    provider_name TEXT NOT NULL,
+    backbone_name TEXT NOT NULL,
+    capacity_gbps REAL NOT NULL CHECK (capacity_gbps > 0),
+    latency_floor_ms INTEGER NOT NULL CHECK (latency_floor_ms BETWEEN 5 AND 200),
+    backbone_health_percent REAL NOT NULL DEFAULT 96 CHECK (backbone_health_percent BETWEEN 0 AND 100),
+    last_simulated_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS locality_telecom_topology (
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    access_node_name TEXT NOT NULL,
+    tower_name TEXT NOT NULL,
+    fiber_route_km REAL NOT NULL CHECK (fiber_route_km >= 0),
+    tower_count INTEGER NOT NULL DEFAULT 1 CHECK (tower_count BETWEEN 1 AND 10),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (province_id, locality_id)
+  );
+
   CREATE INDEX IF NOT EXISTS idx_locality_utility_simulation
     ON locality_utility_metrics(last_simulated_at);
 
