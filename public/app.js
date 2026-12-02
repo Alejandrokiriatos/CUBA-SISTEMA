@@ -13,6 +13,7 @@ let selectedContactId = null;
 let lastPresenceData = null;
 let marketData = null;
 let marketWallet = null;
+let privateBusinessMarketData = null;
 let businessState = null;
 let pendingBusinessCapitalKey = null;
 let pendingBusinessStockKey = null;
@@ -684,6 +685,8 @@ function renderMarket() {
     shopList.append(empty);
   }
 
+  renderPrivateBusinessMarket();
+
   const history = $("#market-purchase-history");
   history.replaceChildren();
   if (!marketData.purchases?.length) {
@@ -717,17 +720,119 @@ function renderMarket() {
   }
 }
 
+function renderPrivateBusinessMarket() {
+  const list = $("#business-market-list");
+  list.replaceChildren();
+  const stores = privateBusinessMarketData?.stores || [];
+  const query = $("#market-search").value.trim().toLocaleLowerCase("es");
+  const selectedShop = $("#market-shop-filter").value || "all";
+  const visibleStores = stores.filter((store) =>
+    (selectedShop === "all" || selectedShop === "business:" + store.businessId)
+    && store.items.some((item) => (item.name + " " + item.description + " " + item.category).toLocaleLowerCase("es").includes(query))
+  );
+
+  if (!visibleStores.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = query
+      ? "No hay negocios con productos que coincidan con esa búsqueda."
+      : "Todavía no hay negocios ciudadanos con productos publicados en tu localidad.";
+    list.append(empty);
+    return;
+  }
+
+  const networkOk = Boolean(privateBusinessMarketData.mobileNetworkAvailable);
+  const phoneOk = Boolean(phoneState?.poweredOn && phoneState?.batteryPercent > 0);
+  for (const store of visibleStores) {
+    const products = store.items.filter((item) =>
+      (item.name + " " + item.description + " " + item.category).toLocaleLowerCase("es").includes(query)
+    );
+    const section = document.createElement("section");
+    section.className = "market-shop-card business-store-card";
+    const heading = document.createElement("div");
+    heading.className = "market-shop-heading";
+    const titleWrap = document.createElement("div");
+    const name = document.createElement("h3");
+    name.textContent = store.name;
+    const description = document.createElement("small");
+    description.textContent = store.description || "Negocio local de ciudadanos";
+    titleWrap.append(name, description);
+    const count = document.createElement("span");
+    count.textContent = store.isOwner ? "Tu negocio" : "Empresa privada";
+    heading.append(titleWrap, count);
+    section.append(heading);
+
+    const grid = document.createElement("div");
+    grid.className = "market-products-grid";
+    for (const product of products) {
+      const card = document.createElement("article");
+      card.className = "market-product-card";
+      const top = document.createElement("div");
+      top.className = "market-product-top";
+      const icon = document.createElement("span");
+      icon.className = "market-product-icon";
+      icon.textContent = product.icon || "▦";
+      const category = document.createElement("span");
+      category.className = "market-category";
+      category.textContent = product.category;
+      top.append(icon, category);
+
+      const productName = document.createElement("h4");
+      productName.textContent = product.name;
+      const productDescription = document.createElement("p");
+      productDescription.className = "market-product-description";
+      productDescription.textContent = product.description || "Producto de un negocio local.";
+      const facts = document.createElement("div");
+      facts.className = "market-product-facts";
+      const price = document.createElement("strong");
+      price.textContent = formatCUP(product.unitPriceCents);
+      const stock = document.createElement("span");
+      stock.className = product.stock > 0 ? "market-stock" : "market-stock empty";
+      stock.textContent = product.stock + " disponibles";
+      facts.append(price, stock);
+
+      const controls = document.createElement("div");
+      controls.className = "market-buy-controls";
+      const quantity = document.createElement("input");
+      quantity.type = "number";
+      quantity.min = "1";
+      quantity.max = String(Math.max(1, Math.min(product.stackLimit, product.stock)));
+      quantity.value = "1";
+      quantity.step = "1";
+      quantity.inputMode = "numeric";
+      quantity.setAttribute("aria-label", "Cantidad de " + product.name);
+      quantity.disabled = product.stock < 1 || store.isOwner;
+
+      const buy = document.createElement("button");
+      buy.type = "button";
+      buy.className = "market-buy-button";
+      buy.textContent = store.isOwner ? "Tu negocio" : product.stock > 0 ? "Comprar" : "Sin stock";
+      buy.disabled = store.isOwner || product.stock < 1 || !networkOk || !phoneOk;
+      if (!store.isOwner && product.stock > 0) {
+        buy.addEventListener("click", () => purchaseBusinessProduct(store, product, quantity, buy));
+      }
+      controls.append(quantity, buy);
+      card.append(top, productName, productDescription, facts, controls);
+      grid.append(card);
+    }
+    section.append(grid);
+    list.append(section);
+  }
+}
+
 async function loadMarket() {
   $("#market-feedback").textContent = "";
   try {
-    const [data, phone, wallet] = await Promise.all([
+    const [data, phone, wallet, privateMarket] = await Promise.all([
       api("/api/market"),
       api("/api/phone"),
-      api("/api/economy")
+      api("/api/economy"),
+      api("/api/business-market")
     ]);
     marketData = data;
     phoneState = phone;
     marketWallet = wallet;
+    privateBusinessMarketData = privateMarket;
     const filter = $("#market-shop-filter");
     const previousShop = filter.value || "all";
     filter.replaceChildren();
@@ -741,6 +846,18 @@ async function loadMarket() {
       option.textContent = shop.name;
       filter.append(option);
     });
+    const privateStores = privateMarket.stores || [];
+    if (privateStores.length) {
+      const group = document.createElement("optgroup");
+      group.label = "Negocios de ciudadanos";
+      privateStores.forEach((store) => {
+        const option = document.createElement("option");
+        option.value = "business:" + store.businessId;
+        option.textContent = store.name + (store.isOwner ? " · Tu negocio" : "");
+        group.append(option);
+      });
+      filter.append(group);
+    }
     if ([...filter.options].some((option) => option.value === previousShop)) {
       filter.value = previousShop;
     }
@@ -793,6 +910,51 @@ async function purchaseMarketProduct(product, quantityInput, button) {
   } catch (error) {
     $("#market-feedback").style.color = "var(--danger)";
     $("#market-feedback").textContent = error.message || "No se pudo completar la compra.";
+    if (!(error instanceof TypeError)) pendingMarketKeys.delete(keyId);
+    button.disabled = false;
+  }
+}
+
+async function purchaseBusinessProduct(store, product, quantityInput, button) {
+  const quantity = Number(quantityInput.value);
+  const maximum = Math.min(product.stackLimit, product.stock);
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > maximum) {
+    $("#market-feedback").textContent = "La cantidad debe estar entre 1 y " + maximum + ".";
+    return;
+  }
+
+  const paymentMethod = $("#market-payment-method").value || "bank";
+  const keyId = "business:" + store.businessId + ":" + product.itemId + ":" + quantity + ":" + paymentMethod;
+  let idempotencyKey = pendingMarketKeys.get(keyId);
+  if (!idempotencyKey) {
+    idempotencyKey = crypto.randomUUID?.()
+      || ("business-sale-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+    pendingMarketKeys.set(keyId, idempotencyKey);
+  }
+
+  button.disabled = true;
+  $("#market-feedback").style.color = "var(--muted)";
+  $("#market-feedback").textContent = "Procesando compra en " + store.name + "...";
+  try {
+    const result = await api("/api/business-market/purchase", {
+      method: "POST",
+      body: JSON.stringify({
+        businessId: store.businessId,
+        itemId: product.itemId,
+        quantity,
+        paymentMethod,
+        idempotencyKey
+      })
+    });
+    pendingMarketKeys.delete(keyId);
+    $("#market-feedback").style.color = "var(--mint)";
+    $("#market-feedback").textContent = result.replayed
+      ? "Esta compra ya estaba registrada; no se volvió a cobrar."
+      : "Compra realizada en " + store.name + " con " + (paymentMethod === "cash" ? "efectivo" : "saldo bancario") + ".";
+    await Promise.allSettled([loadMarket(), loadEconomy(), loadInventory(), loadBusinesses()]);
+  } catch (error) {
+    $("#market-feedback").style.color = "var(--danger)";
+    $("#market-feedback").textContent = error.message || "No se pudo completar la compra al negocio.";
     if (!(error instanceof TypeError)) pendingMarketKeys.delete(keyId);
     button.disabled = false;
   }
