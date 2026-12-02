@@ -737,6 +737,31 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const aliceWalletAfterExpense = await request("GET", "/api/economy", alice.cookie);
   assert.equal(aliceWalletAfterExpense.json().bankCents, 4600, "Company expenses must not debit personal funds.");
 
+  const bobCannotRemoveBusinessMember = await request(
+    "DELETE",
+    "/api/businesses/" + businessId + "/members/" + aliceId,
+    bob.cookie
+  );
+  assert.equal(bobCannotRemoveBusinessMember.statusCode, 403);
+  const ownerCannotRemoveSelf = await request(
+    "DELETE",
+    "/api/businesses/" + businessId + "/members/" + aliceId,
+    alice.cookie
+  );
+  assert.equal(ownerCannotRemoveSelf.statusCode, 409);
+
+  const ownerRemovesBob = await request(
+    "DELETE",
+    "/api/businesses/" + businessId + "/members/" + bob.session.character.id,
+    alice.cookie
+  );
+  assert.equal(ownerRemovesBob.statusCode, 200, ownerRemovesBob.body);
+  const teamAfterRemoval = await request("GET", "/api/businesses", alice.cookie);
+  assert.equal(teamAfterRemoval.json().businesses[0].members.length, 1);
+  assert.equal(teamAfterRemoval.json().businesses[0].members[0].role, "owner");
+  const bobAfterBusinessRemoval = await request("GET", "/api/businesses", bob.cookie);
+  assert.equal(bobAfterBusinessRemoval.json().businesses.length, 0);
+
   // Job applications are stored and only the protected employer review can activate a position.
   const aliceJobApplication = await request("POST", "/api/jobs/apply", alice.cookie, {
     jobId: "operario-electrico",
