@@ -1,0 +1,22 @@
+{
+  "id": "/",
+  "name": "CUBA: SISTEMA",
+  "short_name": "CUBA SISTEMA",
+  "description": "Un país compartido donde las decisiones de los jugadores dejan huella.",
+  "lang": "es",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0a111d",
+  "theme_color": "#101827",
+  "categories": ["games", "social"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
