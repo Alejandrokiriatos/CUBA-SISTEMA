@@ -165,3 +165,29 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_player_reports_status_created
     ON player_reports(status, created_at);
 `);
+
+
+// Personal wallets and an immutable transaction ledger. Amounts are integer centavos.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_wallets (
+    character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    cash_cents INTEGER NOT NULL DEFAULT 0 CHECK (cash_cents >= 0),
+    bank_cents INTEGER NOT NULL DEFAULT 0 CHECK (bank_cents >= 0),
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS economy_transactions (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL CHECK (kind IN ('transfer', 'grant')),
+    sender_character_id TEXT REFERENCES characters(id),
+    recipient_character_id TEXT NOT NULL REFERENCES characters(id),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_economy_transactions_sender
+    ON economy_transactions(sender_character_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_economy_transactions_recipient
+    ON economy_transactions(recipient_character_id, created_at);
+`);
