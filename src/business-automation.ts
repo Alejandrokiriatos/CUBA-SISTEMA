@@ -150,7 +150,9 @@ function processOneSimulationHour(
 
       for (const product of currentProducts) {
         if (product.quantity > settings.restock_threshold) continue;
-        const unitCost = calculateWholesaleUnitCost(product.unit_price_cents, wholesaleDiscountRank);
+        const supplierProduct = findMarketProduct(product.item_id);
+        if (!supplierProduct) continue;
+        const unitCost = calculateWholesaleUnitCost(supplierProduct.unitPriceCents, wholesaleDiscountRank);
         const affordable = Math.floor(
           (db.prepare("SELECT balance_cents FROM business_wallets WHERE business_id = ?")
             .get(business.id) as { balance_cents: number } | undefined)?.balance_cents ?? 0
