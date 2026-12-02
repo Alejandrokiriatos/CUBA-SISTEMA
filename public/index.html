@@ -267,7 +267,11 @@
               <div class="chat-active hidden" id="chat-active">
                 <header class="conversation-head">
                   <div class="presence-avatar" id="chat-contact-avatar">CS</div>
-                  <div><strong id="chat-contact-name">Contacto</strong><small id="chat-contact-status">Conectando...</small></div>
+                  <div class="conversation-title"><strong id="chat-contact-name">Contacto</strong><small id="chat-contact-status">Conectando...</small></div>
+                  <div class="conversation-actions">
+                    <button type="button" class="chat-action-button" id="chat-block">Bloquear</button>
+                    <button type="button" class="chat-action-button report" id="chat-report">Reportar</button>
+                  </div>
                 </header>
                 <div class="chat-messages" id="chat-messages" role="log" aria-live="polite" aria-relevant="additions"></div>
                 <form id="chat-form" class="chat-compose">
@@ -280,6 +284,33 @@
             </section>
           </div>
         </section>
+
+        <dialog class="report-dialog" id="report-dialog" aria-labelledby="report-title">
+          <form id="report-form">
+            <div class="report-dialog-heading">
+              <p class="eyebrow">SEGURIDAD DE LA COMUNIDAD</p>
+              <h3 id="report-title">Reportar ciudadano</h3>
+              <p class="muted">El equipo de moderación recibirá este reporte para revisarlo.</p>
+            </div>
+            <label>Motivo
+              <select id="report-reason" required>
+                <option value="spam">Spam o mensajes masivos</option>
+                <option value="harassment">Acoso o amenazas</option>
+                <option value="impersonation">Suplantación de identidad</option>
+                <option value="cheating">Trampas o explotación de errores</option>
+                <option value="other">Otro motivo</option>
+              </select>
+            </label>
+            <label>Detalles (opcional)
+              <textarea id="report-description" rows="3" maxlength="500" placeholder="Describe brevemente lo ocurrido..."></textarea>
+            </label>
+            <p class="feedback" id="report-feedback" role="status" aria-live="polite"></p>
+            <div class="report-dialog-actions">
+              <button type="button" class="secondary-button" id="report-cancel">Cancelar</button>
+              <button type="submit" class="primary-button" id="report-submit">Enviar reporte <span aria-hidden="true">→</span></button>
+            </div>
+          </form>
+        </dialog>
 
         <section class="game-screen hidden" id="screen-inventory">
           <div class="coming-soon"><span class="coming-icon">▤</span><p class="eyebrow">ETAPA 6</p><h2>Inventario y economía</h2><p>El inventario personal, la billetera, el banco y las transacciones se construirán con validación autoritativa del servidor.</p><span class="stage-tag">MÓDULO AÚN NO ACTIVO</span></div>
