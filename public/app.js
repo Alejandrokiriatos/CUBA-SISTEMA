@@ -4,6 +4,9 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 let authMode = "login";
 let worldCatalog = [];
 let activeRegion = "occidente";
+let nationalInfrastructureData = [];
+let nationalInfrastructureRegion = "all";
+let activeInfrastructureProvinceId = "";
 let mobileNetworkAvailable = null;
 let internetAvailable = null;
 let networkQualityPercent = null;
@@ -207,6 +210,7 @@ async function loadInfrastructureDetails() {
   if (feedback) feedback.textContent = "Actualizando indicadores de infraestructura...";
   try {
     const services = await api("/api/world/services");
+    activeInfrastructureProvinceId = services.provinceId || "";
     const locationLabel = $("#home-location").textContent || "Tu localidad";
     setInfrastructureText("services-location", locationLabel);
 
@@ -279,6 +283,7 @@ async function loadInfrastructureDetails() {
       services.environmentalImpact || "Las condiciones del entorno afectan los servicios.");
     if (feedback) feedback.textContent = "Datos del servidor actualizados.";
     loadServiceAlerts();
+    loadNationalInfrastructure();
     return services;
   } catch (error) {
     if (feedback) feedback.textContent = error.message || "No se pudo consultar la infraestructura.";
@@ -355,6 +360,130 @@ async function loadServiceAlerts() {
     message.className = "presence-empty";
     message.textContent = error.message || "No se pudieron consultar las incidencias.";
     list.append(message);
+  }
+}
+
+function renderNationalInfrastructure() {
+  const container = $("#national-province-grid");
+  if (!container) return;
+  container.replaceChildren();
+  const provinces = nationalInfrastructureRegion === "all"
+    ? nationalInfrastructureData
+    : nationalInfrastructureData.filter((province) => province.region === nationalInfrastructureRegion);
+
+  if (!provinces.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "No hay provincias disponibles en esta región.";
+    container.append(empty);
+    return;
+  }
+
+  provinces.forEach((province) => {
+    const card = document.createElement("details");
+    card.className = "national-province-card";
+    card.open = province.id === activeInfrastructureProvinceId;
+
+    const summary = document.createElement("summary");
+    const titleWrap = document.createElement("div");
+    titleWrap.className = "national-province-title";
+    const title = document.createElement("strong");
+    title.textContent = province.name;
+    const region = document.createElement("small");
+    region.textContent = province.region === "occidente" ? "Occidente"
+      : province.region === "centro" ? "Centro" : "Oriente";
+    titleWrap.append(title, region);
+
+    const counts = document.createElement("span");
+    counts.className = "national-province-counts";
+    counts.textContent = "Luz " + province.electricityOnline + "/" + province.localityCount
+      + " · Internet " + province.internetOnline + "/" + province.localityCount;
+    summary.append(titleWrap, counts);
+    card.append(summary);
+
+    const systems = document.createElement("div");
+    systems.className = "national-province-systems";
+    const power = province.powerSystem || {};
+    const provider = province.telecomProvider || {};
+    const powerLine = document.createElement("p");
+    powerLine.textContent = (power.plantName || "Central provincial")
+      + " · generación " + Math.round(power.supplyPercent ?? 0) + "% · combustible "
+      + Math.floor(power.fuelReserveHours ?? 0) + " h";
+    const telecomLine = document.createElement("p");
+    telecomLine.textContent = (provider.name || "Operador provincial")
+      + " · fibra " + Math.round(provider.backboneHealthPercent ?? 0) + "%";
+    systems.append(powerLine, telecomLine);
+    card.append(systems);
+
+    const localityList = document.createElement("div");
+    localityList.className = "national-locality-list";
+    (province.localities || []).forEach((locality) => {
+      const row = document.createElement("div");
+      row.className = "national-locality-row";
+      const name = document.createElement("span");
+      name.className = "national-locality-name";
+      name.textContent = locality.name;
+
+      const statuses = document.createElement("span");
+      statuses.className = "national-locality-statuses";
+      const powerStatus = document.createElement("span");
+      powerStatus.className = "national-status-pill " + (locality.electricityAvailable ? "online" : "offline");
+      powerStatus.textContent = locality.electricityAvailable ? "Luz" : "Sin luz";
+      const internetStatus = document.createElement("span");
+      internetStatus.className = "national-status-pill " + (locality.internetAvailable ? "online" : "offline");
+      internetStatus.textContent = locality.internetAvailable
+        ? locality.networkMode || "Internet"
+        : "Sin internet";
+      statuses.append(powerStatus, internetStatus);
+      row.append(name, statuses);
+
+      if (locality.outageReason) {
+        const reason = document.createElement("small");
+        reason.className = "national-locality-reason";
+        reason.textContent = locality.outageReason;
+        row.append(reason);
+      }
+      localityList.append(row);
+    });
+    card.append(localityList);
+    container.append(card);
+  });
+}
+
+async function loadNationalInfrastructure() {
+  const container = $("#national-province-grid");
+  if (!container) return;
+  if (!nationalInfrastructureData.length) {
+    container.replaceChildren();
+    const loading = document.createElement("p");
+    loading.className = "presence-empty";
+    loading.textContent = "Consultando estado nacional de los servicios...";
+    container.append(loading);
+  }
+  try {
+    const data = await api("/api/world/infrastructure-overview");
+    nationalInfrastructureData = Array.isArray(data.provinces) ? data.provinces : [];
+    const summary = data.summary || {};
+    setInfrastructureText("national-province-count", summary.provinceCount ?? "—");
+    setInfrastructureText("national-electricity-count",
+      (summary.electricityOnline ?? "—") + " / " + (summary.localityCount ?? "—"));
+    setInfrastructureText("national-internet-count",
+      (summary.internetOnline ?? "—") + " / " + (summary.localityCount ?? "—"));
+    setInfrastructureText("national-electricity-outages", summary.electricityOutages ?? "—");
+    setInfrastructureText("national-services-updated",
+      "Actualizado " + new Date(data.updatedAt || Date.now()).toLocaleTimeString("es-ES", {
+        hour: "2-digit", minute: "2-digit"
+      }));
+    renderNationalInfrastructure();
+  } catch (error) {
+    if (container) {
+      container.replaceChildren();
+      const message = document.createElement("p");
+      message.className = "presence-empty";
+      message.textContent = error.message || "No se pudo consultar el estado nacional.";
+      container.append(message);
+    }
+    setInfrastructureText("national-services-updated", "Sin conexión");
   }
 }
 
@@ -3313,6 +3442,17 @@ function updateDeviceClock() {
 
 $("#services-refresh")?.addEventListener("click", () => loadInfrastructureDetails());
 $("#services-alerts-refresh")?.addEventListener("click", () => loadServiceAlerts());
+$("[data-national-region]").forEach((button) => {
+  button.addEventListener("click", () => {
+    nationalInfrastructureRegion = button.dataset.nationalRegion || "all";
+    $("[data-national-region]").forEach((item) => {
+      const active = item === button;
+      item.classList.toggle("active", active);
+      item.setAttribute("aria-pressed", String(active));
+    });
+    renderNationalInfrastructure();
+  });
+});
 
 $("#save-name").addEventListener("click", async () => {
   const feedback = $("#profile-feedback");
