@@ -738,6 +738,198 @@ app.get("/api/jobs", async (request, reply) => {
   };
 });
 
+app.get("/api/jobs/tasks", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const travel = refreshTravel(session.character.id);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const employment = db.prepare("SELECT company_id, job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { company_id: string; job_id: string } | undefined;
+  const shift = db.prepare("SELECT id, job_id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { id: string; job_id: string } | undefined;
+
+  const rows = db.prepare(`SELECT id, province_id, locality_id, service_type, title, description,
+      required_work, completed_work, status, created_at
+    FROM locality_service_incidents
+    WHERE province_id = ? AND locality_id = ? AND status = 'open'
+    ORDER BY created_at ASC`)
+    .all(character.province_id, character.locality_id) as {
+      id: string; province_id: string; locality_id: string; service_type: string;
+      title: string; description: string; required_work: number; completed_work: number;
+      status: string; created_at: string;
+    }[];
+
+  return {
+    locality: { provinceId: character.province_id, localityId: character.locality_id },
+    inTransit: travel.status === "in_transit",
+    employment: employment ? { jobId: employment.job_id, companyId: employment.company_id } : null,
+    activeShiftId: shift?.id ?? null,
+    tasks: rows.map((incident) => {
+      const expectedService = employment?.job_id === "operario-electrico" ? "electricity"
+        : employment?.job_id === "tecnico-telecom" ? "mobile_network" : null;
+      const matchingJob = expectedService === incident.service_type;
+      const contributed = shift
+        ? Boolean(db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?")
+            .get(shift.id))
+        : false;
+      const canContribute = Boolean(shift) && matchingJob && !contributed && travel.status !== "in_transit";
+      const reason = travel.status === "in_transit"
+        ? "No puedes trabajar mientras viajas."
+        : !employment
+          ? "Necesitas un empleo activo."
+          : !matchingJob
+            ? "Tu puesto no está asignado a esta reparación."
+            : !shift
+              ? "Comienza un turno para aportar trabajo."
+              : contributed
+                ? "Ya has contribuido durante este turno."
+                : "Puedes aportar un punto de trabajo.";
+      return {
+        id: incident.id,
+        serviceType: incident.service_type,
+        title: incident.title,
+        description: incident.description,
+        completedWork: incident.completed_work,
+        requiredWork: incident.required_work,
+        progressPercent: Math.min(100, Math.round(incident.completed_work / incident.required_work * 100)),
+        status: incident.status,
+        createdAt: incident.created_at,
+        canContribute,
+        reason
+      };
+    })
+  };
+});
+
+app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const incidentId = request.params.incidentId;
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes aportar trabajo mientras estás viajando." });
+
+  const employment = db.prepare("SELECT company_id, job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { company_id: string; job_id: string } | undefined;
+  if (!employment) return reply.code(409).send({ error: "Necesitas un empleo activo para reparar servicios." });
+
+  const shift = db.prepare("SELECT id, started_at, job_id, status FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { id: string; started_at: string; job_id: string; status: string } | undefined;
+  if (!shift) return reply.code(409).send({ error: "Debes tener un turno activo para aportar trabajo." });
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - new Date(shift.started_at).getTime()) / 1000));
+  if (elapsedSeconds < 60)
+    return reply.code(409).send({ error: "Debes completar al menos un minuto de turno antes de aportar trabajo." });
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const expectedService = employment.job_id === "operario-electrico" ? "electricity"
+    : employment.job_id === "tecnico-telecom" ? "mobile_network" : null;
+  if (!expectedService)
+    return reply.code(403).send({ error: "Tu puesto actual no está habilitado para reparar estos servicios." });
+
+  const contributionId = randomUUID();
+  const createdAt = now();
+  let result: { completedWork: number; requiredWork: number; resolved: boolean; serviceType: string };
+
+  try {
+    const contribute = db.transaction(() => {
+      const activeShift = db.prepare("SELECT id, job_id, status FROM player_work_shifts WHERE id = ? AND character_id = ?")
+        .get(shift.id, session.character!.id) as { id: string; job_id: string; status: string } | undefined;
+      if (!activeShift || activeShift.status !== "active" || activeShift.job_id !== employment.job_id)
+        throw new Error("SHIFT_NOT_ACTIVE");
+
+      const duplicate = db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?")
+        .get(shift.id);
+      if (duplicate) throw new Error("SHIFT_ALREADY_CONTRIBUTED");
+
+      const incident = db.prepare(`SELECT id, province_id, locality_id, service_type,
+          required_work, completed_work, status
+        FROM locality_service_incidents WHERE id = ?`)
+        .get(incidentId) as {
+          id: string; province_id: string; locality_id: string; service_type: string;
+          required_work: number; completed_work: number; status: string;
+        } | undefined;
+      if (!incident || incident.status !== "open") throw new Error("INCIDENT_NOT_OPEN");
+      if (incident.province_id !== character.province_id || incident.locality_id !== character.locality_id)
+        throw new Error("INCIDENT_DIFFERENT_LOCALITY");
+      if (incident.service_type !== expectedService)
+        throw new Error("JOB_NOT_QUALIFIED");
+
+      db.prepare(`INSERT INTO player_work_contributions
+        (id, shift_id, incident_id, character_id, work_points, created_at)
+        VALUES (?, ?, ?, ?, 1, ?)`)
+        .run(contributionId, shift.id, incident.id, session.character!.id, createdAt);
+
+      db.prepare(`UPDATE locality_service_incidents
+        SET completed_work = MIN(required_work, completed_work + 1)
+        WHERE id = ? AND status = 'open'`)
+        .run(incident.id);
+
+      const updated = db.prepare("SELECT completed_work, required_work, service_type FROM locality_service_incidents WHERE id = ?")
+        .get(incident.id) as { completed_work: number; required_work: number; service_type: string };
+      let resolved = false;
+      if (updated.completed_work >= updated.required_work) {
+        const resolution = db.prepare("UPDATE locality_service_incidents SET status = 'resolved', resolved_at = ? WHERE id = ? AND status = 'open'")
+          .run(createdAt, incident.id);
+        if (resolution.changes === 1) {
+          const services = getLocalityInfrastructure(incident.province_id, incident.locality_id);
+          if (updated.service_type === "electricity") {
+            const bothAvailable = Boolean(services.mobile_network_available);
+            db.prepare("UPDATE locality_infrastructure SET electricity_available = 1, outage_reason = ?, updated_at = ? WHERE province_id = ? AND locality_id = ?")
+              .run(bothAvailable ? "" : services.outage_reason, createdAt, incident.province_id, incident.locality_id);
+          } else {
+            const bothAvailable = Boolean(services.electricity_available);
+            db.prepare("UPDATE locality_infrastructure SET mobile_network_available = 1, outage_reason = ?, updated_at = ? WHERE province_id = ? AND locality_id = ?")
+              .run(bothAvailable ? "" : services.outage_reason, createdAt, incident.province_id, incident.locality_id);
+          }
+          resolved = true;
+        }
+      }
+      return {
+        completedWork: updated.completed_work,
+        requiredWork: updated.required_work,
+        resolved,
+        serviceType: updated.service_type
+      };
+    });
+    result = contribute();
+  } catch (error) {
+    if (error instanceof Error && error.message === "SHIFT_NOT_ACTIVE")
+      return reply.code(409).send({ error: "Tu turno ya no está activo." });
+    if (error instanceof Error && error.message === "SHIFT_ALREADY_CONTRIBUTED")
+      return reply.code(409).send({ error: "Ya aportaste trabajo durante este turno. Finalízalo y comienza otro para volver a ayudar." });
+    if (error instanceof Error && error.message === "INCIDENT_NOT_OPEN")
+      return reply.code(409).send({ error: "Esta incidencia ya fue resuelta o no está disponible." });
+    if (error instanceof Error && error.message === "INCIDENT_DIFFERENT_LOCALITY")
+      return reply.code(409).send({ error: "Debes estar en la misma localidad donde ocurrió la avería." });
+    if (error instanceof Error && error.message === "JOB_NOT_QUALIFIED")
+      return reply.code(403).send({ error: "Tu empleo no está autorizado para reparar este servicio." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo registrar tu contribución." });
+  }
+
+  audit(session.account.id, "world.service_work_contributed", {
+    incidentId, contributionId, completedWork: result.completedWork, requiredWork: result.requiredWork,
+    resolved: result.resolved, serviceType: result.serviceType
+  });
+  return {
+    ok: true,
+    incidentId,
+    contributionId,
+    completedWork: result.completedWork,
+    requiredWork: result.requiredWork,
+    resolved: result.resolved,
+    serviceType: result.serviceType
+  };
+});
+
 app.post<{ Body: { jobId?: string; message?: string } }>("/api/jobs/apply", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
