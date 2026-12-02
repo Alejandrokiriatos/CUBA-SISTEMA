@@ -2355,6 +2355,103 @@ app.post<{ Params: { businessId: string }; Body: {
   }
 });
 
+app.post<{ Params: { businessId: string }; Body: {
+  amountCents?: number;
+  note?: string;
+  idempotencyKey?: string;
+} }>("/api/businesses/:businessId/expenses", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const businessId = request.params.businessId;
+  const amountCents = request.body?.amountCents;
+  const note = typeof request.body?.note === "string" ? request.body.note.trim() : "";
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+  if (!Number.isSafeInteger(amountCents) || Number(amountCents) < 1 || Number(amountCents) > 100_000_000)
+    return reply.code(400).send({ error: "El gasto debe ser un importe válido en centavos." });
+  if (note.length < 3 || note.length > 120)
+    return reply.code(400).send({ error: "Describe el gasto en entre 3 y 120 caracteres." });
+  if (suppliedKey.length < 8 || suppliedKey.length > 100)
+    return reply.code(400).send({ error: "No se pudo validar la clave del gasto." });
+
+  const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id) as { role: string } | undefined;
+  if (!membership || membership.role !== "owner")
+    return reply.code(403).send({ error: "Solo el propietario puede registrar gastos en esta versión." });
+  const business = db.prepare("SELECT status FROM player_businesses WHERE id = ?")
+    .get(businessId) as { status: string } | undefined;
+  if (!business || business.status !== "active")
+    return reply.code(404).send({ error: "El negocio no está disponible." });
+
+  const idempotencyKey = "business-expense:" + businessId + ":" + suppliedKey;
+  const previous = db.prepare("SELECT id, amount_cents, note FROM business_transactions WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; amount_cents: number; note: string } | undefined;
+  if (previous) {
+    if (previous.amount_cents !== amountCents || previous.note !== note)
+      return reply.code(409).send({ error: "La clave del gasto ya se utilizó con otros datos." });
+    const wallet = db.prepare("SELECT balance_cents FROM business_wallets WHERE business_id = ?")
+      .get(businessId) as { balance_cents: number };
+    return {
+      ok: true, replayed: true, transactionId: previous.id,
+      balanceCents: wallet.balance_cents
+    };
+  }
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes registrar gastos mientras viajas." });
+  const phone = updatePhoneBattery(session.character.id);
+  if (!phone.is_powered_on || phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para gestionar la caja." });
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+  if (!getLocalityInfrastructure(character.province_id, character.locality_id).mobile_network_available)
+    return reply.code(503).send({ error: "No hay red móvil disponible. No se ha registrado el gasto." });
+
+  const transactionId = randomUUID();
+  const createdAt = now();
+  try {
+    const registerExpense = db.transaction(() => {
+      const duplicate = db.prepare("SELECT id, amount_cents, note FROM business_transactions WHERE idempotency_key = ?")
+        .get(idempotencyKey) as { id: string; amount_cents: number; note: string } | undefined;
+      if (duplicate) {
+        if (duplicate.amount_cents !== amountCents || duplicate.note !== note)
+          throw new Error("IDEMPOTENCY_CONFLICT");
+        return duplicate.id;
+      }
+
+      const debit = db.prepare("UPDATE business_wallets SET balance_cents = balance_cents - ?, updated_at = ? WHERE business_id = ? AND balance_cents >= ?")
+        .run(amountCents, createdAt, businessId, amountCents);
+      if (debit.changes !== 1) throw new Error("INSUFFICIENT_BUSINESS_FUNDS");
+
+      db.prepare(`INSERT INTO business_transactions
+        (id, idempotency_key, business_id, actor_character_id, kind, amount_cents, note, created_at)
+        VALUES (?, ?, ?, ?, 'expense', ?, ?, ?)`)
+        .run(transactionId, idempotencyKey, businessId, session.character!.id, amountCents, note, createdAt);
+      return transactionId;
+    });
+    const committedId = registerExpense();
+    const replayed = committedId !== transactionId;
+    const wallet = db.prepare("SELECT balance_cents FROM business_wallets WHERE business_id = ?")
+      .get(businessId) as { balance_cents: number };
+    audit(session.account.id, "business.expense_registered", {
+      businessId, transactionId: committedId, amountCents, note, replayed
+    });
+    return reply.code(replayed ? 200 : 201).send({
+      ok: true, replayed, transactionId: committedId,
+      balanceCents: wallet.balance_cents, createdAt
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_BUSINESS_FUNDS")
+      return reply.code(409).send({ error: "La caja empresarial no tiene saldo suficiente para ese gasto." });
+    if (error instanceof Error && error.message === "IDEMPOTENCY_CONFLICT")
+      return reply.code(409).send({ error: "La clave del gasto ya se utilizó con otros datos." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo registrar el gasto empresarial." });
+  }
+});
+
 app.get("/api/economy", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
