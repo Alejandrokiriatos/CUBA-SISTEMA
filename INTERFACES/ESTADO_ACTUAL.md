@@ -189,14 +189,15 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - La aprobación crea la empresa, asigna al solicitante como propietario y abre una caja empresarial separada de su billetera personal.
 - El propietario puede invitar ciudadanos de su agenda como trabajadores, cajeros o encargados.
 - Las invitaciones quedan pendientes hasta que el ciudadano las acepte o rechace.
-- La interfaz muestra invitaciones recibidas, miembros y rol dentro de cada negocio.
+- El propietario puede cambiar el rol de los integrantes y retirar del equipo a cualquier miembro que no sea el titular.
+- La interfaz muestra invitaciones recibidas, miembros, selector de rol y acciones para gestionar el equipo.
 - El propietario puede aportar capital desde su saldo bancario a la caja empresarial.
 - El propietario puede registrar gastos contra el saldo de la caja, con motivo y validación de fondos.
 - El propietario puede retirar del equipo a trabajadores, cajeros o encargados; el titular no puede retirarse a sí mismo ni puede ser retirado.
 - Los aportes y gastos se registran en un libro de movimientos empresarial y usan idempotencia para evitar dobles cargos.
 - Las comprobaciones de permisos y fondos se ejecutan en el servidor; un empleado no puede invitar personal ni aportar capital en nombre del propietario.
 
-**Límites actuales:** el primer negocio no vende productos ni servicios todavía. No existen caja diaria, catálogo comercial propio, inventario empresarial, nóminas privadas, permisos configurables por acción, presupuestos, sucursales ni cierre/suspensión desde la interfaz. Por ahora solo el propietario gestiona equipo y capital; los roles asignados a empleados aún no habilitan facultades operativas.
+**Límites actuales:** el primer negocio no vende productos ni servicios todavía. No existen caja diaria, catálogo comercial propio, inventario empresarial, nóminas privadas, permisos configurables por acción, presupuestos, sucursales ni cierre/suspensión desde la interfaz. Por ahora solo el propietario gestiona equipo y capital; los roles asignados a empleados aún no habilitan facultades operativas; el propietario conserva todas las operaciones financieras y de gestión.
 
 ## Pruebas y verificación
 
