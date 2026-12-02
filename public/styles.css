@@ -1107,3 +1107,92 @@ input:focus, select:focus { border-color: var(--mint); }
 @media (min-width: 761px) {
   .shortcut-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+
+
+.inventory-object-panel {
+  margin-top: 15px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(145deg, #152538, #101c2a);
+}
+.inventory-counts { display: flex; flex-wrap: wrap; gap: 7px; color: #8fa2b5; font-size: 9px; }
+.inventory-counts span { padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: #0c1724; }
+.inventory-counts strong { color: var(--mint); font-size: 11px; }
+.inventory-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(150px, .7fr) 36px;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 14px;
+}
+.inventory-tools label { margin: 0; color: #91a5b8; font-size: 9px; }
+.inventory-tools input, .inventory-tools select { min-height: 39px; margin-top: 6px; padding: 8px 10px; font-size: 11px; }
+.inventory-tools .chat-refresh { margin-bottom: 1px; }
+.inventory-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.inventory-item-card {
+  min-width: 0;
+  display: grid;
+  gap: 9px;
+  padding: 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #0e1a28;
+}
+.inventory-item-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.inventory-item-icon {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(255,255,255,.09);
+  border-radius: 11px;
+  background: #20394c;
+  color: #a7d6ef;
+  font-size: 18px;
+  font-weight: 900;
+}
+.inventory-item-icon.consumible { background: rgba(120,223,189,.12); color: var(--mint); }
+.inventory-item-icon.herramienta { background: rgba(229,194,124,.12); color: #e5c27c; }
+.inventory-item-icon.material { background: rgba(134,173,255,.13); color: #a9c5ff; }
+.inventory-item-icon.documento { background: rgba(195,177,223,.13); color: #cfb8ef; }
+.inventory-item-quantity { color: var(--mint); font-size: 10px; font-weight: 900; }
+.inventory-item-card > strong { overflow: hidden; color: #e1e9f0; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.inventory-item-card > p { min-height: 32px; margin: 0; color: #8296aa; font-size: 9px; line-height: 1.55; }
+.inventory-item-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,.06); }
+.inventory-item-footer > small { color: #8799ab; font-size: 8px; text-transform: uppercase; }
+.inventory-select-button {
+  min-height: 28px;
+  padding: 5px 8px;
+  border: 1px solid rgba(120,223,189,.25);
+  border-radius: 7px;
+  background: rgba(23,61,56,.25);
+  color: var(--mint);
+  font-size: 8px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.inventory-select-button:disabled { border-color: var(--line); background: transparent; color: #8296aa; cursor: default; }
+.inventory-footnote { margin: 13px 0 0; color: #7f91a4; font-size: 9px; line-height: 1.5; }
+.item-transfer-panel { margin-top: 14px; }
+.inventory-transfer-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 12px;
+}
+.inventory-transfer-form label { margin: 10px 0; }
+.inventory-transfer-form input, .inventory-transfer-form select { min-height: 42px; font-size: 11px; }
+.inventory-transfer-form .primary-button { grid-column: 1 / -1; margin-top: 7px; }
+.inventory-transfer-form .feedback { grid-column: 1 / -1; }
+.inventory-object-panel + .item-transfer-panel { margin-top: 14px; }
+@media (max-width: 760px) {
+  .inventory-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 520px) {
+  .inventory-object-panel { padding: 13px; }
+  .inventory-tools { grid-template-columns: 1fr 36px; }
+  .inventory-tools label:first-child { grid-column: 1 / -1; }
+  .inventory-grid { grid-template-columns: 1fr; }
+  .inventory-transfer-form { grid-template-columns: 1fr; }
+  .inventory-transfer-form .primary-button, .inventory-transfer-form .feedback { grid-column: auto; }
+}
