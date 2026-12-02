@@ -19,7 +19,7 @@ let businessState = null;
 let pendingBusinessCapitalKey = null;
 let pendingBusinessStockKey = null;
 let pendingBusinessExpenseKey = null;
-let pendingBusinessPosKey = null;
+const pendingBusinessPosKeys = new Map();
 const pendingMarketKeys = new Map();
 let phoneState = null;
 let phoneUnlocked = false;
@@ -2011,12 +2011,14 @@ function renderBusinessPos(business) {
       ? (lastPresenceData.players || []).map((player) => player.id)
       : []
   );
-  const buyers = contacts.filter((contact) =>
-    contact.online
-    && !contact.blockedByYou
-    && !contact.blockedYou
-    && (!localPlayerIds.size || localPlayerIds.has(contact.id))
-  );
+  const buyers = lastPresenceData?.scope === "locality"
+    ? contacts.filter((contact) =>
+        contact.online
+        && !contact.blockedByYou
+        && !contact.blockedYou
+        && localPlayerIds.has(contact.id)
+      )
+    : [];
   for (const contact of buyers) {
     const option = document.createElement("option");
     option.value = contact.id;
@@ -2101,12 +2103,11 @@ $("#business-pos-form").addEventListener("submit", async (event) => {
   }
 
   const keyIdentity = [business.id, buyerCharacterId, itemId, quantity, paymentMethod].join(":");
-  if (!pendingBusinessPosKey || pendingBusinessPosKey.identity !== keyIdentity) {
-    pendingBusinessPosKey = {
-      identity: keyIdentity,
-      key: crypto.randomUUID?.()
-        || ("business-pos-" + Date.now() + "-" + Math.random().toString(36).slice(2))
-    };
+  let idempotencyKey = pendingBusinessPosKeys.get(keyIdentity);
+  if (!idempotencyKey) {
+    idempotencyKey = crypto.randomUUID?.()
+      || ("business-pos-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+    pendingBusinessPosKeys.set(keyIdentity, idempotencyKey);
   }
 
   const button = $("#business-pos-submit");
@@ -2121,10 +2122,10 @@ $("#business-pos-form").addEventListener("submit", async (event) => {
         itemId,
         quantity,
         paymentMethod,
-        idempotencyKey: pendingBusinessPosKey.key
+        idempotencyKey
       })
     });
-    pendingBusinessPosKey = null;
+    pendingBusinessPosKeys.delete(keyIdentity);
     $("#business-pos-feedback").style.color = "var(--mint)";
     $("#business-pos-feedback").textContent = result.replayed
       ? "Esta venta ya estaba registrada. No se volvió a cobrar."
@@ -2135,7 +2136,7 @@ $("#business-pos-form").addEventListener("submit", async (event) => {
   } catch (error) {
     $("#business-pos-feedback").style.color = "var(--danger)";
     $("#business-pos-feedback").textContent = error.message || "No se pudo completar la venta.";
-    if (!(error instanceof TypeError)) pendingBusinessPosKey = null;
+    if (!(error instanceof TypeError)) pendingBusinessPosKeys.delete(keyIdentity);
   } finally {
     button.disabled = false;
   }
