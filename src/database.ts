@@ -454,3 +454,57 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_business_transactions_business
     ON business_transactions(business_id, created_at);
 `);
+
+
+// Private shops: business-owned stock, public listings and auditable sales.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS business_inventory (
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (business_id, item_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_business_inventory_business
+    ON business_inventory(business_id, quantity);
+
+  CREATE TABLE IF NOT EXISTS business_products (
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL,
+    unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents > 0),
+    is_listed INTEGER NOT NULL DEFAULT 1 CHECK (is_listed IN (0, 1)),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (business_id, item_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_business_products_listed
+    ON business_products(is_listed, updated_at);
+
+  CREATE TABLE IF NOT EXISTS business_inventory_transactions (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_business_inventory_transactions_business
+    ON business_inventory_transactions(business_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS business_sales (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    buyer_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    unit_price_cents INTEGER NOT NULL CHECK (unit_price_cents > 0),
+    total_price_cents INTEGER NOT NULL CHECK (total_price_cents > 0),
+    payment_method TEXT NOT NULL CHECK (payment_method IN ('bank', 'cash')),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_business_sales_business
+    ON business_sales(business_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_business_sales_buyer
+    ON business_sales(buyer_character_id, created_at);
+`);
