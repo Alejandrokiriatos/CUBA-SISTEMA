@@ -34,6 +34,7 @@ La base SQLite local se crea en `data/cuba-sistema.sqlite`. Se puede cambiar med
 - Teléfono básico con encendido/apagado, batería persistente y carga en la vivienda inicial.
 - Servicios compartidos de electricidad y red móvil por localidad; los apagones desconectan la carga.
 - Presencia inicial de jugadores por localidad mediante señales periódicas.
+- Contactos mutuos y mensajes privados persistentes, con estados enviado/entregado/leído y dependencia de red móvil.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
 La interfaz muestra también las próximas secciones. Chat, llamadas, SMS e inventario todavía no tienen operaciones jugables.
@@ -56,6 +57,12 @@ La interfaz muestra también las próximas secciones. Chat, llamadas, SMS e inve
 - `GET /api/world/location` — ubicación actual del personaje.
 - `POST /api/travel` — iniciar viaje a un destino válido.
 - `GET /api/travel` — estado y hora estimada de llegada.
+
+### Contactos y mensajes
+- `GET /api/contacts` — lista de contactos y mensajes no leídos.
+- `POST /api/contacts` — agregar un ciudadano: `{ "targetCharacterId": "..." }`.
+- `GET /api/messages/:contactId` — leer conversación y marcar mensajes entrantes como leídos.
+- `POST /api/messages` — enviar mensaje: `{ "recipientId": "...", "text": "..." }`.
 
 ### Teléfono y presencia
 - `GET /api/phone` — modelo, batería y aplicaciones disponibles.
