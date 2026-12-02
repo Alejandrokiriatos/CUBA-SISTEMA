@@ -621,6 +621,198 @@ app.delete<{ Params: { targetId: string } }>("/api/blocks/:targetId", async (req
   return { ok: true, blocked: false };
 });
 
+app.get("/api/economy", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const wallet = ensureWallet(session.character.id);
+  const transactions = db.prepare(`SELECT t.id, t.kind, t.sender_character_id, t.recipient_character_id,
+      t.amount_cents, t.note, t.created_at,
+      sender.display_name AS sender_name,
+      recipient.display_name AS recipient_name
+    FROM economy_transactions t
+    LEFT JOIN characters sender ON sender.id = t.sender_character_id
+    JOIN characters recipient ON recipient.id = t.recipient_character_id
+    WHERE t.sender_character_id = ? OR t.recipient_character_id = ?
+    ORDER BY t.created_at DESC
+    LIMIT 30`)
+    .all(session.character.id, session.character.id) as {
+      id: string;
+      kind: string;
+      sender_character_id: string | null;
+      recipient_character_id: string;
+      amount_cents: number;
+      note: string;
+      created_at: string;
+      sender_name: string | null;
+      recipient_name: string;
+    }[];
+
+  return {
+    currency: "CUP",
+    cashCents: wallet.cash_cents,
+    bankCents: wallet.bank_cents,
+    updatedAt: wallet.updated_at,
+    transactions: transactions.map((item) => ({
+      id: item.id,
+      kind: item.kind,
+      direction: item.sender_character_id === session.character?.id ? "outgoing"
+        : item.kind === "grant" ? "credit" : "incoming",
+      otherPlayer: item.sender_character_id === session.character?.id
+        ? item.recipient_name
+        : item.sender_name || "Administración",
+      amountCents: item.amount_cents,
+      note: item.note,
+      createdAt: item.created_at
+    }))
+  };
+});
+
+app.post<{ Body: {
+  recipientId?: string;
+  amountCents?: number;
+  note?: string;
+  idempotencyKey?: string;
+} }>("/api/economy/transfer", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const recipientId = String(request.body?.recipientId ?? "").trim();
+  const amountCents = request.body?.amountCents;
+  const note = typeof request.body?.note === "string" ? request.body.note.trim() : "";
+  const idempotencyInput = String(request.body?.idempotencyKey ?? "").trim();
+
+  if (!recipientId || recipientId === session.character.id)
+    return reply.code(400).send({ error: "Selecciona un destinatario válido." });
+  if (!Number.isSafeInteger(amountCents) || Number(amountCents) < 1 || Number(amountCents) > 100_000_000)
+    return reply.code(400).send({ error: "El importe debe ser un número entero de centavos mayor que cero." });
+  if (note.length > 120)
+    return reply.code(400).send({ error: "La descripción no puede superar 120 caracteres." });
+  if (idempotencyInput.length < 8 || idempotencyInput.length > 100)
+    return reply.code(400).send({ error: "No se pudo validar la clave de la operación. Inténtalo otra vez." });
+
+  const idempotencyKey = "transfer:" + session.character.id + ":" + idempotencyInput;
+  const previous = db.prepare("SELECT id, recipient_character_id, amount_cents FROM economy_transactions WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; recipient_character_id: string; amount_cents: number } | undefined;
+  if (previous) {
+    if (previous.recipient_character_id !== recipientId || previous.amount_cents !== amountCents)
+      return reply.code(409).send({ error: "La clave de esta operación ya se utilizó con otros datos." });
+    const wallet = ensureWallet(session.character.id);
+    return {
+      ok: true, replayed: true, transactionId: previous.id,
+      amountCents: previous.amount_cents, bankCents: wallet.bank_cents
+    };
+  }
+
+  const isContact = db.prepare("SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?")
+    .get(session.character.id, recipientId);
+  if (!isContact) return reply.code(403).send({ error: "Solo puedes transferir a un ciudadano de tu agenda." });
+  if (getCommunicationBlock(session.character.id, recipientId).blocked)
+    return reply.code(403).send({ error: "No puedes transferir a un ciudadano con comunicación restringida." });
+  const recipient = db.prepare("SELECT id FROM characters WHERE id = ?").get(recipientId);
+  if (!recipient) return reply.code(404).send({ error: "El destinatario no existe." });
+
+  const phone = updatePhoneBattery(session.character.id);
+  if (!phone.is_powered_on || phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para operar con el banco." });
+
+  const currentCharacter = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!currentCharacter) return reply.code(404).send({ error: "Personaje no encontrado." });
+  const services = getLocalityInfrastructure(currentCharacter.province_id, currentCharacter.locality_id);
+  if (!services.mobile_network_available)
+    return reply.code(503).send({ error: "La red móvil está interrumpida en tu localidad. La transferencia no se ha enviado." });
+
+  const cutoff = new Date(Date.now() - 60_000).toISOString();
+  const recent = db.prepare(`SELECT COUNT(*) AS count FROM economy_transactions
+    WHERE sender_character_id = ? AND kind = 'transfer' AND created_at >= ?`)
+    .get(session.character.id, cutoff) as { count: number };
+  if (recent.count >= 6)
+    return reply.code(429).send({ error: "Has realizado demasiadas transferencias. Espera un minuto." });
+
+  const transactionId = randomUUID();
+  const timestamp = now();
+  try {
+    const executeTransfer = db.transaction(() => {
+      ensureWallet(session.character!.id);
+      ensureWallet(recipientId);
+      const debit = db.prepare("UPDATE player_wallets SET bank_cents = bank_cents - ?, updated_at = ? WHERE character_id = ? AND bank_cents >= ?")
+        .run(amountCents, timestamp, session.character!.id, amountCents);
+      if (debit.changes !== 1) throw new Error("INSUFFICIENT_FUNDS");
+
+      db.prepare("UPDATE player_wallets SET bank_cents = bank_cents + ?, updated_at = ? WHERE character_id = ?")
+        .run(amountCents, timestamp, recipientId);
+      db.prepare(`INSERT INTO economy_transactions
+        (id, idempotency_key, kind, sender_character_id, recipient_character_id, amount_cents, note, created_at)
+        VALUES (?, ?, 'transfer', ?, ?, ?, ?, ?)`)
+        .run(transactionId, idempotencyKey, session.character!.id, recipientId, amountCents, note, timestamp);
+    });
+    executeTransfer();
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_FUNDS")
+      return reply.code(409).send({ error: "No tienes saldo bancario suficiente para esta transferencia." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo completar la transferencia. Comprueba el saldo e inténtalo otra vez." });
+  }
+
+  const wallet = ensureWallet(session.character.id);
+  audit(session.account.id, "economy.transfer", { transactionId, recipientId, amountCents });
+  return reply.code(201).send({
+    ok: true, replayed: false, transactionId, amountCents,
+    bankCents: wallet.bank_cents, createdAt: timestamp
+  });
+});
+
+app.post<{ Body: {
+  characterId?: string;
+  amountCents?: number;
+  reason?: string;
+  idempotencyKey?: string;
+} }>("/api/admin/economy/grant", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Operaciones económicas administrativas no habilitadas." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const characterId = String(request.body?.characterId ?? "").trim();
+  const amountCents = request.body?.amountCents;
+  const reason = typeof request.body?.reason === "string" ? request.body.reason.trim() : "Asignación inicial";
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+  if (!characterId) return reply.code(400).send({ error: "Debes indicar un personaje." });
+  if (!Number.isSafeInteger(amountCents) || Number(amountCents) < 1 || Number(amountCents) > 100_000_000)
+    return reply.code(400).send({ error: "El importe debe ser un número entero de centavos válido." });
+  if (suppliedKey.length < 8 || suppliedKey.length > 100)
+    return reply.code(400).send({ error: "Debes indicar una clave de operación válida." });
+  if (reason.length > 120) return reply.code(400).send({ error: "El motivo no puede superar 120 caracteres." });
+  if (!db.prepare("SELECT 1 FROM characters WHERE id = ?").get(characterId))
+    return reply.code(404).send({ error: "El personaje no existe." });
+
+  const idempotencyKey = "grant:" + suppliedKey;
+  const previous = db.prepare("SELECT id, recipient_character_id, amount_cents FROM economy_transactions WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; recipient_character_id: string; amount_cents: number } | undefined;
+  if (previous) {
+    if (previous.recipient_character_id !== characterId || previous.amount_cents !== amountCents)
+      return reply.code(409).send({ error: "La clave de esta operación ya se utilizó con otros datos." });
+    const wallet = ensureWallet(characterId);
+    return { ok: true, replayed: true, transactionId: previous.id, bankCents: wallet.bank_cents };
+  }
+
+  const transactionId = randomUUID();
+  const timestamp = now();
+  const grant = db.transaction(() => {
+    ensureWallet(characterId);
+    db.prepare("UPDATE player_wallets SET bank_cents = bank_cents + ?, updated_at = ? WHERE character_id = ?")
+      .run(amountCents, timestamp, characterId);
+    db.prepare(`INSERT INTO economy_transactions
+      (id, idempotency_key, kind, sender_character_id, recipient_character_id, amount_cents, note, created_at)
+      VALUES (?, ?, 'grant', NULL, ?, ?, ?, ?)`)
+      .run(transactionId, idempotencyKey, characterId, amountCents, reason, timestamp);
+  });
+  grant();
+  audit(null, "economy.admin_grant", { transactionId, characterId, amountCents, reason });
+  return { ok: true, replayed: false, transactionId, bankCents: ensureWallet(characterId).bank_cents };
+});
+
 app.get("/api/contacts", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
