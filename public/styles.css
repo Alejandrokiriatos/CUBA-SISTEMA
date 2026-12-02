@@ -2443,3 +2443,14 @@ input:focus, select:focus { border-color: var(--mint); }
   .fuel-delivery-controls { grid-template-columns: 90px minmax(0,1fr); }
   .fuel-delivery-controls .primary-button { justify-content: center; padding-inline: 8px; font-size: 10px; }
 }
+
+.fuel-logistics-caption {
+  margin: -4px 0 11px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.55;
+}
+.fuel-logistics-caption strong {
+  color: #d7eee4;
+  font-weight: 800;
+}
