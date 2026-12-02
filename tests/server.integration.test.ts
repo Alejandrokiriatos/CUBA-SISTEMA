@@ -325,6 +325,67 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const aliceAfterStackLimit = await request("GET", "/api/inventory", alice.cookie);
   assert.equal(aliceAfterStackLimit.json().items.find((item: { id: string }) => item.id === "agua-embotellada").quantity, 3);
 
+  // Job applications are stored and only the protected employer review can activate a position.
+  const aliceJobApplication = await request("POST", "/api/jobs/apply", alice.cookie, {
+    jobId: "operario-electrico",
+    message: "Tengo interés en colaborar con el mantenimiento eléctrico."
+  });
+  assert.equal(aliceJobApplication.statusCode, 201, aliceJobApplication.body);
+  assert.equal(aliceJobApplication.json().status, "pending");
+
+  const aliceJobsPending = await request("GET", "/api/jobs", alice.cookie);
+  assert.equal(aliceJobsPending.json().employment, null);
+  assert.equal(aliceJobsPending.json().applications[0].status, "pending");
+
+  const duplicateJobApplication = await request("POST", "/api/jobs/apply", alice.cookie, {
+    jobId: "tecnico-telecom",
+    message: "Otra solicitud"
+  });
+  assert.equal(duplicateJobApplication.statusCode, 409);
+
+  const approveJob = await app.inject({
+    method: "POST",
+    url: "/api/admin/jobs/review",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      applicationId: aliceJobApplication.json().applicationId,
+      decision: "approve",
+      note: "Solicitud aceptada en la prueba."
+    }
+  });
+  assert.equal(approveJob.statusCode, 200, approveJob.body);
+  const aliceEmployed = await request("GET", "/api/jobs", alice.cookie);
+  assert.equal(aliceEmployed.json().employment.jobId, "operario-electrico");
+  assert.equal(aliceEmployed.json().applications[0].status, "approved");
+
+  const secondJobWhileEmployed = await request("POST", "/api/jobs/apply", alice.cookie, {
+    jobId: "dependiente-comercio"
+  });
+  assert.equal(secondJobWhileEmployed.statusCode, 409);
+
+  const resignation = await request("POST", "/api/jobs/quit", alice.cookie);
+  assert.equal(resignation.statusCode, 200);
+  const afterResignation = await request("GET", "/api/jobs", alice.cookie);
+  assert.equal(afterResignation.json().employment, null);
+
+  const bobJobApplication = await request("POST", "/api/jobs/apply", bob.cookie, {
+    jobId: "dependiente-comercio"
+  });
+  assert.equal(bobJobApplication.statusCode, 201);
+  const rejectJob = await app.inject({
+    method: "POST",
+    url: "/api/admin/jobs/review",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      applicationId: bobJobApplication.json().applicationId,
+      decision: "reject",
+      note: "Vacante no asignada en esta prueba."
+    }
+  });
+  assert.equal(rejectJob.statusCode, 200);
+  const bobJobStatus = await request("GET", "/api/jobs", bob.cookie);
+  assert.equal(bobJobStatus.json().applications[0].status, "rejected");
+
   db.prepare("UPDATE characters SET locality_id = 'vedado' WHERE id = ?").run(bob.session.character.id);
   const remoteLocalityTransfer = await request("POST", "/api/inventory/transfer", alice.cookie, {
     recipientId: bob.session.character.id,
