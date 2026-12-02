@@ -358,6 +358,47 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_fuel_deliveries_character
     ON province_fuel_deliveries(character_id, delivered_at);
 
+  CREATE TABLE IF NOT EXISTS national_fuel_terminals (
+    id TEXT PRIMARY KEY,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    terminal_name TEXT NOT NULL,
+    stock_hours INTEGER NOT NULL DEFAULT 6000 CHECK (stock_hours >= 0),
+    capacity_hours INTEGER NOT NULL DEFAULT 12000 CHECK (capacity_hours > 0),
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS player_fuel_cargo (
+    character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    fuel_hours INTEGER NOT NULL CHECK (fuel_hours BETWEEN 1 AND 24),
+    loaded_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS fuel_terminal_loads (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    shift_id TEXT NOT NULL UNIQUE REFERENCES player_work_shifts(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    terminal_id TEXT NOT NULL REFERENCES national_fuel_terminals(id),
+    fuel_hours INTEGER NOT NULL CHECK (fuel_hours BETWEEN 1 AND 24),
+    loaded_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_terminal_loads_character
+    ON fuel_terminal_loads(character_id, loaded_at);
+
+  CREATE TABLE IF NOT EXISTS fuel_depot_deliveries (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    shift_id TEXT NOT NULL UNIQUE REFERENCES player_work_shifts(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    province_id TEXT NOT NULL,
+    fuel_hours INTEGER NOT NULL CHECK (fuel_hours BETWEEN 1 AND 24),
+    delivered_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_depot_deliveries_province
+    ON fuel_depot_deliveries(province_id, delivered_at);
+
   CREATE TABLE IF NOT EXISTS locality_grid_topology (
     province_id TEXT NOT NULL,
     locality_id TEXT NOT NULL,
