@@ -115,7 +115,10 @@ No se debe comenzar con microservicios distribuidos por todas partes. La primera
 - Batería persistente: consumo en reposo y por pantalla, llamadas, navegación y aplicaciones.
 - Carga según potencia y disponibilidad eléctrica del lugar.
 - Apagones provinciales y respaldo mediante generadores/baterías.
-- Cobertura móvil y calidad de internet como variables distintas de la batería.
+- Cobertura móvil, calidad de internet y batería del teléfono como variables independientes.
+- Clima local que afecta demanda eléctrica, tendidos, antenas y enlaces de datos.
+- Respaldo energético de antenas y degradación progresiva durante apagones.
+- Latencia y velocidad variables cuando la calidad de internet disminuye.
 - Datos en caché con hora de actualización; no presentar datos antiguos como actuales.
 - Estado de ahorro de energía y alertas de batería baja.
 
@@ -127,12 +130,16 @@ No se debe comenzar con microservicios distribuidos por todas partes. La primera
 **Backend**
 - Estado y consumo de batería calculados en servidor usando tiempo transcurrido y eventos.
 - Estado eléctrico por zona y disponibilidad de puntos de carga.
-- Red provincial simulada y reglas de degradación.
+- Simulación climática por localidad, salud de la red eléctrica, torre móvil, enlace de retorno y batería de respaldo.
+- Calidad de internet, modo de conexión, velocidad, latencia y pérdida de servicio.
+- Incidencias compartidas y reparación de la infraestructura.
 
 **Prueba de salida**
 - La batería disminuye aunque el usuario cierre el teléfono o recargue la página.
 - Un apagón impide cargar donde no haya respaldo.
-- Una batería llena no implica cobertura; tener cobertura no implica energía.
+- Una batería llena no implica cobertura; tener señal móvil no implica que internet funcione.
+- Un apagón puede dejar internet temporalmente disponible gracias al respaldo de la antena.
+- Tormentas, viento, lluvia y calor pueden degradar servicios y provocar incidencias compartidas.
 - Al agotarse, las aplicaciones normales se apagan, pero el jugador mantiene movimiento y controles esenciales.
 
 ## ETAPA 5 — Comunicación y presencia social

@@ -73,15 +73,6 @@ export const PUBLIC_COMPANIES: PublicCompany[] = [
         schedule: "Dos turnos",
         requirements: ["Atención al público", "Organización y responsabilidad"],
         slots: 12
-      },
-      {
-        id: "almacenero",
-        title: "Almacenero de abastecimiento",
-        description: "Control de inventario, recepción de mercancías, compras mayoristas y reposición de productos.",
-        salaryCentsMonthly: 335000,
-        schedule: "Turnos rotativos",
-        requirements: ["Organización de inventario", "Responsabilidad en el manejo de mercancías"],
-        slots: 8
       }
     ]
   },

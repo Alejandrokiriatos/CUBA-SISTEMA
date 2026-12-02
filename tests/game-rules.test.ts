@@ -61,3 +61,11 @@ test("phone charging increases battery and respects the 100 percent cap", () => 
   assert.equal(calculateBatteryPercent(98, 3, false, true), 100);
   assert.equal(calculateBatteryPercent(90, 0, false, true), 90);
 });
+
+
+test("weak electrical stability slows phone charging without disconnecting the charger", () => {
+  assert.equal(calculateBatteryPercent(20, 1, false, true, 1), 25);
+  assert.equal(calculateBatteryPercent(20, 1, false, true, 0.5), 22.5);
+  assert.equal(calculateBatteryPercent(20, 1, false, true, 0.2), 21);
+  assert.equal(calculateBatteryPercent(20, 1, false, true, 0), 21);
+});

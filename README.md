@@ -44,21 +44,23 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Catálogo inicial de 16 territorios (15 provincias y la Isla de la Juventud).
 - Selección de localidad y viajes con tiempo controlado por el servidor.
 - Teléfono básico con encendido/apagado, batería persistente y carga en la vivienda inicial.
-- Servicios compartidos de electricidad y red móvil por localidad; los apagones desconectan la carga.
+- Servicios compartidos de electricidad, señal móvil e internet por localidad; el clima deteriora la red, la inestabilidad reduce la velocidad de carga, los apagones la detienen y las antenas usan respaldo temporal.
 - Presencia inicial de jugadores por localidad mediante señales periódicas.
 - Contactos mutuos y mensajes privados persistentes, con estados enviado/entregado/leído y dependencia de red móvil.
 - Billetera CUP con efectivo, cuenta bancaria y transferencias entre contactos.
 - Cajeros iniciales en las 15 capitales provinciales y Nueva Gerona para depositar o retirar efectivo; operaciones persistentes, con saldo validado y claves de idempotencia.
 - Inventario personal por pilas y entrega local de objetos entre contactos, con límites y protección contra duplicados.
 - Catálogo inicial de empresas públicas, solicitudes de empleo, aprobación administrativa, turnos y pagos de nómina.
-- Incidencias eléctricas y de red móvil por localidad que empleados cualificados pueden reparar con aportaciones registradas durante turnos.
+- Clima local simulado (tormenta, lluvia, calor, nubes y despejado) que afecta la demanda eléctrica, el tendido, las antenas y los enlaces de internet.
+- Calidad de internet por localidad: modo 5G/4G/3G/EDGE/OFF, latencia, velocidad estimada y respaldo de batería de antena.
+- Incidencias eléctricas y de telecomunicaciones que empleados cualificados pueden reparar; las mejoras profesionales aumentan su aportación.
 - Mercado local con inventario de tiendas compartido por localidad, pagos desde banco o efectivo y actualización transaccional del stock/inventario.
 - Negocios privados con solicitud de licencia, revisión administrativa, equipo, caja separada, inventario empresarial, catálogo de productos y ventas locales a otros ciudadanos.
 - Tiendas privadas publicadas en el mercado de la localidad; compradores pueden pagar en efectivo o banco y reciben los objetos en su inventario.
 - Interfaz de Mercado accesible desde la navegación principal y desde la aplicación Mercado del teléfono.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
-La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. La siguiente rama añade ventas ordinarias simuladas como demanda agregada de la localidad: no se crean clientes NPC ni hay que atender una caja ficticia; el POS queda reservado para ventas directas entre jugadores reales. Los negocios podrán comprar al por mayor manualmente y desbloquear reposición automática mediante talentos de almacén. También se incorpora progresión laboral con experiencia y ramas de talentos por profesión. Esta implementación está en una rama de trabajo y no está todavía integrada en main ni verificada mediante CI.
+La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. La siguiente rama añade ventas ordinarias simuladas como demanda agregada de la localidad: no se crean clientes NPC ni hay que atender una caja ficticia; el POS queda reservado para ventas directas entre jugadores reales. Los negocios podrán comprar al por mayor manualmente y desbloquear reposición automática mediante talentos de almacén. También se incorpora progresión laboral con experiencia y ramas de talentos por profesión. Esta implementación está en ramas de trabajo y no está todavía integrada en main ni verificada mediante CI.
 
 ## API
 
@@ -84,8 +86,9 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 
 ### Mundo y viajes
 - `GET /api/world/summary` — resumen y presencia provincial.
-- `GET /api/world/services` — electricidad y red móvil de la localidad actual.
+- `GET /api/world/services` — clima local, electricidad, señal móvil, calidad de internet, latencia, velocidad y respaldo de antena.
 - `POST /api/admin/locality-services` — control administrativo de servicios (requiere `WORLD_ADMIN_TOKEN`).
+- `POST /api/admin/locality-weather` — forzar clima de prueba (`clear`, `cloudy`, `rain`, `storm`, `heatwave`), protegido por `WORLD_ADMIN_TOKEN`.
 - `GET /api/world/provinces` — catálogo de provincias y localidades.
 - `GET /api/world/location` — ubicación actual del personaje.
 - `POST /api/travel` — iniciar viaje a un destino válido.
@@ -169,6 +172,6 @@ Las rutas protegidas requieren una sesión iniciada.
 
 Este es un prototipo local/de desarrollo, no un servidor público preparado para miles de jugadores.
 
-La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. La mensajería y las notificaciones de lectura usan solicitudes HTTP periódicas, no WebSockets. Las llamadas, SMS independientes y la formación avanzada continúan pendientes. Los turnos iniciales, la nómina, la experiencia profesional y la reparación de averías eléctricas/móviles por contribución de empleados se registran en el servidor. El mercado local permite compras persistentes con stock compartido por localidad y pagos desde banco o efectivo. La base de empresas privadas permite solicitudes, aprobación, invitaciones, aportes de capital, inventario y catálogo. En la rama de trabajo se añade demanda agregada para ventas automáticas sin crear clientes NPC ni exigir atención física de caja; los pedidos mayoristas pueden ser manuales o automáticos mediante talentos de almacén, y el POS queda reservado para ventas entre jugadores reales. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
+La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. La mensajería y las notificaciones de lectura usan solicitudes HTTP periódicas, no WebSockets. Las llamadas, SMS independientes y la formación avanzada continúan pendientes. Los turnos iniciales, la nómina, la experiencia profesional y la reparación de averías eléctricas/de telecomunicaciones por contribución de empleados se registran en el servidor. En la nueva rama, una simulación ambiental local degrada gradualmente la red eléctrica y la calidad de internet; el respaldo de las antenas permite que la conexión sobreviva temporalmente a un apagón. El mercado local permite compras persistentes con stock compartido por localidad y pagos desde banco o efectivo. La base de empresas privadas permite solicitudes, aprobación, invitaciones, aportes de capital, inventario y catálogo. En la rama de trabajo se añade demanda agregada para ventas automáticas sin crear clientes NPC ni exigir atención física de caja; los pedidos mayoristas pueden ser manuales o automáticos mediante talentos de almacén, y el POS queda reservado para ventas entre jugadores reales. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
 
 Consulta el [estado detallado de interfaces y sistemas](INTERFACES/ESTADO_ACTUAL.md) y el [plan maestro de 10 etapas](INTERFACES/PLAN_MAESTRO_10_ETAPAS.md).

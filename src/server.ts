@@ -9,6 +9,8 @@ import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
+import { weatherConditionLabel } from "./infrastructure-rules.js";
+import { applyInfrastructureRepair, processAllLocalityInfrastructure, processLocalityInfrastructure, setLocalityWeatherCondition } from "./infrastructure-simulation.js";
 import { JOB_TALENT_TREES, calculateJobProgressAward, findJobTalent, jobLevelFromXp } from "./job-talents.js";
 import { configureBusinessAutomation, createManualSupplierOrder, getActiveBusinessTalentRank, getBusinessAutomationSnapshot, hasBusinessTalent, processAllBusinessAutomations, processBusinessAutomation } from "./business-automation.js";
 
@@ -233,7 +235,27 @@ app.get("/api/world/services", async (request, reply) => {
     provinceId: services.province_id,
     localityId: services.locality_id,
     electricityAvailable: Boolean(services.electricity_available),
+    electricityStabilityPercent: services.electricity_stability_percent,
+    gridHealthPercent: services.grid_health_percent,
+    electricityDemandPercent: services.demand_percent,
     mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    internetAvailable: Boolean(services.internet_available),
+    internetQualityPercent: services.internet_quality_percent,
+    internetMode: services.network_mode,
+    downloadMbps: services.download_mbps,
+    latencyMs: services.latency_ms,
+    towerHealthPercent: services.tower_health_percent,
+    backhaulHealthPercent: services.backhaul_health_percent,
+    towerBackupPercent: services.tower_backup_percent,
+    environment: {
+      condition: services.condition,
+      label: weatherConditionLabel(services.condition),
+      temperatureC: services.temperature_c,
+      humidityPercent: services.humidity_percent,
+      windKmh: services.wind_kmh,
+      rainfallMmPerHour: services.rainfall_mm_per_hour
+    },
+    environmentalImpact: services.environmental_impact,
     outageReason: services.outage_reason,
     updatedAt: services.updated_at
   };
@@ -271,6 +293,11 @@ app.post<{ Body: {
   const mobileNetworkAvailable = request.body.mobileNetworkAvailable ?? Boolean(current.mobile_network_available);
   const timestamp = now();
 
+  if (!current.electricity_available && electricityAvailable)
+    applyInfrastructureRepair(provinceId, localityId, "electricity", timestamp);
+  if (!current.mobile_network_available && mobileNetworkAvailable)
+    applyInfrastructureRepair(provinceId, localityId, "mobile_network", timestamp);
+
   if (current.electricity_available && !electricityAvailable) {
     const activeChargers = db.prepare(`SELECT pc.character_id
       FROM player_phone_charging pc
@@ -286,9 +313,22 @@ app.post<{ Body: {
     }
   }
 
-  const reason = electricityAvailable && mobileNetworkAvailable
-    ? ""
-    : String(request.body.reason ?? "Incidencia del servicio").trim().slice(0, 120);
+  const remainingReason = db.prepare("SELECT outage_reason FROM locality_infrastructure WHERE province_id = ? AND locality_id = ?")
+    .get(provinceId, localityId) as { outage_reason: string } | undefined;
+  const suppliedReason = String(request.body.reason ?? "").trim().slice(0, 120);
+  const reasonParts = String(remainingReason?.outage_reason || "")
+    .split(" · ")
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .filter((part) => electricityAvailable ? !part.startsWith("Electricidad:") : true)
+    .filter((part) => mobileNetworkAvailable ? !part.startsWith("Internet:") : true);
+  if (!electricityAvailable && !reasonParts.some((part) => part.startsWith("Electricidad:"))) {
+    reasonParts.push("Electricidad: " + (suppliedReason || "Interrupción administrativa del suministro."));
+  }
+  if (!mobileNetworkAvailable && !reasonParts.some((part) => part.startsWith("Internet:"))) {
+    reasonParts.push("Internet: " + (suppliedReason || "Interrupción administrativa de la red móvil."));
+  }
+  const reason = electricityAvailable && mobileNetworkAvailable ? "" : [...new Set(reasonParts)].join(" · ");
 
   db.prepare(`INSERT INTO locality_infrastructure
     (province_id, locality_id, electricity_available, mobile_network_available, outage_reason, updated_at)
@@ -332,6 +372,53 @@ app.post<{ Body: {
   };
 });
 
+app.post<{ Body: {
+  provinceId?: string;
+  localityId?: string;
+  condition?: string;
+}>}>("/api/admin/locality-weather", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Control ambiental no habilitado." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "");
+  const localityId = String(request.body?.localityId ?? "");
+  const condition = String(request.body?.condition ?? "") as
+    "clear" | "cloudy" | "rain" | "storm" | "heatwave";
+  const allowedConditions = ["clear", "cloudy", "rain", "storm", "heatwave"];
+  if (!provinceId || !localityId || !allowedConditions.includes(condition))
+    return reply.code(400).send({ error: "Indica una localidad válida y una condición ambiental admitida." });
+
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad no existe." });
+
+  const weather = setLocalityWeatherCondition(provinceId, localityId, condition);
+  const services = getLocalityInfrastructure(provinceId, localityId);
+  audit(null, "locality.environment_forced", {
+    provinceId, localityId, condition, temperatureC: weather.temperatureC,
+    windKmh: weather.windKmh, rainfallMmPerHour: weather.rainfallMmPerHour
+  });
+  return {
+    ok: true,
+    provinceId,
+    localityId,
+    environment: {
+      condition: services.condition,
+      label: weatherConditionLabel(services.condition),
+      temperatureC: services.temperature_c,
+      humidityPercent: services.humidity_percent,
+      windKmh: services.wind_kmh,
+      rainfallMmPerHour: services.rainfall_mm_per_hour
+    },
+    electricityAvailable: Boolean(services.electricity_available),
+    internetAvailable: Boolean(services.internet_available),
+    internetQualityPercent: services.internet_quality_percent,
+    impact: services.environmental_impact
+  };
+});
+
 app.post("/api/world/location", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session) return reply.code(401).send({ error: "Inicia sesión para continuar." });
@@ -346,28 +433,10 @@ const PHONE_MODELS = [
   { id: "basico-01", name: "Móvil Básico", tier: "Económico", apps: ["Llamadas", "Contactos", "SMS", "Ajustes"] }
 ];
 
-type LocalityInfrastructureRow = {
-  province_id: string;
-  locality_id: string;
-  electricity_available: number;
-  mobile_network_available: number;
-  outage_reason: string;
-  updated_at: string;
-};
+type LocalityInfrastructureRow = ReturnType<typeof processLocalityInfrastructure>;
 
 function getLocalityInfrastructure(provinceId: string, localityId: string): LocalityInfrastructureRow {
-  let row = db.prepare("SELECT * FROM locality_infrastructure WHERE province_id = ? AND locality_id = ?")
-    .get(provinceId, localityId) as LocalityInfrastructureRow | undefined;
-  if (!row) {
-    db.prepare(`INSERT OR IGNORE INTO locality_infrastructure
-      (province_id, locality_id, electricity_available, mobile_network_available, outage_reason, updated_at)
-      VALUES (?, ?, 1, 1, '', ?)`)
-      .run(provinceId, localityId, now());
-    row = db.prepare("SELECT * FROM locality_infrastructure WHERE province_id = ? AND locality_id = ?")
-      .get(provinceId, localityId) as LocalityInfrastructureRow | undefined;
-  }
-  if (!row) throw new Error("No se pudo consultar la infraestructura de la localidad.");
-  return row;
+  return processLocalityInfrastructure(provinceId, localityId);
 }
 
 const LOCAL_ATM_LOCATIONS = [
@@ -437,7 +506,12 @@ function updatePhoneBattery(characterId: string) {
   const elapsedMinutes = Number.isFinite(lastUpdate)
     ? Math.max(0, (Date.now() - lastUpdate) / 60_000)
     : 0;
-  const remaining = calculateBatteryPercent(phone.battery_percent, elapsedMinutes, Boolean(phone.is_powered_on), charging);
+  const chargeEfficiency = powerAvailable
+    ? Math.max(0.2, Math.min(1, Number(infrastructure?.electricity_stability_percent ?? 100) / 100))
+    : 1;
+  const remaining = calculateBatteryPercent(
+    phone.battery_percent, elapsedMinutes, Boolean(phone.is_powered_on), charging, chargeEfficiency
+  );
   const powered = remaining > 0 && phone.is_powered_on ? 1 : 0;
 
   if (charging && remaining >= 100) {
@@ -1065,14 +1139,16 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
           .run(createdAt, incident.id);
         if (resolution.changes === 1) {
           const services = getLocalityInfrastructure(incident.province_id, incident.locality_id);
+          applyInfrastructureRepair(incident.province_id, incident.locality_id,
+            updated.service_type as "electricity" | "mobile_network", createdAt);
+          const cleanedReason = (db.prepare("SELECT outage_reason FROM locality_infrastructure WHERE province_id = ? AND locality_id = ?")
+            .get(incident.province_id, incident.locality_id) as { outage_reason: string } | undefined)?.outage_reason ?? "";
           if (updated.service_type === "electricity") {
-            const bothAvailable = Boolean(services.mobile_network_available);
             db.prepare("UPDATE locality_infrastructure SET electricity_available = 1, outage_reason = ?, updated_at = ? WHERE province_id = ? AND locality_id = ?")
-              .run(bothAvailable ? "" : services.outage_reason, createdAt, incident.province_id, incident.locality_id);
+              .run(Boolean(services.mobile_network_available) ? "" : cleanedReason, createdAt, incident.province_id, incident.locality_id);
           } else {
-            const bothAvailable = Boolean(services.electricity_available);
             db.prepare("UPDATE locality_infrastructure SET mobile_network_available = 1, outage_reason = ?, updated_at = ? WHERE province_id = ? AND locality_id = ?")
-              .run(bothAvailable ? "" : services.outage_reason, createdAt, incident.province_id, incident.locality_id);
+              .run(Boolean(services.electricity_available) ? "" : cleanedReason, createdAt, incident.province_id, incident.locality_id);
           }
           resolved = true;
         }
@@ -1656,6 +1732,11 @@ app.get("/api/market", async (request, reply) => {
   return {
     locality: { provinceId: character.province_id, localityId: character.locality_id },
     mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    internetAvailable: Boolean(services.internet_available),
+    internetQualityPercent: services.internet_quality_percent,
+    internetMode: services.network_mode,
+    latencyMs: services.latency_ms,
+    downloadMbps: services.download_mbps,
     shops: [...new Set(items.map((item) => item.shopId))].map((shopId) => ({
       id: shopId,
       name: items.find((item) => item.shopId === shopId)?.shopName ?? shopId,
@@ -1728,8 +1809,8 @@ app.post<{ Body: {
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
-  if (!services.mobile_network_available)
-    return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el cobro." });
+  if (!services.internet_available)
+    return reply.code(503).send({ error: "No hay conexión a internet. No se ha realizado el cobro." });
 
   const phone = updatePhoneBattery(session.character.id);
   if (!phone.is_powered_on || phone.battery_percent <= 0)
@@ -1908,7 +1989,7 @@ app.get("/api/atm", async (request, reply) => {
   const phone = updatePhoneBattery(session.character.id);
   const available = travel.status !== "in_transit"
     && Boolean(atm)
-    && Boolean(services.mobile_network_available)
+    && Boolean(services.internet_available)
     && Boolean(phone.is_powered_on)
     && phone.battery_percent > 0;
 
@@ -1916,8 +1997,8 @@ app.get("/api/atm", async (request, reply) => {
     ? "No puedes operar en un cajero mientras estás viajando."
     : !atm
       ? "No hay cajero automático disponible en esta localidad."
-      : !services.mobile_network_available
-        ? "La red móvil está interrumpida en esta localidad."
+      : !services.internet_available
+        ? "La conexión a internet está interrumpida en esta localidad."
         : !phone.is_powered_on || phone.battery_percent <= 0
           ? "Necesitas el teléfono encendido y con batería."
           : "Cajero disponible.";
@@ -1926,6 +2007,11 @@ app.get("/api/atm", async (request, reply) => {
     available,
     atm: atm ? { name: atm.name, provinceId: atm.provinceId, localityId: atm.localityId } : null,
     mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    internetAvailable: Boolean(services.internet_available),
+    internetQualityPercent: services.internet_quality_percent,
+    internetMode: services.network_mode,
+    latencyMs: services.latency_ms,
+    downloadMbps: services.download_mbps,
     phonePoweredOn: Boolean(phone.is_powered_on),
     batteryPercent: Math.round(phone.battery_percent * 10) / 10,
     reason
@@ -1976,8 +2062,8 @@ app.post<{ Body: {
   if (!atm) return reply.code(409).send({ error: "No hay cajero automático disponible en esta localidad." });
 
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
-  if (!services.mobile_network_available)
-    return reply.code(503).send({ error: "La red móvil está interrumpida. El cajero no puede procesar la operación." });
+  if (!services.internet_available)
+    return reply.code(503).send({ error: "La conexión a internet está interrumpida. El cajero no puede procesar la operación." });
 
   const phone = updatePhoneBattery(session.character.id);
   if (!phone.is_powered_on || phone.battery_percent <= 0)
@@ -2596,8 +2682,8 @@ app.post<{ Params: { businessId: string }; Body: {
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
-  if (!getLocalityInfrastructure(character.province_id, character.locality_id).mobile_network_available)
-    return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el aporte." });
+  if (!getLocalityInfrastructure(character.province_id, character.locality_id).internet_available)
+    return reply.code(503).send({ error: "No hay conexión a internet. No se ha realizado el aporte." });
 
   const transactionId = randomUUID();
   const createdAt = now();
@@ -2691,8 +2777,8 @@ app.post<{ Params: { businessId: string }; Body: {
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
-  if (!getLocalityInfrastructure(character.province_id, character.locality_id).mobile_network_available)
-    return reply.code(503).send({ error: "No hay red móvil disponible. No se ha registrado el gasto." });
+  if (!getLocalityInfrastructure(character.province_id, character.locality_id).internet_available)
+    return reply.code(503).send({ error: "No hay conexión a internet. No se ha registrado el gasto." });
 
   const transactionId = randomUUID();
   const createdAt = now();
@@ -2941,6 +3027,11 @@ app.get("/api/business-market", async (request, reply) => {
   return {
     locality: { provinceId: character.province_id, localityId: character.locality_id },
     mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    internetAvailable: Boolean(services.internet_available),
+    internetQualityPercent: services.internet_quality_percent,
+    internetMode: services.network_mode,
+    latencyMs: services.latency_ms,
+    downloadMbps: services.download_mbps,
     stores: [...new Set(rows.map((row) => row.business_id))].map((businessId) => {
       const businessRows = rows.filter((row) => row.business_id === businessId);
       const first = businessRows[0];
@@ -3032,8 +3123,8 @@ app.post<{ Body: {
   if (!buyerLocation) return reply.code(404).send({ error: "Personaje no encontrado." });
 
   const services = getLocalityInfrastructure(buyerLocation.province_id, buyerLocation.locality_id);
-  if (!services.mobile_network_available)
-    return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el cobro." });
+  if (!services.internet_available)
+    return reply.code(503).send({ error: "No hay conexión a internet. No se ha realizado el cobro." });
   const phone = updatePhoneBattery(session.character.id);
   if (!phone.is_powered_on || phone.battery_percent <= 0)
     return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para pagar." });
@@ -3241,8 +3332,8 @@ app.post<{ Params: { businessId: string }; Body: {
     return reply.code(409).send({ error: "El vendedor y el cliente deben estar en la localidad del negocio." });
 
   const services = getLocalityInfrastructure(business.province_id, business.locality_id);
-  if (!services.mobile_network_available)
-    return reply.code(503).send({ error: "No hay red móvil disponible para procesar la venta." });
+  if (!services.internet_available)
+    return reply.code(503).send({ error: "No hay conexión a internet para procesar la venta." });
   const sellerPhone = updatePhoneBattery(session.character.id);
   if (!sellerPhone.is_powered_on || sellerPhone.battery_percent <= 0)
     return reply.code(409).send({ error: "El terminal del negocio necesita batería y estar encendido." });
@@ -3586,8 +3677,8 @@ app.get("/api/economy", async (request, reply) => {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!currentCharacter) return reply.code(404).send({ error: "Personaje no encontrado." });
   const services = getLocalityInfrastructure(currentCharacter.province_id, currentCharacter.locality_id);
-  if (!services.mobile_network_available)
-    return reply.code(503).send({ error: "La red móvil está interrumpida en tu localidad. La transferencia no se ha enviado." });
+  if (!services.internet_available)
+    return reply.code(503).send({ error: "La conexión a internet está interrumpida en tu localidad. La transferencia no se ha enviado." });
 
   const cutoff = new Date(Date.now() - 60_000).toISOString();
   const recent = db.prepare(`SELECT COUNT(*) AS count FROM economy_transactions
@@ -3766,8 +3857,8 @@ app.get<{ Params: { contactId: string } }>("/api/messages/:contactId", async (re
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!currentCharacter) return reply.code(404).send({ error: "Personaje no encontrado." });
   const network = getLocalityInfrastructure(currentCharacter.province_id, currentCharacter.locality_id);
-  if (!network.mobile_network_available)
-    return reply.code(503).send({ error: "La red móvil está interrumpida en tu localidad. No puedes consultar mensajes ahora." });
+  if (!network.internet_available)
+    return reply.code(503).send({ error: "La conexión a internet está interrumpida en tu localidad. No puedes consultar mensajes ahora." });
 
   const timestamp = now();
   db.prepare(`UPDATE player_messages
@@ -3833,8 +3924,8 @@ app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", asy
   if (!sender || !recipient) return reply.code(404).send({ error: "No se encontró uno de los personajes." });
 
   const senderNetwork = getLocalityInfrastructure(sender.province_id, sender.locality_id);
-  if (!senderNetwork.mobile_network_available)
-    return reply.code(503).send({ error: "No hay red móvil disponible en tu localidad." });
+  if (!senderNetwork.internet_available)
+    return reply.code(503).send({ error: "No hay conexión a internet disponible en tu localidad." });
 
   const rateLimitStart = new Date(Date.now() - 60_000).toISOString();
   const recentMessages = db.prepare("SELECT COUNT(*) AS count FROM player_messages WHERE sender_character_id = ? AND sent_at >= ?")
@@ -3849,7 +3940,7 @@ app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", asy
   const recipientOnline = recipientTravel.status !== "in_transit"
     && db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
       .get(recipientId, cutoff);
-  const deliveredAt = recipientOnline && recipientNetwork?.mobile_network_available ? now() : null;
+  const deliveredAt = recipientOnline && recipientNetwork?.internet_available ? now() : null;
   const messageId = randomUUID();
   const sentAt = now();
 
@@ -3912,8 +4003,9 @@ if (process.env.NODE_ENV !== "test") {
   const businessAutomationTimer = setInterval(() => {
     try {
       processAllBusinessAutomations();
+      processAllLocalityInfrastructure();
     } catch (error) {
-      app.log.error(error, "No se pudo procesar la simulación comercial automática.");
+      app.log.error(error, "No se pudieron procesar las simulaciones económicas y de infraestructura.");
     }
   }, 60_000);
   businessAutomationTimer.unref();

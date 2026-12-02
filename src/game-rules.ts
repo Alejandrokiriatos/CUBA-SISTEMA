@@ -12,14 +12,16 @@ export function calculateBatteryPercent(
   currentPercent: number,
   elapsedMinutes: number,
   poweredOn: boolean,
-  charging = false
+  charging = false,
+  chargeEfficiency = 1
 ): number {
   const current = clamp(currentPercent, 0, 100);
   const elapsed = Math.max(0, Number.isFinite(elapsedMinutes) ? elapsedMinutes : 0);
 
   if (charging) {
     const chargeRate = poweredOn ? 3 : 5;
-    return clamp(current + elapsed * chargeRate, 0, 100);
+    const efficiency = clamp(chargeEfficiency, 0.2, 1);
+    return clamp(current + elapsed * chargeRate * efficiency, 0, 100);
   }
 
   if (!poweredOn) return current;

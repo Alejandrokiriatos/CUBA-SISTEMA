@@ -296,12 +296,41 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_service_incidents_locality
     ON locality_service_incidents(province_id, locality_id, status);
 
+  CREATE TABLE IF NOT EXISTS locality_environment (
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    condition TEXT NOT NULL DEFAULT 'clear'
+      CHECK (condition IN ('clear', 'cloudy', 'rain', 'storm', 'heatwave')),
+    temperature_c REAL NOT NULL DEFAULT 26,
+    humidity_percent INTEGER NOT NULL DEFAULT 60 CHECK (humidity_percent BETWEEN 0 AND 100),
+    wind_kmh REAL NOT NULL DEFAULT 8 CHECK (wind_kmh >= 0),
+    rainfall_mm_per_hour REAL NOT NULL DEFAULT 0 CHECK (rainfall_mm_per_hour >= 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (province_id, locality_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS locality_utility_metrics (
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    grid_health_percent REAL NOT NULL DEFAULT 96 CHECK (grid_health_percent BETWEEN 0 AND 100),
+    tower_health_percent REAL NOT NULL DEFAULT 96 CHECK (tower_health_percent BETWEEN 0 AND 100),
+    backhaul_health_percent REAL NOT NULL DEFAULT 96 CHECK (backhaul_health_percent BETWEEN 0 AND 100),
+    tower_backup_percent REAL NOT NULL DEFAULT 100 CHECK (tower_backup_percent BETWEEN 0 AND 100),
+    demand_percent INTEGER NOT NULL DEFAULT 45 CHECK (demand_percent BETWEEN 0 AND 100),
+    last_simulated_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (province_id, locality_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_locality_utility_simulation
+    ON locality_utility_metrics(last_simulated_at);
+
   CREATE TABLE IF NOT EXISTS player_work_contributions (
     id TEXT PRIMARY KEY,
     shift_id TEXT NOT NULL UNIQUE REFERENCES player_work_shifts(id) ON DELETE CASCADE,
     incident_id TEXT NOT NULL REFERENCES locality_service_incidents(id) ON DELETE CASCADE,
     character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
-    work_points INTEGER NOT NULL DEFAULT 1 CHECK (work_points = 1),
+    work_points INTEGER NOT NULL DEFAULT 1 CHECK (work_points >= 1),
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_work_contributions_incident
@@ -574,3 +603,34 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_business_supplier_orders_business
     ON business_supplier_orders(business_id, created_at);
 `);
+
+
+// Migrate the first contribution table revision: professional repair talents
+// can now contribute more than one work point per shift.
+const contributionTable = db.prepare(`
+  SELECT sql FROM sqlite_master
+  WHERE type = 'table' AND name = 'player_work_contributions'
+`).get() as { sql: string } | undefined;
+
+if (contributionTable?.sql.includes("work_points = 1")) {
+  db.exec(`
+    BEGIN IMMEDIATE;
+    ALTER TABLE player_work_contributions RENAME TO player_work_contributions_legacy;
+    CREATE TABLE player_work_contributions (
+      id TEXT PRIMARY KEY,
+      shift_id TEXT NOT NULL UNIQUE REFERENCES player_work_shifts(id) ON DELETE CASCADE,
+      incident_id TEXT NOT NULL REFERENCES locality_service_incidents(id) ON DELETE CASCADE,
+      character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+      work_points INTEGER NOT NULL DEFAULT 1 CHECK (work_points >= 1),
+      created_at TEXT NOT NULL
+    );
+    INSERT INTO player_work_contributions
+      (id, shift_id, incident_id, character_id, work_points, created_at)
+      SELECT id, shift_id, incident_id, character_id, work_points, created_at
+      FROM player_work_contributions_legacy;
+    DROP TABLE player_work_contributions_legacy;
+    CREATE INDEX IF NOT EXISTS idx_work_contributions_incident
+      ON player_work_contributions(incident_id, created_at);
+    COMMIT;
+  `);
+}

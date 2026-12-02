@@ -339,6 +339,22 @@ input:focus, select:focus { border-color: var(--mint); }
 .status-label { color: var(--muted); font-size: 10px; }
 .status-card strong { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .status-card small { color: #77899d; font-size: 10px; line-height: 1.4; }
+.environment-impact-note {
+  margin: 11px 0 18px;
+  padding: 11px 13px;
+  border: 1px solid rgba(120,223,189,.16);
+  border-radius: 10px;
+  background: rgba(18,42,50,.42);
+  color: #9fb6c5;
+  font-size: 10px;
+  line-height: 1.55;
+}
+.environment-impact-note.warning {
+  border-color: rgba(229,194,124,.28);
+  background: rgba(82,60,31,.18);
+  color: #e3c88e;
+}
+
 .system-note {
   display: flex;
   align-items: flex-start;

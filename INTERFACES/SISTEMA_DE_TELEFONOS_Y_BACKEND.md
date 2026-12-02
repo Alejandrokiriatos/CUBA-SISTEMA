@@ -69,6 +69,22 @@ La batería baja con el paso del tiempo del juego y con el uso. Los apagones de 
 
 La batería no debe convertir un apagón en una trampa. Debe crear decisiones: cargar antes, comprar una batería externa, conseguir un teléfono más eficiente, usar menos aplicaciones o buscar un lugar con energía.
 
+## 4.1 Clima, red eléctrica e internet como sistemas conectados
+
+El entorno de cada localidad afecta a la infraestructura, no solo al aspecto visual. La meteorología de juego se calcula de forma determinista por localidad y periodo: despejado, nublado, lluvia, tormenta eléctrica o calor intenso. Un ciclo meteorológico dura cuatro horas simuladas.
+
+- El calor eleva la demanda eléctrica. Cuando la estabilidad baja sin llegar al apagón, también se reduce la velocidad de carga del teléfono.
+- La lluvia, el viento y las tormentas deterioran los tendidos, las antenas y los enlaces de retorno.
+- La electricidad tiene un indicador de salud y estabilidad por localidad.
+- La señal de radio, la disponibilidad de internet y la batería del teléfono son estados diferentes.
+- Las antenas tienen respaldo propio: durante un apagón pueden seguir transportando datos por un tiempo, pero la batería se agota si no vuelve el suministro.
+- Aunque la antena continúe encendida, la tormenta o un enlace degradado pueden bajar la calidad, la velocidad y la latencia.
+- Cuando no existe una ruta de datos funcional, el servidor rechaza operaciones que requieren conexión. Los datos locales en caché deben mostrar su hora y no fingir que están actualizados.
+
+La interfaz muestra condición ambiental, temperatura, viento, lluvia, demanda eléctrica, estabilidad de la red, respaldo de antena, modo de conexión, calidad, velocidad estimada y latencia. Una conexión débil también añade espera a las solicitudes del juego.
+
+**Escala de tiempo del prototipo:** un minuto real representa una hora simulada. Las reglas son parámetros iniciales de jugabilidad, no una predicción meteorológica ni una simulación física de ingeniería.
+
 ## 5. Aplicaciones del teléfono
 
 Las aplicaciones se desbloquean por modelo/versión y por progreso del jugador, no por capricho de la interfaz.

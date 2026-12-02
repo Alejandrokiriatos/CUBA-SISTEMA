@@ -5,6 +5,8 @@ let authMode = "login";
 let worldCatalog = [];
 let activeRegion = "occidente";
 let mobileNetworkAvailable = null;
+let internetAvailable = null;
+let networkQualityPercent = null;
 let contacts = [];
 let inventoryItems = [];
 let inventoryLoaded = false;
@@ -33,6 +35,15 @@ const authForm = $("#auth-form");
 const authFeedback = $("#feedback");
 
 async function api(url, options = {}) {
+  const apiPath = String(url).split("?")[0];
+  const statusRoutes = ["/api/world/services", "/api/health"];
+  if (networkQualityPercent !== null && apiPath.startsWith("/api/") && !statusRoutes.includes(apiPath)) {
+    const quality = Math.max(0, Math.min(100, networkQualityPercent));
+    const simulatedLatency = quality >= 85 ? 0 : Math.min(1_800, Math.round((85 - quality) * 24));
+    if (simulatedLatency > 0) {
+      await new Promise((resolve) => setTimeout(resolve, simulatedLatency));
+    }
+  }
   const headers = new Headers(options.headers || {});
   if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   const response = await fetch(url, {
@@ -47,13 +58,18 @@ async function api(url, options = {}) {
 
 function updatePhoneSignal() {
   const serverOnline = $("#server-indicator").classList.contains("online");
-  const signal = !serverOnline ? "OFF" : mobileNetworkAvailable === false ? "SIN" : mobileNetworkAvailable === true ? "NET" : "SRV";
+  const signal = !serverOnline ? "OFF"
+    : internetAvailable === false ? "SIN"
+      : networkQualityPercent === null ? "SRV"
+        : networkQualityPercent >= 82 ? "5G"
+          : networkQualityPercent >= 62 ? "4G"
+            : networkQualityPercent >= 35 ? "3G" : "E";
   $("#device-signal").textContent = signal;
   $("#device-signal").setAttribute("aria-label",
     !serverOnline ? "Servidor sin conexión"
-      : mobileNetworkAvailable === false ? "Red móvil interrumpida"
-        : mobileNetworkAvailable === true ? "Red móvil disponible"
-          : "Servidor conectado; consultando red móvil");
+      : internetAvailable === false ? "Sin conexión a internet"
+        : networkQualityPercent === null ? "Servidor conectado; consultando la red"
+          : signal + " · calidad de internet " + networkQualityPercent + " por ciento");
 }
 
 function setServerState(online) {
@@ -172,23 +188,54 @@ async function loadServices() {
     const services = await api("/api/world/services");
     const electricity = Boolean(services.electricityAvailable);
     mobileNetworkAvailable = Boolean(services.mobileNetworkAvailable);
+    internetAvailable = Boolean(services.internetAvailable);
+    networkQualityPercent = Number.isFinite(services.internetQualityPercent)
+      ? services.internetQualityPercent
+      : (internetAvailable ? 100 : 0);
 
-    $("#home-electricity").textContent = electricity ? "Disponible" : "Apagón";
+    const stability = Math.round(services.electricityStabilityPercent || 0);
+    $("#home-electricity").textContent = !electricity ? "Apagón"
+      : stability < 45 ? "Inestable"
+        : stability < 72 ? "Con variaciones" : "Disponible";
     $("#home-electricity-note").textContent = electricity
-      ? "Suministro activo en esta localidad"
-      : (services.outageReason || "Interrupción del suministro");
-    $("#home-network").textContent = mobileNetworkAvailable ? "Disponible" : "Interrumpida";
-    $("#home-network-note").textContent = mobileNetworkAvailable
-      ? "Red móvil operativa"
-      : (services.outageReason || "Sin conexión móvil en esta localidad");
+      ? "Estabilidad " + stability + "% · Demanda " + services.electricityDemandPercent + "%"
+      : (services.outageReason || "La red eléctrica está interrumpida");
+    $("#home-network").textContent = !internetAvailable ? "Sin internet"
+      : services.internetMode + " · " + networkQualityPercent + "%";
+    $("#home-network-note").textContent = internetAvailable
+      ? services.downloadMbps + " Mbps · latencia " + services.latencyMs + " ms"
+      : mobileNetworkAvailable
+        ? "La antena sigue encendida, pero no puede transportar datos."
+        : (services.outageReason || "Sin señal en esta localidad");
+
+    const environment = services.environment || {};
+    $("#home-weather").textContent = environment.label || "Sin datos";
+    $("#home-weather-note").textContent = (environment.temperatureC ?? "—") + " °C · viento "
+      + (environment.windKmh ?? "—") + " km/h · lluvia "
+      + (environment.rainfallMmPerHour ?? "—") + " mm/h";
+    const backup = Math.round(services.towerBackupPercent ?? 100);
+    $("#home-tower-backup").textContent = backup + "%";
+    $("#home-tower-backup-note").textContent = electricity
+      ? "Respaldo cargándose con la red eléctrica"
+      : backup > 0
+        ? "La antena usa su batería durante el apagón"
+        : "Respaldo agotado · antena fuera de servicio";
+    $("#home-environment-impact").textContent = services.environmentalImpact || "Condiciones ambientales locales.";
+    $("#home-environment-impact").classList.toggle("warning", !electricity || !internetAvailable || networkQualityPercent < 60);
     updatePhoneSignal();
     return services;
   } catch (error) {
     mobileNetworkAvailable = null;
+    internetAvailable = null;
+    networkQualityPercent = null;
     $("#home-electricity").textContent = "Sin datos";
     $("#home-network").textContent = "Sin datos";
+    $("#home-weather").textContent = "Sin datos";
+    $("#home-tower-backup").textContent = "—";
     $("#home-electricity-note").textContent = error.message;
     $("#home-network-note").textContent = "No se pudo consultar la cobertura.";
+    $("#home-weather-note").textContent = "No se pudo consultar el clima.";
+    $("#home-environment-impact").textContent = "No se pudo obtener el estado ambiental de tu localidad.";
     updatePhoneSignal();
     return null;
   }
@@ -586,13 +633,13 @@ function renderMarket() {
 
   const label = marketLocationLabel(marketData.locality);
   $("#market-location").textContent = label || "Localidad actual";
-  const networkOk = Boolean(marketData.mobileNetworkAvailable);
+  const networkOk = marketData.internetAvailable !== false && Boolean(marketData.mobileNetworkAvailable);
   const phoneOk = Boolean(phoneState?.poweredOn && phoneState?.batteryPercent > 0);
   $("#market-network-status").textContent = !networkOk
-    ? "Red móvil interrumpida · No se pueden realizar pagos"
-    : !phoneOk
-      ? "Necesitas el teléfono encendido para pagar"
-      : "Red móvil disponible · Teléfono operativo";
+    ? "Internet interrumpido · No se pueden realizar pagos"
+    : (marketData.internetMode || "Internet") + " · " + (marketData.internetQualityPercent ?? 100) + "% · "
+      + (marketData.downloadMbps ?? "—") + " Mbps · " + (marketData.latencyMs ?? "—") + " ms"
+      + (!phoneOk ? " · Enciende tu teléfono para pagar" : "");
   $("#market-wallet-balance").textContent = marketWallet
     ? "Efectivo " + formatCUP(marketWallet.cashCents) + " · Banco " + formatCUP(marketWallet.bankCents)
     : "Saldos no disponibles";

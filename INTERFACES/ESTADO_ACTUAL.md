@@ -1,7 +1,7 @@
 # Estado actual del desarrollo de interfaces
 
 **Fecha:** 2 de diciembre de 2026  
-**Rama:** `main`  
+**Rama de esta entrega:** `feature/environmental-utility-simulation`  
 **Proyecto:** CUBA: SISTEMA
 
 Este documento separa lo que ya está conectado al servidor de lo que solo tiene una pantalla de presentación. Ninguna etapa se considera terminada hasta superar sus pruebas funcionales y de uso.
@@ -157,7 +157,7 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Acceso a Empleo desde el menú principal, accesos rápidos y aplicación del teléfono.
 - Las averías de electricidad o red móvil generan incidencias compartidas por localidad.
 - Un operario eléctrico puede reparar incidencias eléctricas y un técnico de telecomunicaciones puede reparar incidencias de red móvil.
-- Cada turno de al menos un minuto permite aportar un punto de trabajo; una misma jornada solo puede contribuir una vez.
+- Cada turno de al menos un minuto permite aportar trabajo; los talentos de reparación pueden aumentar los puntos aportados por turno.
 - Al alcanzar tres aportaciones de trabajadores, el servidor cierra la incidencia y restablece el servicio para todos los jugadores de esa localidad.
 - La interfaz muestra averías abiertas, progreso comunitario, disponibilidad del trabajador y resultado de la reparación.
 
@@ -288,8 +288,52 @@ Para mantener coherencia con el sistema de turnos, un minuto real representa una
 
 ### Estado de verificación
 
-El código, las migraciones, las interfaces y pruebas unitarias iniciales se han preparado en la rama `feature/job-talents-automatic-commerce`. Esta entrega no se ha integrado en `main`; no se ha ejecutado GitHub Actions ni se declara la compilación o las pruebas como superadas. Antes de integrar la rama deben ejecutarse localmente el chequeo de tipos y la suite de pruebas, además de revisar la migración en una copia de la base de datos.
+El código, las migraciones, las interfaces y pruebas unitarias de comercio, talentos profesionales y reglas ambientales se han preparado en la rama `feature/environmental-utility-simulation`. Esta entrega no se ha integrado en `main`; no se ha ejecutado GitHub Actions ni se declara la compilación o las pruebas como superadas. Antes de integrar la rama deben ejecutarse localmente el chequeo de tipos y la suite de pruebas, además de revisar la migración en una copia de la base de datos.
 
 Las mejoras que todavía dependen de sistemas no construidos se muestran como «Próximamente» y el servidor impide gastar puntos en ellas. Los talentos disponibles sí tienen efectos conectados y se prueban con reglas unitarias. El control de inventario amplía el límite del pedido manual de 100 a 150 unidades según rango.
 
 La primera compra mayorista ya no depende de que el negocio tenga una publicación minorista previa: la interfaz presenta el catálogo independiente de proveedores, carga el producto en el almacén y permite publicarlo después al precio que decida el propietario.
+
+
+---
+
+## Actualización 2 de diciembre de 2026 — clima, electricidad e internet sensibles al entorno
+
+Esta rama amplía la simulación local de servicios. El clima es ficticio y se genera dentro del juego por provincia/localidad; no consulta pronósticos reales.
+
+### Clima simulado
+- Cinco condiciones: despejado, nublado, lluvia, tormenta eléctrica y calor intenso.
+- El patrón local cambia por ciclos de cuatro horas simuladas.
+- Temperatura, humedad, viento y lluvia se muestran en el panel de inicio.
+- Una tormenta aumenta el daño en tendidos eléctricos, antenas y enlaces de telecomunicaciones.
+- El calor intenso aumenta la demanda eléctrica y hace más probable que la red se deteriore.
+
+### Electricidad
+- Cada localidad conserva un indicador de salud de la red eléctrica y demanda estimada.
+- La degradación ambiental y la demanda alta reducen la estabilidad.
+- Al cruzar el umbral seguro, se registra un apagón compartido y nace una incidencia de reparación.
+- El apagón afecta a los cargadores domésticos y al respaldo eléctrico de las antenas.
+
+### Internet y antenas
+- Se separan tres estados: señal móvil, disponibilidad de internet y batería del teléfono.
+- La antena tiene una batería de respaldo: durante un apagón mantiene temporalmente la conexión, pero consume respaldo mientras no vuelve la electricidad.
+- El deterioro de antena o del enlace de retorno puede reducir la calidad incluso si todavía existe señal.
+- La interfaz presenta calidad porcentual, tipo de red (5G/4G/3G/EDGE/OFF), velocidad estimada y latencia.
+- La calidad reducida añade espera a las solicitudes de juego; al perderse la ruta de datos, banco, mercado, chat y operaciones empresariales que requieren conexión dejan de procesarse.
+- Los técnicos de telecomunicaciones pueden reparar incidencias de antena/enlace, y los operarios eléctricos las de suministro. La reparación mejora de nuevo la salud de la infraestructura.
+
+### Tiempo de simulación
+Un minuto real equivale a una hora simulada. La meteorología se conserva por localidad y la recuperación del servidor procesa como máximo 24 horas simuladas pendientes por ejecución. El estado se persiste en SQLite.
+
+### Herramientas administrativas
+Con `WORLD_ADMIN_TOKEN`:
+- `POST /api/admin/locality-weather` permite forzar una condición ambiental de prueba: `clear`, `cloudy`, `rain`, `storm` o `heatwave`.
+- `POST /api/admin/locality-services` conserva la capacidad de forzar una interrupción/restauración de electricidad o red móvil.
+
+La ruta de clima es para pruebas y administración, no para el jugador normal.
+
+### Verificación de esta entrega
+Se añadieron pruebas unitarias de las reglas ambientales y una interfaz para los indicadores. Se verificó estáticamente la sintaxis de JavaScript y del Service Worker; no se ha ejecutado GitHub Actions, ni se afirma todavía que typecheck, compilación, migración y pruebas de integración hayan pasado. La rama sigue separada de `main` hasta completar esas comprobaciones.
+
+
+Además, cuando el suministro sigue conectado pero su estabilidad cae, el cargador doméstico mantiene la carga a menor velocidad; si se declara apagón, el cargador se desconecta.
