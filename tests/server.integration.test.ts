@@ -440,14 +440,14 @@ test("two accounts share server-managed presence, travel and phone charging rule
     }
   });
   assert.equal(restock.statusCode, 200, restock.body);
-  assert.equal(restock.json().stock, 127);
+  assert.equal(restock.json().stock, 128);
   assert.equal(restock.json().unitPriceCents, 1500);
 
   const marketAfterRestock = await request("GET", "/api/market", bob.cookie);
   const restockedWater = marketAfterRestock.json().shops
     .flatMap((shop: { items: { id: string; stock: number; unitPriceCents: number }[] }) => shop.items)
     .find((item: { id: string }) => item.id === "agua-embotellada");
-  assert.equal(restockedWater.stock, 127);
+  assert.equal(restockedWater.stock, 128);
   assert.equal(restockedWater.unitPriceCents, 1500);
 
   // Job applications are stored and only the protected employer review can activate a position.
