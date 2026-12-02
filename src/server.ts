@@ -1501,6 +1501,10 @@ app.post<{ Body: {
   if (!phone.is_powered_on || phone.battery_percent <= 0)
     return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para operar con el banco." });
 
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes consultar mensajes mientras estás viajando." });
+
   const currentCharacter = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!currentCharacter) return reply.code(404).send({ error: "Personaje no encontrado." });
@@ -1736,6 +1740,11 @@ app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", asy
   if (getCommunicationBlock(session.character.id, recipientId).blocked)
     return reply.code(403).send({ error: "La comunicación con este ciudadano está restringida." });
 
+  const senderTravel = refreshTravel(session.character.id);
+  if (senderTravel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes enviar mensajes mientras estás viajando." });
+  const recipientTravel = refreshTravel(recipientId);
+
   const sender = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   const recipient = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
@@ -1752,11 +1761,14 @@ app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", asy
   if (recentMessages.count >= 12)
     return reply.code(429).send({ error: "Has enviado demasiados mensajes. Espera un minuto antes de continuar." });
 
-  const recipientNetwork = getLocalityInfrastructure(recipient.province_id, recipient.locality_id);
+  const recipientNetwork = recipientTravel.status === "in_transit"
+    ? null
+    : getLocalityInfrastructure(recipient.province_id, recipient.locality_id);
   const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
-  const recipientOnline = db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
-    .get(recipientId, cutoff);
-  const deliveredAt = recipientOnline && recipientNetwork.mobile_network_available ? now() : null;
+  const recipientOnline = recipientTravel.status !== "in_transit"
+    && db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
+      .get(recipientId, cutoff);
+  const deliveredAt = recipientOnline && recipientNetwork?.mobile_network_available ? now() : null;
   const messageId = randomUUID();
   const sentAt = now();
 
