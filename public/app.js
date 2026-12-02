@@ -323,6 +323,11 @@ async function loadContacts() {
 function renderContacts() {
   const list = $("#contact-list");
   list.replaceChildren();
+  const unreadTotal = contacts.reduce((total, contact) => total + Math.max(0, Number(contact.unreadCount) || 0), 0);
+  const unreadBadge = $("#chat-unread-badge");
+  unreadBadge.textContent = unreadTotal > 99 ? "99+" : String(unreadTotal);
+  unreadBadge.classList.toggle("hidden", unreadTotal === 0);
+  unreadBadge.setAttribute("aria-label", unreadTotal + " mensajes sin leer");
   if (!contacts.length) {
     const empty = document.createElement("p");
     empty.className = "presence-empty";
