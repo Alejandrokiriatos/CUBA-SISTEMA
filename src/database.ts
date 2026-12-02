@@ -191,3 +191,32 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_economy_transactions_recipient
     ON economy_transactions(recipient_character_id, created_at);
 `);
+
+
+// Personal item storage and a permanent audit ledger for player-to-player handovers.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_inventory (
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (character_id, item_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_player_inventory_character
+    ON player_inventory(character_id, quantity);
+
+  CREATE TABLE IF NOT EXISTS inventory_transactions (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    sender_character_id TEXT,
+    recipient_character_id TEXT NOT NULL REFERENCES characters(id),
+    item_id TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_inventory_transactions_sender
+    ON inventory_transactions(sender_character_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_inventory_transactions_recipient
+    ON inventory_transactions(recipient_character_id, created_at);
+`);
