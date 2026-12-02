@@ -7,6 +7,7 @@ let activeRegion = "occidente";
 let mobileNetworkAvailable = null;
 let contacts = [];
 let inventoryItems = [];
+let inventoryLoaded = false;
 let jobState = null;
 let jobTaskState = null;
 let selectedContactId = null;
@@ -1612,6 +1613,7 @@ async function loadInventory() {
   try {
     const data = await api("/api/inventory");
     inventoryItems = data.items || [];
+    inventoryLoaded = true;
     renderInventory();
     $("#inventory-note").textContent = "Inventario sincronizado con el servidor. Las entregas se registran y no pueden duplicarse al repetir una solicitud.";
   } catch (error) {
@@ -2158,6 +2160,7 @@ async function unlistBusinessProduct(businessId, itemId, button) {
 
 async function loadBusinesses() {
   try {
+    if (!inventoryLoaded) await loadInventory();
     businessState = await api("/api/businesses");
     renderBusinesses();
     $("#business-feedback").textContent = "";
