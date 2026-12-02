@@ -361,3 +361,40 @@ export function calculatePreventiveMaintenanceImpact(workPoints: number): Preven
     regionalBoostPercent: points * 0.75
   };
 }
+
+
+export type CommunityEnergyLoadInput = {
+  localBusinessCount: number;
+  digitalBusinessCount: number;
+  activePlayerCount: number;
+  publicShopCount: number;
+};
+
+export type CommunityEnergyLoad = CommunityEnergyLoadInput & {
+  businessLoadMw: number;
+  playerLoadMw: number;
+  publicShopLoadMw: number;
+  totalLoadMw: number;
+};
+
+/** Estimates the additional electric load created by the active local economy and players. */
+export function calculateCommunityEnergyLoad(input: CommunityEnergyLoadInput): CommunityEnergyLoad {
+  const localBusinessCount = Math.max(0, Math.floor(clamp(input.localBusinessCount, 0, 100_000)));
+  const digitalBusinessCount = Math.max(0, Math.floor(clamp(input.digitalBusinessCount, 0, 100_000)));
+  const activePlayerCount = Math.max(0, Math.floor(clamp(input.activePlayerCount, 0, 1_000_000)));
+  const publicShopCount = Math.max(0, Math.floor(clamp(input.publicShopCount, 0, 100_000)));
+  const businessLoadMw = localBusinessCount * 0.18 + digitalBusinessCount * 0.05;
+  const playerLoadMw = activePlayerCount * 0.012;
+  const publicShopLoadMw = publicShopCount * 0.035;
+  const totalLoadMw = businessLoadMw + playerLoadMw + publicShopLoadMw;
+  return {
+    localBusinessCount,
+    digitalBusinessCount,
+    activePlayerCount,
+    publicShopCount,
+    businessLoadMw: Math.round(businessLoadMw * 1000) / 1000,
+    playerLoadMw: Math.round(playerLoadMw * 1000) / 1000,
+    publicShopLoadMw: Math.round(publicShopLoadMw * 1000) / 1000,
+    totalLoadMw: Math.round(totalLoadMw * 1000) / 1000
+  };
+}
