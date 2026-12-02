@@ -108,3 +108,32 @@ db.exec(`
     PRIMARY KEY (province_id, locality_id)
   );
 `);
+
+
+// Accepted contacts and persistent direct messages for the first communications module.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_contacts (
+    owner_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    contact_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (owner_character_id, contact_character_id),
+    CHECK (owner_character_id <> contact_character_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_player_contacts_contact
+    ON player_contacts(contact_character_id);
+
+  CREATE TABLE IF NOT EXISTS player_messages (
+    id TEXT PRIMARY KEY,
+    sender_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    recipient_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 500),
+    sent_at TEXT NOT NULL,
+    delivered_at TEXT,
+    read_at TEXT,
+    CHECK (sender_character_id <> recipient_character_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_messages_conversation
+    ON player_messages(sender_character_id, recipient_character_id, sent_at);
+  CREATE INDEX IF NOT EXISTS idx_messages_inbox
+    ON player_messages(recipient_character_id, read_at, sent_at);
+`);
