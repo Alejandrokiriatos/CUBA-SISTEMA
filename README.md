@@ -58,7 +58,7 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Interfaz de Mercado accesible desde la navegación principal y desde la aplicación Mercado del teléfono.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
-La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas permiten gestionar inventario y vender objetos predefinidos a ciudadanos de la misma localidad. El propietario y el encargado pueden depositar stock y publicar precios; las ventas acreditan la caja empresarial y descuentan el stock. El cajero y el trabajador todavía no tienen un terminal de cobro asistido ni permisos de inventario. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
+La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas permiten gestionar inventario y vender objetos predefinidos a ciudadanos de la misma localidad. El propietario y el encargado pueden depositar stock y publicar precios; el propietario, encargado y cajero pueden cobrar ventas desde el terminal POS a contactos locales. Las ventas acreditan la caja empresarial y descuentan el stock. El trabajador no tiene todavía permiso de cobro. No hay arqueo de caja ni cierre de turno de cajero. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
 
 ## API
 
@@ -110,6 +110,7 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 - `DELETE /api/businesses/:businessId/products/:itemId` — retirar un producto del mercado.
 - `GET /api/business-market` — tiendas privadas y productos publicados en la localidad actual.
 - `POST /api/business-market/purchase` — comprar a un negocio local pagando con banco o efectivo.
+- `POST /api/businesses/:businessId/pos-sale` — cobrar desde el terminal POS como propietario, encargado o cajero: `{ "buyerCharacterId": "...", "itemId": "kit-herramientas", "quantity": 1, "paymentMethod": "cash", "idempotencyKey": "pos-venta-unica-0001" }`.
 
 ### Empresas privadas
 - `GET /api/businesses` — solicitudes, negocios activos, rol, invitaciones y caja empresarial.
