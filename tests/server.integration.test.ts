@@ -7,6 +7,7 @@ import { join } from "node:path";
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "cuba-sistema-api-"));
 process.env.NODE_ENV = "test";
 process.env.DATABASE_PATH = join(temporaryDirectory, "integration.sqlite");
+process.env.WORLD_ADMIN_TOKEN = "test-world-admin-secret";
 
 const [{ app }, { db }] = await Promise.all([
   import("../src/server.js"),
@@ -71,6 +72,38 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(chargedPhone.statusCode, 200);
   assert.equal(chargedPhone.json().charging, true);
   assert.ok(chargedPhone.json().batteryPercent >= 50, "Battery should increase while charging.");
+
+  const outage = await app.inject({
+    method: "POST",
+    url: "/api/admin/locality-services",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "la-habana",
+      localityId: "centro-habana",
+      electricityAvailable: false,
+      reason: "Prueba de apagón"
+    }
+  });
+  assert.equal(outage.statusCode, 200, outage.body);
+  const localServices = await request("GET", "/api/world/services", alice.cookie);
+  assert.equal(localServices.json().electricityAvailable, false);
+  const phoneDuringOutage = await request("GET", "/api/phone", alice.cookie);
+  assert.equal(phoneDuringOutage.json().charging, false);
+  assert.match(phoneDuringOutage.json().chargeReason, /Apagón/);
+  const chargeDuringOutage = await request("POST", "/api/phone/charging", alice.cookie, { charging: true });
+  assert.equal(chargeDuringOutage.statusCode, 409);
+
+  const restorePower = await app.inject({
+    method: "POST",
+    url: "/api/admin/locality-services",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "la-habana",
+      localityId: "centro-habana",
+      electricityAvailable: true
+    }
+  });
+  assert.equal(restorePower.statusCode, 200, restorePower.body);
 
   const trip = await request("POST", "/api/travel", alice.cookie, {
     provinceId: "la-habana",
