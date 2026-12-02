@@ -1,36 +1,237 @@
 <!doctype html>
 <html lang="es">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#101827"><title>CUBA: SISTEMA</title>
-<link rel="stylesheet" href="/styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="CUBA: SISTEMA — videojuego social y económico multijugador.">
+  <title>CUBA: SISTEMA</title>
+  <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<main class="shell">
-  <header><div class="mark">CS</div><div><p class="eyebrow">SIMULACIÓN SOCIAL · MULTIJUGADOR</p><h1>CUBA: SISTEMA</h1></div><span class="status"><i></i> SERVIDOR</span></header>
-  <section class="hero">
-    <p class="eyebrow">UN PAÍS. MUCHAS HISTORIAS.</p>
-    <h2>Tu vida empieza<br><em>en Cuba.</em></h2>
-    <p class="intro">Construye tu futuro, encuentra trabajo y participa en una sociedad donde las decisiones de cada jugador dejan huella.</p>
-  </section>
-  <section class="panel" id="auth-panel">
-    <div class="tabs"><button class="tab active" data-mode="login">Iniciar sesión</button><button class="tab" data-mode="register">Crear cuenta</button></div>
-    <form id="auth-form">
-      <label>Correo electrónico<input name="email" type="email" placeholder="tu@correo.com" autocomplete="email" required></label>
-      <label>Contraseña<input name="password" type="password" minlength="10" placeholder="Mínimo 10 caracteres" autocomplete="current-password" required></label>
-      <button class="primary" type="submit" id="submit">Entrar al país <span>→</span></button>
-      <p class="feedback" id="feedback" role="status"></p>
-    </form>
-  </section>
-  <section class="panel profile hidden" id="profile-panel">
-    <div class="profile-top"><div class="avatar">CS</div><div><p class="eyebrow">CIUDADANO</p><h3 id="player-name">Tu personaje</h3><p id="player-email" class="muted"></p></div></div>
-    <label>Nombre del personaje<input id="display-name" maxlength="24" minlength="3"></label>
-    <button class="primary" id="save-name">Guardar personaje <span>→</span></button>
-    <div class="world" id="world-summary">Conectado al mundo.</div>
-    <section class="map-panel"><p class="eyebrow">MAPA NACIONAL</p><h3>Tu ubicación</h3><div id="current-location" class="muted">Consultando ubicación...</div><label>Provincia<select id="province-select"></select></label><label>Localidad<select id="locality-select"></select></label><button class="primary" id="change-location">Iniciar viaje <span>→</span></button><p class="feedback" id="map-feedback" role="status"></p><div id="travel-status" class="world">Sin viajes activos.</div></section><section class="map-panel phone-panel"><p class="eyebrow">DISPOSITIVO PERSONAL</p><h3 id="phone-model">Móvil Básico</h3><div class="battery-track"><div id="battery-level" class="battery-level"></div></div><div class="phone-meta"><strong id="battery-value">100%</strong><span id="phone-state">Encendido</span></div><div id="phone-apps" class="app-grid"></div><button class="quiet" id="phone-power">Apagar teléfono</button><p class="muted" id="phone-note"></p></section>
-    <button class="quiet" id="logout">Cerrar sesión</button>
-  </section>
-  <footer><span>PROTOTIPO 0.1</span><span>EL MUNDO SIGUE VIVO.</span></footer>
-</main>
-<script src="/app.js"></script>
-</body></html>
+  <main class="shell">
+    <header class="site-header">
+      <div class="brand-mark" aria-hidden="true">CS</div>
+      <div class="brand-copy">
+        <p class="eyebrow">SIMULACIÓN SOCIAL · MULTIJUGADOR</p>
+        <h1>CUBA: SISTEMA</h1>
+      </div>
+      <div class="server-indicator" id="server-indicator" role="status">
+        <i></i><span id="server-label">Conectando</span>
+      </div>
+    </header>
+
+    <section class="landing" id="landing">
+      <div class="hero-copy">
+        <p class="eyebrow">UN PAÍS. MUCHAS HISTORIAS.</p>
+        <h2>Tu vida empieza<br><em>en Cuba.</em></h2>
+        <p class="intro">Construye tu futuro, encuentra trabajo y participa en una sociedad donde las decisiones de cada jugador dejan huella.</p>
+        <div class="hero-points">
+          <span><b>01</b> Tu personaje persiste</span>
+          <span><b>02</b> El país sigue funcionando</span>
+          <span><b>03</b> Tus decisiones cuentan</span>
+        </div>
+      </div>
+
+      <section class="auth-card" id="auth-panel" aria-labelledby="auth-title">
+        <div class="auth-heading">
+          <p class="eyebrow">ACCESO AL MUNDO</p>
+          <h2 id="auth-title">Bienvenido</h2>
+          <p class="muted">Entra con tu cuenta o crea tu ciudadano.</p>
+        </div>
+        <div class="tabs" role="tablist" aria-label="Acceso">
+          <button class="tab active" type="button" data-mode="login" role="tab" aria-selected="true">Iniciar sesión</button>
+          <button class="tab" type="button" data-mode="register" role="tab" aria-selected="false">Crear cuenta</button>
+        </div>
+        <form id="auth-form">
+          <label>Correo electrónico
+            <input name="email" type="email" placeholder="tu@correo.com" autocomplete="email" maxlength="254" required>
+          </label>
+          <label>Contraseña
+            <input name="password" type="password" minlength="10" maxlength="128" placeholder="Mínimo 10 caracteres" autocomplete="current-password" required>
+          </label>
+          <button class="primary-button" type="submit" id="submit">Entrar al país <span aria-hidden="true">→</span></button>
+          <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+    </section>
+
+    <section class="game-panel hidden" id="game-panel" aria-label="Interfaz del juego">
+      <div class="game-topbar">
+        <div class="citizen-summary">
+          <div class="citizen-avatar" id="top-avatar">CS</div>
+          <div class="citizen-copy">
+            <span class="eyebrow">CIUDADANO</span>
+            <strong id="top-player-name">Tu personaje</strong>
+            <span id="top-player-location" class="muted">Consultando ubicación...</span>
+          </div>
+        </div>
+        <div class="world-status">
+          <span class="status-chip"><i></i><span id="connection-label">Conectado</span></span>
+          <span class="status-chip" id="top-battery">Batería —</span>
+        </div>
+      </div>
+
+      <nav class="game-nav" aria-label="Secciones principales">
+        <button class="nav-button active" type="button" data-screen="home" aria-current="page"><span class="nav-icon">⌂</span><span>Inicio</span></button>
+        <button class="nav-button" type="button" data-screen="phone"><span class="nav-icon">▣</span><span>Teléfono</span></button>
+        <button class="nav-button" type="button" data-screen="chat" disabled title="Disponible en la etapa de comunicaciones"><span class="nav-icon">◌</span><span>Chat</span></button>
+        <button class="nav-button" type="button" data-screen="map"><span class="nav-icon">⌖</span><span>Mapa</span></button>
+        <button class="nav-button" type="button" data-screen="inventory" disabled title="Disponible en la etapa de inventario y economía"><span class="nav-icon">▤</span><span>Inventario</span></button>
+        <button class="nav-button" type="button" data-screen="profile"><span class="nav-icon">◉</span><span>Perfil</span></button>
+      </nav>
+
+      <div class="screen-area">
+        <section class="game-screen" id="screen-home">
+          <div class="welcome-banner">
+            <div>
+              <p class="eyebrow">TU HISTORIA COMIENZA AQUÍ</p>
+              <h2>Hola, <span id="welcome-name">ciudadano</span>.</h2>
+              <p id="welcome-location" class="banner-subtitle">Prepara tu siguiente paso.</p>
+            </div>
+            <div class="welcome-symbol" aria-hidden="true">CS</div>
+          </div>
+
+          <div class="section-heading">
+            <div><p class="eyebrow">CENTRO DE OPERACIONES</p><h3>Accesos rápidos</h3></div>
+            <span class="muted">Tus herramientas</span>
+          </div>
+          <div class="shortcut-grid">
+            <button type="button" class="shortcut-card" data-open-screen="phone">
+              <span class="shortcut-icon">▣</span><strong>Mi teléfono</strong><small>Dispositivo y aplicaciones</small><span class="card-arrow">→</span>
+            </button>
+            <button type="button" class="shortcut-card" data-open-screen="map">
+              <span class="shortcut-icon">⌖</span><strong>Explorar el país</strong><small>Provincias y viajes</small><span class="card-arrow">→</span>
+            </button>
+            <button type="button" class="shortcut-card" data-open-screen="profile">
+              <span class="shortcut-icon">◉</span><strong>Mi ciudadano</strong><small>Identidad y cuenta</small><span class="card-arrow">→</span>
+            </button>
+          </div>
+
+          <div class="section-heading">
+            <div><p class="eyebrow">ESTADO DEL MUNDO</p><h3>Tu situación</h3></div>
+          </div>
+          <div class="status-grid">
+            <article class="status-card"><span class="status-label">Ubicación actual</span><strong id="home-location">—</strong><small>Tu último destino guardado</small></article>
+            <article class="status-card"><span class="status-label">Dispositivo</span><strong id="home-phone">Móvil Básico</strong><small id="home-battery">Batería consultando...</small></article>
+            <article class="status-card"><span class="status-label">Servidor</span><strong id="home-server">Comprobando...</strong><small>Cuenta y progreso sincronizados</small></article>
+          </div>
+          <p class="system-note"><span class="note-dot"></span> El mundo está en construcción. Las funciones se activarán por etapas y cada sección se conectará a los datos guardados en el servidor.</p>
+        </section>
+
+        <section class="game-screen hidden" id="screen-phone">
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">DISPOSITIVO PERSONAL</p><h2>Tu teléfono</h2><p class="muted">Un dispositivo real dentro del mundo del juego.</p></div>
+            <span class="stage-tag">ETAPA 3 · EN PROGRESO</span>
+          </div>
+          <div class="phone-layout">
+            <div class="device-frame">
+              <div class="device-camera" aria-hidden="true"></div>
+              <div class="device-screen">
+                <div class="device-status">
+                  <span id="device-clock">--:--</span>
+                  <span class="device-status-right"><span class="signal-glyph" aria-label="Conexión al servidor">▂▄▆</span><span id="device-battery">100%</span></span>
+                </div>
+                <section class="device-off hidden" id="phone-off-screen">
+                  <div class="device-orb">CS</div><h3>Teléfono apagado</h3><p>La batería está agotada o el dispositivo fue apagado.</p>
+                  <button type="button" class="device-action" id="phone-turn-on">Encender teléfono</button>
+                </section>
+                <section class="device-lock" id="phone-lock-screen">
+                  <div class="lock-date" id="device-date">Cargando fecha...</div>
+                  <div class="lock-time" id="lock-clock">--:--</div>
+                  <p class="lock-message">Tu mundo, siempre contigo.</p>
+                  <button type="button" class="device-action" id="phone-unlock">Desbloquear <span aria-hidden="true">↑</span></button>
+                  <button type="button" class="device-link" id="phone-lock-refresh">Actualizar estado</button>
+                </section>
+                <section class="device-home hidden" id="phone-home-screen">
+                  <div class="device-greeting"><span>MI DISPOSITIVO</span><strong id="device-owner">Ciudadano</strong></div>
+                  <div class="device-app-grid">
+                    <button type="button" class="device-app" data-phone-app="calls"><span class="app-icon app-calls">☎</span><strong>Llamadas</strong><small>En preparación</small></button>
+                    <button type="button" class="device-app" data-phone-app="contacts"><span class="app-icon app-contacts">♙</span><strong>Contactos</strong><small>En preparación</small></button>
+                    <button type="button" class="device-app" data-phone-app="messages"><span class="app-icon app-messages">✉</span><strong>SMS</strong><small>En preparación</small></button>
+                    <button type="button" class="device-app" data-phone-app="settings"><span class="app-icon app-settings">⚙</span><strong>Ajustes</strong><small>Disponible</small></button>
+                  </div>
+                  <div class="device-dock"><span>CS OS</span><span id="dock-battery">Batería 100%</span></div>
+                  <button type="button" class="device-link" id="phone-lock">Bloquear dispositivo</button>
+                </section>
+                <section class="device-app-view hidden" id="phone-app-screen">
+                  <button type="button" class="device-back" id="phone-app-back">← Inicio</button>
+                  <div class="app-view-icon" id="phone-app-symbol">⚙</div>
+                  <p class="eyebrow">APLICACIÓN DEL SISTEMA</p>
+                  <h3 id="phone-app-title">Ajustes</h3>
+                  <p id="phone-app-description">Preferencias de tu dispositivo.</p>
+                  <div class="app-view-info" id="phone-app-info"></div>
+                  <button type="button" class="device-action" id="phone-app-power">Apagar teléfono</button>
+                </section>
+              </div>
+              <div class="device-home-indicator" aria-hidden="true"></div>
+            </div>
+            <aside class="phone-details">
+              <div class="detail-card">
+                <p class="eyebrow">MODELO ACTUAL</p>
+                <h3 id="phone-model">Móvil Básico</h3>
+                <p id="phone-tier" class="muted">Gama económica</p>
+                <div class="battery-track"><div id="battery-level" class="battery-level"></div></div>
+                <div class="phone-meta"><strong id="battery-value">100%</strong><span id="phone-state">Encendido</span></div>
+                <p class="muted" id="phone-note">Batería sincronizada con el servidor.</p>
+              </div>
+              <div class="detail-card">
+                <p class="eyebrow">CAPACIDADES</p>
+                <div id="phone-apps" class="capability-list"></div>
+              </div>
+              <p class="system-note compact"><span class="note-dot"></span> La batería se guarda en el servidor y continúa consumiéndose aunque cierres esta página.</p>
+            </aside>
+          </div>
+        </section>
+
+        <section class="game-screen hidden" id="screen-map">
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">NAVEGACIÓN NACIONAL</p><h2>Mapa del país</h2><p class="muted">Selecciona una provincia y un destino para comenzar el viaje.</p></div>
+            <span class="stage-tag">ETAPA 2 · EN PROGRESO</span>
+          </div>
+          <div class="map-layout">
+            <div class="map-card">
+              <div class="map-card-header"><div><p class="eyebrow">UBICACIÓN ACTUAL</p><h3 id="current-location">Consultando ubicación...</h3></div><span class="location-pulse"></span></div>
+              <div class="map-divider"></div>
+              <label>Provincia de destino<select id="province-select"></select></label>
+              <label>Localidad de destino<select id="locality-select"></select></label>
+              <button class="primary-button" id="start-travel" type="button">Iniciar viaje <span aria-hidden="true">→</span></button>
+              <p class="feedback" id="map-feedback" role="status" aria-live="polite"></p>
+            </div>
+            <div class="travel-card">
+              <p class="eyebrow">TRANSPORTE</p>
+              <h3>Estado del viaje</h3>
+              <p id="travel-state" class="travel-state">No tienes viajes activos.</p>
+              <div class="travel-progress"><div id="travel-progress-fill"></div></div>
+              <div class="travel-meta"><span id="travel-origin">Origen: —</span><strong id="travel-remaining">—</strong></div>
+              <p class="muted" id="travel-hint">Los viajes se validan y guardan en el servidor.</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="game-screen hidden" id="screen-chat">
+          <div class="coming-soon"><span class="coming-icon">◌</span><p class="eyebrow">ETAPA 5</p><h2>Comunicaciones</h2><p>Contactos, llamadas, SMS, grupos y chat se conectarán al servicio de mensajería en la siguiente etapa.</p><span class="stage-tag">MÓDULO AÚN NO ACTIVO</span></div>
+        </section>
+
+        <section class="game-screen hidden" id="screen-inventory">
+          <div class="coming-soon"><span class="coming-icon">▤</span><p class="eyebrow">ETAPA 6</p><h2>Inventario y economía</h2><p>El inventario personal, la billetera, el banco y las transacciones se construirán con validación autoritativa del servidor.</p><span class="stage-tag">MÓDULO AÚN NO ACTIVO</span></div>
+        </section>
+
+        <section class="game-screen hidden" id="screen-profile">
+          <div class="section-heading screen-title"><div><p class="eyebrow">IDENTIDAD PERSISTENTE</p><h2>Mi ciudadano</h2><p class="muted">Tu cuenta y tu personaje se guardan en el servidor.</p></div><span class="stage-tag">ETAPA 1 · BASE ACTIVA</span></div>
+          <div class="profile-card">
+            <div class="profile-top"><div class="citizen-avatar large">CS</div><div><p class="eyebrow">PERFIL DE JUGADOR</p><h3 id="player-name">Tu personaje</h3><p id="player-email" class="muted"></p></div></div>
+            <label>Nombre del personaje<input id="display-name" maxlength="24" minlength="3" autocomplete="nickname"></label>
+            <button class="primary-button" id="save-name" type="button">Guardar personaje <span aria-hidden="true">→</span></button>
+            <p class="feedback" id="profile-feedback" role="status" aria-live="polite"></p>
+            <div class="profile-actions"><button class="secondary-button" id="logout" type="button">Cerrar sesión</button></div>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <footer class="site-footer"><span>PROTOTIPO EN DESARROLLO</span><span>EL MUNDO SIGUE VIVO.</span></footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
