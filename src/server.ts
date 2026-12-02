@@ -104,6 +104,9 @@ app.post("/api/auth/logout", async (request, reply) => {
   if (token) {
     const session = getSession(token);
     db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashToken(token));
+    if (session?.character) {
+      db.prepare("DELETE FROM player_presence WHERE character_id = ?").run(session.character.id);
+    }
     if (session) audit(session.account.id, "account.logout");
   }
   reply.clearCookie(COOKIE_NAME, { path: "/" });
@@ -271,6 +274,59 @@ app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/travel", 
     arrivalAt: arrival.toISOString(), destination: destination.locality.name
   });
 });
+const PRESENCE_TIMEOUT_MS = 45_000;
+
+app.post("/api/presence/heartbeat", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const timestamp = now();
+  const character = db.prepare("SELECT id, province_id, locality_id FROM characters WHERE account_id = ?")
+    .get(session.account.id) as { id: string; province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  db.prepare(`INSERT INTO player_presence (character_id, province_id, locality_id, last_seen)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(character_id) DO UPDATE SET
+      province_id = excluded.province_id,
+      locality_id = excluded.locality_id,
+      last_seen = excluded.last_seen`)
+    .run(character.id, character.province_id, character.locality_id, timestamp);
+
+  // Remove abandoned presence records so the table remains compact.
+  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS * 10).toISOString();
+  db.prepare("DELETE FROM player_presence WHERE last_seen < ?").run(cutoff);
+
+  return { ok: true, lastSeen: timestamp, scope: "locality" };
+});
+
+app.get("/api/presence/locality", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+  const rows = db.prepare(`SELECT c.id, c.display_name, p.last_seen
+    FROM player_presence p
+    JOIN characters c ON c.id = p.character_id
+    WHERE p.province_id = ? AND p.locality_id = ? AND p.last_seen >= ?
+    ORDER BY p.last_seen DESC
+    LIMIT 30`)
+    .all(session.character.province_id, session.character.locality_id, cutoff) as
+    { id: string; display_name: string; last_seen: string }[];
+
+  return {
+    scope: "locality",
+    onlineCount: rows.length,
+    refreshedAt: now(),
+    players: rows.map((player) => ({
+      id: player.id,
+      displayName: player.display_name,
+      lastSeen: player.last_seen,
+      isSelf: player.id === session.character?.id
+    }))
+  };
+});
+
 app.setNotFoundHandler((request, reply) => {
   if (request.url.startsWith("/api/")) return reply.code(404).send({ error: "Ruta API inexistente." });
   return reply.code(404).type("text/plain").send("No encontrado");
