@@ -7,7 +7,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { db, audit } from "./database.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 import { findInventoryItem } from "./inventory-data.js";
-import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
+import { PUBLIC_COMPANIES, findJobOffer, getJobWorkplaceInstruction, isJobWorkplaceValid } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { PROVINCES } from "./world-data.js";
 import { weatherConditionLabel } from "./infrastructure-rules.js";
@@ -1219,21 +1219,14 @@ app.get("/api/jobs", async (request, reply) => {
   const fuelDepotLocality = position
     ? getProvinceFuelDepotLocality(position.province_id)
     : null;
-  const mobileRepairCrew = employment?.job_id === "operario-electrico"
-    || employment?.job_id === "tecnico-telecom";
-  const workLocalityId = employment?.job_id === "transportista-combustible"
-    ? fuelDepotLocality?.id
-    : "centro-habana";
-  const atWorkplace = mobileRepairCrew
-    ? Boolean(position)
-    : employment?.job_id === "transportista-combustible"
-      ? Boolean(position && workLocalityId && position.locality_id === workLocalityId)
-      : position?.province_id === "la-habana" && position.locality_id === "centro-habana";
-  const workplaceReason = mobileRepairCrew
-    ? "Las brigadas eléctricas y de telecomunicaciones pueden iniciar turno en su localidad."
-    : employment?.job_id === "transportista-combustible"
-      ? "Debes acudir al depósito energético de la capital de tu provincia."
-      : "Debes acudir al centro de trabajo en Centro Habana.";
+  const atWorkplace = isJobWorkplaceValid(
+    employment?.job_id ?? "",
+    position ? { provinceId: position.province_id, localityId: position.locality_id } : null,
+    fuelDepotLocality?.id ?? null
+  );
+  const workplaceReason = employment
+    ? getJobWorkplaceInstruction(employment.job_id)
+    : "Necesitas un empleo activo.";
   const elapsedShiftSeconds = activeShift
     ? Math.max(0, Math.floor((Date.now() - new Date(activeShift.started_at).getTime()) / 1000))
     : 0;
@@ -1862,22 +1855,13 @@ app.post("/api/jobs/shift/start", async (request, reply) => {
   const fuelDepotLocality = character
     ? getProvinceFuelDepotLocality(character.province_id)
     : null;
-  const mobileRepairCrew = employment.job_id === "operario-electrico"
-    || employment.job_id === "tecnico-telecom";
-  const expectedLocality = employment.job_id === "transportista-combustible"
-    ? fuelDepotLocality?.id
-    : "centro-habana";
-  const atWorkplace = mobileRepairCrew
-    ? Boolean(character)
-    : employment.job_id === "transportista-combustible"
-      ? Boolean(character && expectedLocality && character.locality_id === expectedLocality)
-      : character?.province_id === "la-habana" && character.locality_id === "centro-habana";
-  if (!atWorkplace) {
-    const message = employment.job_id === "transportista-combustible"
-      ? "Debes acudir al depósito energético de la capital de tu provincia."
-      : "Debes acudir al centro de trabajo en Centro Habana.";
-    return reply.code(409).send({ error: message });
-  }
+  const atWorkplace = isJobWorkplaceValid(
+    employment.job_id,
+    character ? { provinceId: character.province_id, localityId: character.locality_id } : null,
+    fuelDepotLocality?.id ?? null
+  );
+  if (!atWorkplace)
+    return reply.code(409).send({ error: getJobWorkplaceInstruction(employment.job_id) });
 
   const existing = db.prepare("SELECT id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
     .get(session.character.id);
