@@ -4,6 +4,7 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 let authMode = "login";
 let worldCatalog = [];
 let activeRegion = "occidente";
+let mobileNetworkAvailable = null;
 let phoneState = null;
 let phoneUnlocked = false;
 let activePhoneApp = null;
@@ -28,6 +29,17 @@ async function api(url, options = {}) {
   return data;
 }
 
+function updatePhoneSignal() {
+  const serverOnline = $("#server-indicator").classList.contains("online");
+  const signal = !serverOnline ? "OFF" : mobileNetworkAvailable === false ? "SIN" : mobileNetworkAvailable === true ? "NET" : "SRV";
+  $("#device-signal").textContent = signal;
+  $("#device-signal").setAttribute("aria-label",
+    !serverOnline ? "Servidor sin conexión"
+      : mobileNetworkAvailable === false ? "Red móvil interrumpida"
+        : mobileNetworkAvailable === true ? "Red móvil disponible"
+          : "Servidor conectado; consultando red móvil");
+}
+
 function setServerState(online) {
   const indicator = $("#server-indicator");
   indicator.classList.toggle("online", online);
@@ -35,8 +47,7 @@ function setServerState(online) {
   $("#server-label").textContent = online ? "Servidor en línea" : "Servidor sin conexión";
   $("#home-server").textContent = online ? "En línea" : "Sin conexión";
   $("#connection-label").textContent = online ? "Conectado" : "Sin conexión";
-  $("#device-signal").textContent = online ? "NET" : "OFF";
-  $("#device-signal").setAttribute("aria-label", online ? "Servidor conectado" : "Servidor desconectado");
+  updatePhoneSignal();
 }
 
 async function checkServer() {
@@ -81,7 +92,7 @@ async function enterGame(session) {
   gamePanel.classList.remove("hidden");
   setScreen("home");
   updateCitizen(session);
-  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence()]);
+  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices()]);
 }
 
 function setAuthMode(mode) {
@@ -126,6 +137,33 @@ $$(".nav-button[data-screen]").forEach((button) => {
 $$("[data-open-screen]").forEach((button) => {
   button.addEventListener("click", () => setScreen(button.dataset.openScreen));
 });
+
+async function loadServices() {
+  try {
+    const services = await api("/api/world/services");
+    const electricity = Boolean(services.electricityAvailable);
+    mobileNetworkAvailable = Boolean(services.mobileNetworkAvailable);
+
+    $("#home-electricity").textContent = electricity ? "Disponible" : "Apagón";
+    $("#home-electricity-note").textContent = electricity
+      ? "Suministro activo en esta localidad"
+      : (services.outageReason || "Interrupción del suministro");
+    $("#home-network").textContent = mobileNetworkAvailable ? "Disponible" : "Interrumpida";
+    $("#home-network-note").textContent = mobileNetworkAvailable
+      ? "Red móvil operativa"
+      : (services.outageReason || "Sin conexión móvil en esta localidad");
+    updatePhoneSignal();
+    return services;
+  } catch (error) {
+    mobileNetworkAvailable = null;
+    $("#home-electricity").textContent = "Sin datos";
+    $("#home-network").textContent = "Sin datos";
+    $("#home-electricity-note").textContent = error.message;
+    $("#home-network-note").textContent = "No se pudo consultar la cobertura.";
+    updatePhoneSignal();
+    return null;
+  }
+}
 
 async function loadWorld() {
   const [catalog, location] = await Promise.all([
@@ -337,6 +375,8 @@ async function loadTravel() {
       if (lastArrivalNotice !== arrivalKey) {
         lastArrivalNotice = arrivalKey;
         await loadWorld();
+        await loadServices();
+        await syncPresence();
       }
     } else {
       state.textContent = "No tienes viajes activos.";
@@ -562,12 +602,16 @@ setInterval(() => {
 }, 5000);
 
 setInterval(() => {
-  if (!gamePanel.classList.contains("hidden")) syncPresence();
+  if (!gamePanel.classList.contains("hidden")) {
+    syncPresence();
+    loadServices();
+  }
 }, 15_000);
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && !gamePanel.classList.contains("hidden")) {
     syncPresence();
+    loadServices();
   }
 });
 
