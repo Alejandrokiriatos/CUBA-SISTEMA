@@ -773,6 +773,153 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const aliceWalletAfterExpense = await request("GET", "/api/economy", alice.cookie);
   assert.equal(aliceWalletAfterExpense.json().bankCents, 4600, "Company expenses must not debit personal funds.");
 
+  // A local private business can receive stock, publish products and sell them to another citizen.
+  db.prepare(`INSERT INTO player_inventory (character_id, item_id, quantity, updated_at)
+    VALUES (?, 'kit-herramientas', 3, ?)
+    ON CONFLICT(character_id, item_id) DO UPDATE SET
+      quantity = player_inventory.quantity + excluded.quantity,
+      updated_at = excluded.updated_at`)
+    .run(aliceId, new Date().toISOString());
+
+  const depositStockPayload = {
+    itemId: "kit-herramientas",
+    quantity: 3,
+    idempotencyKey: "alice-business-stock-deposit-0001"
+  };
+  const stockDeposit = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/inventory/deposit",
+    alice.cookie,
+    depositStockPayload
+  );
+  assert.equal(stockDeposit.statusCode, 201, stockDeposit.body);
+  assert.equal(stockDeposit.json().businessStock, 3);
+
+  const stockDepositAgain = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/inventory/deposit",
+    alice.cookie,
+    depositStockPayload
+  );
+  assert.equal(stockDepositAgain.statusCode, 200);
+  assert.equal(stockDepositAgain.json().replayed, true);
+  assert.equal(stockDepositAgain.json().businessStock, 3);
+
+  const publishProduct = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/products",
+    alice.cookie,
+    { itemId: "kit-herramientas", unitPriceCents: 5000, listed: true }
+  );
+  assert.equal(publishProduct.statusCode, 200, publishProduct.body);
+  assert.equal(publishProduct.json().listed, true);
+  assert.equal(publishProduct.json().stock, 3);
+
+  const cashierCannotDepositStock = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/inventory/deposit",
+    bob.cookie,
+    { itemId: "kit-herramientas", quantity: 1, idempotencyKey: "bob-business-stock-denied-0001" }
+  );
+  assert.equal(cashierCannotDepositStock.statusCode, 403);
+  const cashierCannotPublishProduct = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/products",
+    bob.cookie,
+    { itemId: "kit-herramientas", unitPriceCents: 6000, listed: true }
+  );
+  assert.equal(cashierCannotPublishProduct.statusCode, 403);
+
+  const carol = await register("carol@example.test");
+  const carolId = carol.session.character.id;
+  db.prepare(`INSERT INTO player_wallets (character_id, cash_cents, bank_cents, updated_at)
+    VALUES (?, 5000, 12000, ?)
+    ON CONFLICT(character_id) DO UPDATE SET
+      cash_cents = excluded.cash_cents,
+      bank_cents = excluded.bank_cents,
+      updated_at = excluded.updated_at`)
+    .run(carolId, new Date().toISOString());
+
+  const localBusinessMarket = await request("GET", "/api/business-market", carol.cookie);
+  assert.equal(localBusinessMarket.statusCode, 200);
+  assert.equal(localBusinessMarket.json().stores.length, 1);
+  assert.equal(localBusinessMarket.json().stores[0].businessId, businessId);
+  assert.equal(localBusinessMarket.json().stores[0].items[0].stock, 3);
+
+  const privateBusinessPurchasePayload = {
+    businessId,
+    itemId: "kit-herramientas",
+    quantity: 1,
+    paymentMethod: "bank",
+    idempotencyKey: "carol-business-purchase-bank-0001"
+  };
+  const privateBusinessPurchase = await request(
+    "POST",
+    "/api/business-market/purchase",
+    carol.cookie,
+    privateBusinessPurchasePayload
+  );
+  assert.equal(privateBusinessPurchase.statusCode, 201, privateBusinessPurchase.body);
+  assert.equal(privateBusinessPurchase.json().bankCents, 7000);
+  assert.equal(privateBusinessPurchase.json().paymentMethod, "bank");
+
+  const privateBusinessPurchaseAgain = await request(
+    "POST",
+    "/api/business-market/purchase",
+    carol.cookie,
+    privateBusinessPurchasePayload
+  );
+  assert.equal(privateBusinessPurchaseAgain.statusCode, 200);
+  assert.equal(privateBusinessPurchaseAgain.json().replayed, true);
+  assert.equal(privateBusinessPurchaseAgain.json().bankCents, 7000);
+
+  const cashBusinessPurchase = await request(
+    "POST",
+    "/api/business-market/purchase",
+    carol.cookie,
+    {
+      businessId,
+      itemId: "kit-herramientas",
+      quantity: 1,
+      paymentMethod: "cash",
+      idempotencyKey: "carol-business-purchase-cash-0001"
+    }
+  );
+  assert.equal(cashBusinessPurchase.statusCode, 201, cashBusinessPurchase.body);
+  assert.equal(cashBusinessPurchase.json().cashCents, 0);
+  assert.equal(cashBusinessPurchase.json().bankCents, 7000);
+
+  const businessPurchaseInsufficientCash = await request(
+    "POST",
+    "/api/business-market/purchase",
+    carol.cookie,
+    {
+      businessId,
+      itemId: "kit-herramientas",
+      quantity: 1,
+      paymentMethod: "cash",
+      idempotencyKey: "carol-business-purchase-no-cash-0001"
+    }
+  );
+  assert.equal(businessPurchaseInsufficientCash.statusCode, 409);
+  assert.match(businessPurchaseInsufficientCash.json().error, /efectivo/);
+
+  const carolInventoryAfterPurchase = await request("GET", "/api/inventory", carol.cookie);
+  assert.equal(carolInventoryAfterPurchase.json().items.find((item: { id: string }) => item.id === "kit-herramientas").quantity, 2);
+  const aliceBusinessAfterSales = await request("GET", "/api/businesses", alice.cookie);
+  assert.equal(aliceBusinessAfterSales.json().businesses[0].balanceCents, 11200);
+  assert.equal(aliceBusinessAfterSales.json().businesses[0].transactions.filter((item: { kind: string }) => item.kind === "sale").length, 2);
+  assert.equal(aliceBusinessAfterSales.json().businesses[0].inventory.find((item: { itemId: string }) => item.itemId === "kit-herramientas").quantity, 1);
+
+  const unlistProduct = await app.inject({
+    method: "DELETE",
+    url: "/api/businesses/" + businessId + "/products/kit-herramientas",
+    headers: { cookie: alice.cookie }
+  });
+  assert.equal(unlistProduct.statusCode, 200);
+  const privateMarketAfterUnlisting = await request("GET", "/api/business-market", carol.cookie);
+  assert.equal(privateMarketAfterUnlisting.json().stores.length, 0);
+
   const bobCannotRemoveBusinessMember = await request(
     "DELETE",
     "/api/businesses/" + businessId + "/members/" + aliceId,
