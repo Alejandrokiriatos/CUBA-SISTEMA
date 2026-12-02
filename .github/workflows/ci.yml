@@ -14,5 +14,8 @@ jobs:
           node-version: 22
       - run: npm install
       - run: npm test
+      - run: node --check public/app.js
+      - run: node --check public/sw.js
+      - run: node -e "JSON.parse(require('node:fs').readFileSync('public/manifest.webmanifest', 'utf8'))"
       - run: npm run typecheck
       - run: npm run build
