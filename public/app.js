@@ -283,6 +283,7 @@ async function loadInfrastructureDetails() {
       services.environmentalImpact || "Las condiciones del entorno afectan los servicios.");
     if (feedback) feedback.textContent = "Datos del servidor actualizados.";
     loadServiceAlerts();
+    loadFuelLogistics();
     loadNationalInfrastructure();
     return services;
   } catch (error) {
@@ -360,6 +361,34 @@ async function loadServiceAlerts() {
     message.className = "presence-empty";
     message.textContent = error.message || "No se pudieron consultar las incidencias.";
     list.append(message);
+  }
+}
+
+async function loadFuelLogistics() {
+  try {
+    const data = await api("/api/world/fuel-logistics");
+    setInfrastructureText("fuel-logistics-role",
+      data.canDeliver ? "Transportista habilitado" : "Acceso según puesto y turno");
+    setInfrastructureText("fuel-depot-stock", (data.depotStockHours ?? 0) + " h");
+    setInfrastructureText("fuel-plant-reserve",
+      (data.plantFuelReserveHours ?? 0) + " / " + (data.plantFuelCapacityHours ?? "—") + " h");
+    setInfrastructureText("fuel-delivery-capacity", (data.maxDeliveryHours ?? 0) + " h por entrega");
+
+    const input = $("#fuel-delivery-hours");
+    const button = $("#fuel-delivery-submit");
+    if (input) {
+      input.max = String(Math.max(1, Math.min(24, Number(data.maxDeliveryHours) || 1)));
+      if (Number(input.value) > Number(input.max)) input.value = input.max;
+    }
+    if (button) button.disabled = !data.canDeliver;
+    setInfrastructureText("fuel-logistics-reason", data.reason || "Consulta el puesto de logística energética.");
+    return data;
+  } catch (error) {
+    setInfrastructureText("fuel-logistics-role", "Sin datos");
+    setInfrastructureText("fuel-logistics-reason", error.message || "No se pudo consultar el depósito provincial.");
+    const button = $("#fuel-delivery-submit");
+    if (button) button.disabled = true;
+    return null;
   }
 }
 
@@ -3439,6 +3468,37 @@ function updateDeviceClock() {
   $("#lock-clock").textContent = time;
   $("#device-date").textContent = now.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
 }
+
+$("#fuel-delivery-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("#fuel-delivery-submit");
+  const feedback = $("#fuel-logistics-feedback");
+  const fuelHours = Number($("#fuel-delivery-hours").value);
+  if (!Number.isSafeInteger(fuelHours) || fuelHours < 1 || fuelHours > 24) {
+    feedback.textContent = "Indica entre 1 y 24 horas de combustible.";
+    return;
+  }
+  button.disabled = true;
+  feedback.textContent = "Registrando entrega en la central provincial...";
+  const idempotencyKey = globalThis.crypto?.randomUUID
+    ? globalThis.crypto.randomUUID()
+    : "fuel-" + Date.now() + "-" + Math.random().toString(16).slice(2);
+  try {
+    const result = await api("/api/jobs/fuel-delivery", {
+      method: "POST",
+      body: JSON.stringify({ fuelHours, idempotencyKey })
+    });
+    feedback.textContent = "Entrega registrada: " + result.fuelHoursDelivered
+      + " horas añadidas a la central. Reserva actual: " + result.plantReserveHours + " h.";
+    await loadInfrastructureDetails();
+  } catch (error) {
+    feedback.textContent = error.message || "No se pudo completar la entrega.";
+    await loadFuelLogistics();
+  } finally {
+    button.disabled = false;
+    await loadFuelLogistics();
+  }
+});
 
 $("#services-refresh")?.addEventListener("click", () => loadInfrastructureDetails());
 $("#services-alerts-refresh")?.addEventListener("click", () => loadServiceAlerts());
