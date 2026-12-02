@@ -538,7 +538,11 @@ function updatePhoneBattery(characterId: string) {
           ? "Apagón: el suministro eléctrico de tu localidad está interrumpido."
           : remaining >= 100
             ? "La batería ya está al máximo."
-            : "Cargador doméstico disponible."
+            : (infrastructure?.electricity_stability_percent ?? 100) < 40
+              ? "Suministro muy inestable: el teléfono carga a velocidad reducida."
+              : (infrastructure?.electricity_stability_percent ?? 100) < 70
+                ? "Tensión variable: el cargador funciona más despacio."
+                : "Cargador doméstico disponible."
   };
 }
 
@@ -687,6 +691,12 @@ app.post("/api/presence/heartbeat", async (request, reply) => {
     .get(identity.id) as { id: string; province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
+  const network = getLocalityInfrastructure(character.province_id, character.locality_id);
+  if (!network.internet_available) {
+    db.prepare("DELETE FROM player_presence WHERE character_id = ?").run(character.id);
+    return reply.code(503).send({ error: "Sin conexión a internet: la presencia multijugador está temporalmente desconectada." });
+  }
+
   db.prepare(`INSERT INTO player_presence (character_id, province_id, locality_id, last_seen)
     VALUES (?, ?, ?, ?)
     ON CONFLICT(character_id) DO UPDATE SET
@@ -716,6 +726,11 @@ app.get("/api/presence/locality", async (request, reply) => {
   const character = db.prepare("SELECT id, province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { id: string; province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const network = getLocalityInfrastructure(character.province_id, character.locality_id);
+  if (!network.internet_available) {
+    return reply.code(503).send({ error: "Sin conexión a internet: no se puede actualizar la presencia de la localidad." });
+  }
 
   const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
   const onlineCount = db.prepare(`SELECT COUNT(*) AS count

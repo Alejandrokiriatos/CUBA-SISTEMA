@@ -59,17 +59,19 @@ async function api(url, options = {}) {
 function updatePhoneSignal() {
   const serverOnline = $("#server-indicator").classList.contains("online");
   const signal = !serverOnline ? "OFF"
-    : internetAvailable === false ? "SIN"
-      : networkQualityPercent === null ? "SRV"
-        : networkQualityPercent >= 82 ? "5G"
-          : networkQualityPercent >= 62 ? "4G"
-            : networkQualityPercent >= 35 ? "3G" : "E";
+    : mobileNetworkAvailable === false ? "SIN"
+      : internetAvailable === false ? "RAD"
+        : networkQualityPercent === null ? "SRV"
+          : networkQualityPercent >= 82 ? "5G"
+            : networkQualityPercent >= 62 ? "4G"
+              : networkQualityPercent >= 35 ? "3G" : "E";
   $("#device-signal").textContent = signal;
   $("#device-signal").setAttribute("aria-label",
     !serverOnline ? "Servidor sin conexión"
-      : internetAvailable === false ? "Sin conexión a internet"
-        : networkQualityPercent === null ? "Servidor conectado; consultando la red"
-          : signal + " · calidad de internet " + networkQualityPercent + " por ciento");
+      : mobileNetworkAvailable === false ? "Sin señal móvil"
+        : internetAvailable === false ? "Hay señal móvil, pero no hay conexión a internet"
+          : networkQualityPercent === null ? "Servidor conectado; consultando la red"
+            : signal + " · calidad de internet " + networkQualityPercent + " por ciento");
 }
 
 function setServerState(online) {
