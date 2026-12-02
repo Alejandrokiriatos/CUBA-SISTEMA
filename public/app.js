@@ -386,6 +386,8 @@ async function loadConversation() {
   try {
     const data = await api("/api/messages/" + encodeURIComponent(selectedContactId));
     const area = $("#chat-messages");
+    const previousScrollTop = area.scrollTop;
+    const wasNearBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 60;
     area.replaceChildren();
 
     if (!data.messages?.length) {
@@ -412,7 +414,7 @@ async function loadConversation() {
         area.append(bubble);
       }
     }
-    area.scrollTop = area.scrollHeight;
+    area.scrollTop = wasNearBottom ? area.scrollHeight : previousScrollTop;
     $("#chat-feedback").textContent = "";
     await loadContacts();
   } catch (error) {
@@ -794,6 +796,7 @@ setInterval(() => {
   if (!gamePanel.classList.contains("hidden")) {
     syncPresence();
     loadServices();
+    loadContacts();
   }
 }, 15_000);
 
