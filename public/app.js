@@ -2161,8 +2161,8 @@ function renderBusinessAutomation(business) {
   supplierForm.classList.toggle("hidden", !canPurchaseStock);
   if (canPurchaseStock) {
     const select = $("#business-supplier-product");
-    const products = business.products || [];
-    const productSignature = products.map((product) => product.itemId + ":" + product.unitPriceCents).join("|");
+    const products = business.supplierCatalog || [];
+    const productSignature = products.map((product) => product.itemId + ":" + product.suggestedRetailPriceCents).join("|");
     if (select.dataset.productSignature !== productSignature) {
       const previous = select.value;
       select.replaceChildren();
@@ -2173,7 +2173,7 @@ function renderBusinessAutomation(business) {
       products.forEach((product) => {
         const option = document.createElement("option");
         option.value = product.itemId;
-        option.textContent = product.name + " · " + formatCUP(product.unitPriceCents) + " precio de venta";
+        option.textContent = product.name + " · coste mayorista aprox. " + formatCUP(product.estimatedWholesaleUnitCostCents);
         select.append(option);
       });
       if (products.some((product) => product.itemId === previous)) select.value = previous;

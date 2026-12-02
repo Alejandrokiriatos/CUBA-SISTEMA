@@ -261,14 +261,14 @@ El punto de venta existente se conserva únicamente para una operación directa 
 
 ### Compras y almacén
 
-- El propietario o encargado puede hacer pedidos mayoristas manuales desde la caja empresarial.
+- El propietario o encargado puede hacer pedidos mayoristas manuales desde la caja empresarial, incluso para comprar el primer lote sin tener que aportar inventario personal. La compra se elige de un catálogo de proveedores del sistema.
 - Un trabajador puede obtener permiso de compra al mejorar el primer talento de almacén.
 - La reposición automática se puede activar cuando existe un almacenero del equipo con el talento «Reposición automática».
 - El propietario configura el mínimo de existencias y las unidades deseadas por pedido.
 - Los pedidos descuentan fondos empresariales, añaden mercancía al inventario y dejan un registro contable y de abastecimiento.
 - El talento «Compra inteligente» reduce el coste mayorista un 3 % por rango, hasta un 9 %.
 - «Planificación de abastecimiento» añade dos unidades al pedido automático por rango.
-- La compra manual usa el precio publicado como referencia de coste mayorista (60 % antes de descuentos). Es una regla inicial de balance, no un precio definitivo.
+- La compra manual usa el precio sugerido del catálogo de proveedores como referencia de coste mayorista (60 % antes de descuentos). El negocio define después su propio precio minorista. Es una regla inicial de balance, no un precio definitivo.
 
 ### Talentos y experiencia laboral
 
@@ -291,3 +291,5 @@ Para mantener coherencia con el sistema de turnos, un minuto real representa una
 El código, las migraciones, las interfaces y pruebas unitarias iniciales se han preparado en la rama `feature/job-talents-automatic-commerce`. Esta entrega no se ha integrado en `main`; no se ha ejecutado GitHub Actions ni se declara la compilación o las pruebas como superadas. Antes de integrar la rama deben ejecutarse localmente el chequeo de tipos y la suite de pruebas, además de revisar la migración en una copia de la base de datos.
 
 Las mejoras que todavía dependen de sistemas no construidos se muestran como «Próximamente» y el servidor impide gastar puntos en ellas. Los talentos disponibles sí tienen efectos conectados y se prueban con reglas unitarias. El control de inventario amplía el límite del pedido manual de 100 a 150 unidades según rango.
+
+La primera compra mayorista ya no depende de que el negocio tenga una publicación minorista previa: la interfaz presenta el catálogo independiente de proveedores, carga el producto en el almacén y permite publicarlo después al precio que decida el propietario.

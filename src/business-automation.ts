@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { db } from "./database.js";
 import { findInventoryItem } from "./inventory-data.js";
+import { findMarketProduct } from "./market-data.js";
 import { calculateAutomaticDemandChance, calculateSimulationTicksDue, calculateWholesaleUnitCost } from "./business-rules.js";
 
 export { calculateAutomaticDemandChance, calculateWholesaleUnitCost } from "./business-rules.js";
@@ -328,11 +329,10 @@ export function createManualSupplierOrder(input: {
 }) {
   const businessId = input.businessId;
   const actorId = input.actorCharacterId;
-  const product = db.prepare(`SELECT bp.unit_price_cents
-    FROM business_products bp
-    WHERE bp.business_id = ? AND bp.item_id = ?`)
-    .get(businessId, input.itemId) as { unit_price_cents: number } | undefined;
-  if (!product) throw new Error("PRODUCT_NOT_CONFIGURED");
+  const catalogProduct = findMarketProduct(input.itemId);
+  if (!catalogProduct) throw new Error("PRODUCT_NOT_AVAILABLE");
+  // The wholesale catalogue is independent of retail listings, so a new shop can buy its first stock.
+  const product = { unit_price_cents: catalogProduct.unitPriceCents };
 
   const previousKey = "business-supplier:" + businessId + ":" + actorId + ":" + input.suppliedKey;
   const previous = db.prepare(`SELECT id, item_id, quantity, total_cost_cents

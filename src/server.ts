@@ -2155,6 +2155,13 @@ app.get("/api/businesses", async (request, reply) => {
           updatedAt: item.updated_at
         };
       }),
+      supplierCatalog: MARKET_PRODUCTS.map((item) => ({
+        itemId: item.id,
+        name: item.name,
+        category: item.category,
+        suggestedRetailPriceCents: item.unitPriceCents,
+        estimatedWholesaleUnitCostCents: Math.floor(item.unitPriceCents * 0.60)
+      })),
       products: products.map((product) => {
         const definition = findInventoryItem(product.item_id);
         return {
@@ -3441,8 +3448,8 @@ app.post<{
     });
     return reply.code(result.replayed ? 200 : 201).send(result);
   } catch (error) {
-    if (error instanceof Error && error.message === "PRODUCT_NOT_CONFIGURED")
-      return reply.code(404).send({ error: "Ese producto todavía no está configurado en el catálogo del negocio." });
+    if (error instanceof Error && error.message === "PRODUCT_NOT_AVAILABLE")
+      return reply.code(404).send({ error: "Ese producto no está disponible en el catálogo mayorista." });
     if (error instanceof Error && error.message === "INSUFFICIENT_BUSINESS_FUNDS")
       return reply.code(409).send({ error: "La caja empresarial no tiene fondos suficientes para esa compra." });
     if (error instanceof Error && error.message === "IDEMPOTENCY_CONFLICT")
