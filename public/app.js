@@ -285,8 +285,12 @@ async function loadInfrastructureDetails() {
       Math.round(services.towerBackupPercent ?? 0) + "% de respaldo");
     setInfrastructureBar("services-backbone-bar", telecom.backboneHealthPercent);
     setInfrastructureText("services-telecom-caption",
-      "Congestión " + Math.round((telecom.congestionFactor ?? 1) * 100)
-      + "% · penalización " + (telecom.congestionLatencyPenaltyMs ?? 0) + " ms · latencia base "
+      "Tráfico: " + (telecom.localBusinesses ?? 0) + " negocios locales · "
+      + (telecom.digitalBusinesses ?? 0) + " digitales · "
+      + (telecom.activePlayers ?? 0) + " jugadores · "
+      + (telecom.publicShops ?? 0) + " tiendas. Congestión "
+      + Math.round((telecom.congestionFactor ?? 1) * 100) + "% · penalización "
+      + (telecom.congestionLatencyPenaltyMs ?? 0) + " ms · latencia base "
       + (telecom.latencyFloorMs ?? "—") + " ms");
 
     setInfrastructureText("services-environment-impact",
