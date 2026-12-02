@@ -131,6 +131,40 @@ app.get("/api/world/summary", async (request, reply) => {
   };
 });
 
+
+app.get("/api/world/provinces", async (request, reply) => {
+  if (!getSession(request.cookies[COOKIE_NAME]))
+    return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const { PROVINCES } = await import("./world-data.js");
+  return { country: "CUBA: SISTEMA", provinceCount: PROVINCES.length, provinces: PROVINCES };
+});
+
+app.get("/api/world/location", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const { findLocality } = await import("./world-data.js");
+  const character = session.character;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+  const place = findLocality(character.province_id, character.locality_id);
+  if (!place) return reply.code(500).send({ error: "La ubicación guardada no existe en el catálogo." });
+  return { province: place.province, locality: place.locality };
+});
+
+app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/world/location", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const provinceId = String(request.body?.provinceId ?? "");
+  const localityId = String(request.body?.localityId ?? "");
+  const { findLocality } = await import("./world-data.js");
+  const destination = findLocality(provinceId, localityId);
+  if (!destination) return reply.code(400).send({ error: "La provincia o localidad seleccionada no existe." });
+  db.prepare("UPDATE characters SET province_id = ?, locality_id = ? WHERE account_id = ?")
+    .run(provinceId, localityId, session.account.id);
+  audit(session.account.id, "world.location_changed", { provinceId, localityId });
+  return { ok: true, province: destination.province, locality: destination.locality,
+    note: "Cambio de ubicación de prototipo; el transporte con duración y rutas se implementará en la siguiente iteración." };
+});
+
 app.setNotFoundHandler((request, reply) => {
   if (request.url.startsWith("/api/")) return reply.code(404).send({ error: "Ruta API inexistente." });
   return reply.code(404).type("text/plain").send("No encontrado");
