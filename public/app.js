@@ -6,6 +6,7 @@ let worldCatalog = [];
 let activeRegion = "occidente";
 let mobileNetworkAvailable = null;
 let contacts = [];
+let inventoryItems = [];
 let selectedContactId = null;
 let lastPresenceData = null;
 let phoneState = null;
@@ -76,6 +77,7 @@ function setScreen(name) {
   if (name === "inventory") {
     loadContacts();
     loadEconomy();
+    loadInventory();
   }
 }
 
@@ -100,7 +102,7 @@ async function enterGame(session) {
   gamePanel.classList.remove("hidden");
   setScreen("home");
   updateCitizen(session);
-  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts(), loadEconomy()]);
+  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts(), loadEconomy(), loadInventory()]);
 }
 
 function setAuthMode(mode) {
@@ -309,6 +311,7 @@ async function loadContacts() {
     contacts = data.contacts || [];
     renderContacts();
     renderEconomyRecipients();
+    renderInventoryRecipients();
     if (selectedContactId) updateConversationControls();
     if (lastPresenceData) renderPresence(lastPresenceData);
     if (selectedContactId && !contacts.some((contact) => contact.id === selectedContactId)) {
@@ -677,6 +680,184 @@ $("#bank-transfer-form").addEventListener("submit", async (event) => {
 
 $("#refresh-economy").addEventListener("click", loadEconomy);
 
+let pendingInventoryKey = null;
+
+function renderInventoryRecipients() {
+  const select = $("#inventory-recipient");
+  if (!select) return;
+  const previous = select.value;
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = contacts.length ? "Selecciona un contacto" : "Agrega primero un contacto";
+  select.append(placeholder);
+
+  contacts.forEach((contact) => {
+    const option = document.createElement("option");
+    option.value = contact.id;
+    option.textContent = contact.displayName + (contact.online ? " · En línea" : "");
+    select.append(option);
+  });
+  if (contacts.some((contact) => contact.id === previous)) select.value = previous;
+}
+
+function renderInventory() {
+  const container = $("#inventory-items");
+  const query = $("#inventory-search").value.trim().toLocaleLowerCase("es");
+  const category = $("#inventory-category").value;
+  const visible = inventoryItems.filter((item) =>
+    (category === "all" || item.category === category) &&
+    item.name.toLocaleLowerCase("es").includes(query)
+  );
+
+  $("#inventory-item-count").textContent = String(inventoryItems.length);
+  $("#inventory-total-count").textContent = String(
+    inventoryItems.reduce((sum, item) => sum + item.quantity, 0)
+  );
+  container.replaceChildren();
+
+  if (!visible.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = inventoryItems.length
+      ? "No hay objetos en esta categoría o búsqueda."
+      : "Tu inventario está vacío. Los objetos que consigas aparecerán aquí.";
+    container.append(empty);
+  } else {
+    visible.forEach((item) => {
+      const card = document.createElement("article");
+      card.className = "inventory-item-card";
+      const top = document.createElement("div");
+      top.className = "inventory-item-top";
+      const icon = document.createElement("span");
+      icon.className = "inventory-item-icon " + item.category;
+      icon.textContent = item.icon;
+      const count = document.createElement("span");
+      count.className = "inventory-item-quantity";
+      count.textContent = "×" + item.quantity;
+      top.append(icon, count);
+      const name = document.createElement("strong");
+      name.textContent = item.name;
+      const description = document.createElement("p");
+      description.textContent = item.description;
+      const footer = document.createElement("div");
+      footer.className = "inventory-item-footer";
+      const categoryLabel = document.createElement("small");
+      categoryLabel.textContent = item.category;
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "inventory-select-button";
+      action.textContent = item.transferable ? "Entregar" : "Personal";
+      action.disabled = !item.transferable;
+      if (item.transferable) {
+        action.addEventListener("click", () => {
+          $("#inventory-transfer-item").value = item.id;
+          updateInventoryTransferLimit();
+          $("#inventory-recipient").focus();
+          $("#inventory-transfer-form").scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+      }
+      footer.append(categoryLabel, action);
+      card.append(top, name, description, footer);
+      container.append(card);
+    });
+  }
+
+  const itemSelect = $("#inventory-transfer-item");
+  const previousItem = itemSelect.value;
+  itemSelect.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Selecciona un objeto";
+  itemSelect.append(placeholder);
+  inventoryItems.filter((item) => item.transferable).forEach((item) => {
+    const option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.name + " · " + item.quantity + " disponibles";
+    itemSelect.append(option);
+  });
+  if (inventoryItems.some((item) => item.id === previousItem && item.transferable)) {
+    itemSelect.value = previousItem;
+  }
+  updateInventoryTransferLimit();
+}
+
+function updateInventoryTransferLimit() {
+  const item = inventoryItems.find((entry) => entry.id === $("#inventory-transfer-item").value);
+  const input = $("#inventory-transfer-quantity");
+  input.max = String(item?.quantity ?? 1);
+  if (!item) {
+    input.value = "1";
+    return;
+  }
+  if (Number(input.value) > item.quantity) input.value = String(item.quantity);
+}
+
+async function loadInventory() {
+  try {
+    const data = await api("/api/inventory");
+    inventoryItems = data.items || [];
+    renderInventory();
+    $("#inventory-note").textContent = "Inventario sincronizado con el servidor. Las entregas se registran y no pueden duplicarse al repetir una solicitud.";
+  } catch (error) {
+    $("#inventory-note").textContent = error.message || "No se pudo consultar el inventario.";
+    const container = $("#inventory-items");
+    container.replaceChildren();
+    const message = document.createElement("p");
+    message.className = "presence-empty";
+    message.textContent = error.message || "Inventario no disponible.";
+    container.append(message);
+  }
+}
+
+$("#inventory-search").addEventListener("input", renderInventory);
+$("#inventory-category").addEventListener("change", renderInventory);
+$("#refresh-inventory").addEventListener("click", loadInventory);
+$("#inventory-transfer-item").addEventListener("change", updateInventoryTransferLimit);
+
+$("#inventory-transfer-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const recipientId = $("#inventory-recipient").value;
+  const itemId = $("#inventory-transfer-item").value;
+  const quantity = Number($("#inventory-transfer-quantity").value);
+  const item = inventoryItems.find((entry) => entry.id === itemId);
+  if (!recipientId || !item || !Number.isSafeInteger(quantity) || quantity < 1 || quantity > item.quantity) {
+    $("#inventory-feedback").textContent = "Selecciona destinatario, objeto y una cantidad disponible.";
+    return;
+  }
+
+  const button = $("#inventory-transfer-submit");
+  button.disabled = true;
+  $("#inventory-feedback").style.color = "var(--danger)";
+  $("#inventory-feedback").textContent = "Procesando entrega...";
+  pendingInventoryKey ||= (crypto.randomUUID?.() || ("item-" + Date.now() + "-" + Math.random().toString(36).slice(2)));
+  try {
+    const result = await api("/api/inventory/transfer", {
+      method: "POST",
+      body: JSON.stringify({
+        recipientId,
+        itemId,
+        quantity,
+        note: $("#inventory-transfer-note").value,
+        idempotencyKey: pendingInventoryKey
+      })
+    });
+    pendingInventoryKey = null;
+    $("#inventory-feedback").style.color = "var(--mint)";
+    $("#inventory-feedback").textContent = result.replayed
+      ? "Esta entrega ya estaba registrada. No se repitió."
+      : "Objetos entregados correctamente.";
+    $("#inventory-transfer-note").value = "";
+    await loadInventory();
+  } catch (error) {
+    $("#inventory-feedback").textContent = error.message || "No se pudo completar la entrega.";
+    if (!(error instanceof TypeError)) pendingInventoryKey = null;
+    await loadInventory();
+  } finally {
+    button.disabled = false;
+  }
+});
+
 async function heartbeatPresence() {
   await api("/api/presence/heartbeat", { method: "POST" });
 }
@@ -1024,6 +1205,10 @@ setInterval(() => {
     loadPhone();
     loadTravel();
     checkServer();
+    if (!$("#screen-inventory").classList.contains("hidden")) {
+      loadInventory();
+      loadEconomy();
+    }
     if (!$("#screen-chat").classList.contains("hidden")) {
       if (selectedContactId) loadConversation();
       else loadContacts();
