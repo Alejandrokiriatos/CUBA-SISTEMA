@@ -370,15 +370,20 @@ app.post("/api/presence/heartbeat", async (request, reply) => {
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
 
   const timestamp = now();
-  const character = db.prepare("SELECT id, province_id, locality_id FROM characters WHERE account_id = ?")
-    .get(session.account.id) as { id: string; province_id: string; locality_id: string } | undefined;
-  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+  const identity = db.prepare("SELECT id FROM characters WHERE account_id = ?")
+    .get(session.account.id) as { id: string } | undefined;
+  if (!identity) return reply.code(404).send({ error: "Personaje no encontrado." });
 
-  const travel = refreshTravel(character.id);
+  const travel = refreshTravel(identity.id);
   if (travel.status === "in_transit") {
-    db.prepare("DELETE FROM player_presence WHERE character_id = ?").run(character.id);
+    db.prepare("DELETE FROM player_presence WHERE character_id = ?").run(identity.id);
     return { ok: true, lastSeen: timestamp, scope: "travel" };
   }
+
+  // Reload after refreshTravel: arrival may have changed the character's locality.
+  const character = db.prepare("SELECT id, province_id, locality_id FROM characters WHERE id = ?")
+    .get(identity.id) as { id: string; province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
   db.prepare(`INSERT INTO player_presence (character_id, province_id, locality_id, last_seen)
     VALUES (?, ?, ?, ?)
