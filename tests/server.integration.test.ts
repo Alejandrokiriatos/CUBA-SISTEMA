@@ -56,6 +56,71 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(sameLocality.json().onlineCount, 2);
   assert.equal(sameLocality.json().players.length, 2);
 
+  // Contacts are mutual and private messages are persisted by the server.
+  const addContact = await request("POST", "/api/contacts", alice.cookie, {
+    targetCharacterId: bob.session.character.id
+  });
+  assert.equal(addContact.statusCode, 200, addContact.body);
+  const bobContacts = await request("GET", "/api/contacts", bob.cookie);
+  assert.equal(bobContacts.json().contacts.length, 1);
+  assert.equal(bobContacts.json().contacts[0].displayName, "Nuevo ciudadano");
+
+  const sentMessage = await request("POST", "/api/messages", alice.cookie, {
+    recipientId: bob.session.character.id,
+    text: "Hola Bob, ¿estás conectado?"
+  });
+  assert.equal(sentMessage.statusCode, 200, sentMessage.body);
+  assert.equal(sentMessage.json().message.status, "delivered");
+  assert.ok(sentMessage.json().message.deliveredAt);
+
+  const bobInbox = await request("GET", "/api/messages/" + aliceId, bob.cookie);
+  assert.equal(bobInbox.statusCode, 200, bobInbox.body);
+  assert.equal(bobInbox.json().messages.length, 1);
+  assert.equal(bobInbox.json().messages[0].text, "Hola Bob, ¿estás conectado?");
+  assert.ok(bobInbox.json().messages[0].readAt);
+
+  const aliceConversation = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
+  assert.equal(aliceConversation.statusCode, 200);
+  assert.ok(aliceConversation.json().messages[0].readAt, "Sender should see when the recipient reads a message.");
+
+  const invalidMessage = await request("POST", "/api/messages", alice.cookie, {
+    recipientId: bob.session.character.id,
+    text: "x".repeat(501)
+  });
+  assert.equal(invalidMessage.statusCode, 400);
+
+  const mobileOutage = await app.inject({
+    method: "POST",
+    url: "/api/admin/locality-services",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "la-habana",
+      localityId: "centro-habana",
+      mobileNetworkAvailable: false,
+      reason: "Prueba de interrupción de red móvil"
+    }
+  });
+  assert.equal(mobileOutage.statusCode, 200, mobileOutage.body);
+  const blockedMessage = await request("POST", "/api/messages", alice.cookie, {
+    recipientId: bob.session.character.id,
+    text: "Este mensaje debe esperar a que vuelva la red."
+  });
+  assert.equal(blockedMessage.statusCode, 503);
+  const blockedInbox = await request("GET", "/api/messages/" + aliceId, bob.cookie);
+  assert.equal(blockedInbox.statusCode, 503);
+
+  const restoreMobileNetwork = await app.inject({
+    method: "POST",
+    url: "/api/admin/locality-services",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "la-habana",
+      localityId: "centro-habana",
+      mobileNetworkAvailable: true
+    }
+  });
+  assert.equal(restoreMobileNetwork.statusCode, 200, restoreMobileNetwork.body);
+
   // Drain a test character's battery, connect the starter-home charger and
   // move the persisted timestamp back to verify server-calculated charging.
   db.prepare("UPDATE player_phones SET battery_percent = 45, last_battery_update = ?, is_powered_on = 1 WHERE character_id = ?")
