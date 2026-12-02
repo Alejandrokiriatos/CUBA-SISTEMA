@@ -322,19 +322,20 @@ async function loadFuelLogistics() {
         history.append(empty);
       } else {
         deliveries.forEach((delivery) => {
-          const row = document.createElement("div");
-          row.className = "fuel-delivery-history-item";
-          const identity = document.createElement("span");
-          identity.className = "fuel-delivery-history-name";
-          identity.textContent = delivery.characterName || "Transportista";
-          const detail = document.createElement("span");
-          detail.className = "fuel-delivery-history-detail";
+          const row = document.createElement("article");
+          row.className = "fuel-delivery-entry";
+          const identity = document.createElement("div");
+          const name = document.createElement("strong");
+          name.textContent = delivery.characterName || "Transportista";
           const date = new Date(delivery.deliveredAt);
-          const dateText = Number.isFinite(date.getTime())
+          const time = document.createElement("small");
+          time.textContent = Number.isFinite(date.getTime())
             ? date.toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
             : "Fecha no disponible";
-          detail.textContent = "+" + (delivery.fuelHours ?? 0) + " h · " + dateText;
-          row.append(identity, detail);
+          identity.append(name, time);
+          const amount = document.createElement("b");
+          amount.textContent = "+" + Math.max(0, Number(delivery.fuelHours) || 0) + " h";
+          row.append(identity, amount);
           history.append(row);
         });
       }
