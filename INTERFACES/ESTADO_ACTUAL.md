@@ -199,13 +199,14 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Inventario empresarial separado del inventario personal, con depósito de objetos desde el inventario del propietario o encargado.
 - Catálogo comercial de productos basado en objetos existentes, con precio en CUP y opción de publicar o retirar del mercado.
 - Los negocios locales aparecen en la sección “Negocios de ciudadanos” del mercado de su localidad.
-- Los compradores pueden pagar en efectivo o por banco; el servidor comprueba teléfono, red móvil, ubicación, saldo y existencias.
+- Los compradores pueden pagar en efectivo o por banco desde el mercado o mediante el terminal de caja de la empresa.
+- El propietario, encargado o cajero puede cobrar a un contacto que esté en la misma localidad; el servidor comprueba rol, relación, bloqueos, teléfono, red móvil, ubicación, saldo y existencias.
 - La venta reduce el stock empresarial, entrega el objeto al inventario del comprador y acredita la caja de la empresa en una transacción atómica.
 - Cada venta queda en el libro de movimientos empresarial y usa idempotencia para evitar cobros o entregas duplicados.
 - Los integrantes de una empresa no pueden comprar existencias de su propio negocio.
-- Propietario y encargado pueden administrar el stock y el catálogo; el cajero y el trabajador no pueden modificar inventario ni catálogo.
+- Propietario y encargado pueden administrar el stock y el catálogo; el cajero puede procesar ventas desde el POS y el trabajador no puede modificar inventario ni cobrar ventas.
 
-**Límites actuales:** el catálogo solo admite objetos predefinidos del juego; no hay creación libre de artículos, proveedores NPC, compras mayoristas, pedidos, entregas, impuestos, comisiones, sucursales ni caja diaria. El cajero no dispone todavía de una terminal POS propia para registrar ventas asistidas, y los roles manager/cashier/worker tienen permisos operativos limitados.
+**Límites actuales:** el catálogo solo admite objetos predefinidos del juego; no hay creación libre de artículos, proveedores NPC, compras mayoristas, pedidos, entregas, impuestos, comisiones, sucursales ni caja diaria. El POS no tiene aún arqueo de caja, cierre de turno, comprobante fiscal ni historial de ventas filtrable por empleado; el trabajador no puede cobrar y los permisos manager/cashier siguen acotados.
 
 ## Pruebas y verificación
 
