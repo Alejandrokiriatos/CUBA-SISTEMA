@@ -73,11 +73,16 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(sentMessage.json().message.status, "delivered");
   assert.ok(sentMessage.json().message.deliveredAt);
 
+  const bobUnread = await request("GET", "/api/contacts", bob.cookie);
+  assert.equal(bobUnread.json().contacts[0].unreadCount, 1);
+
   const bobInbox = await request("GET", "/api/messages/" + aliceId, bob.cookie);
   assert.equal(bobInbox.statusCode, 200, bobInbox.body);
   assert.equal(bobInbox.json().messages.length, 1);
   assert.equal(bobInbox.json().messages[0].text, "Hola Bob, ¿estás conectado?");
   assert.ok(bobInbox.json().messages[0].readAt);
+  const bobAfterRead = await request("GET", "/api/contacts", bob.cookie);
+  assert.equal(bobAfterRead.json().contacts[0].unreadCount, 0);
 
   const aliceConversation = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
   assert.equal(aliceConversation.statusCode, 200);
