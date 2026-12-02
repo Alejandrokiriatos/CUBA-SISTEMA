@@ -478,6 +478,10 @@ app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/travel", 
   if (!origin) return reply.code(404).send({ error: "Personaje no encontrado." });
   if (origin.province_id === provinceId && origin.locality_id === localityId)
     return reply.code(400).send({ error: "Ya te encuentras en ese destino." });
+  const activeShift = db.prepare("SELECT 1 FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id);
+  if (activeShift)
+    return reply.code(409).send({ error: "Finaliza tu turno antes de iniciar un viaje." });
   // Apply any charging/consumption accumulated before departure, then disconnect the home charger.
   updatePhoneBattery(origin.id);
   const durationSeconds = getTravelDurationSeconds(origin.province_id, provinceId);
@@ -642,6 +646,25 @@ app.get("/api/jobs", async (request, reply) => {
     }[];
 
   const currentOffer = employment ? findJobOffer(employment.job_id) : null;
+  const travelStatus = refreshTravel(session.character.id);
+  const position = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  const activeShift = db.prepare("SELECT id, started_at, job_id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { id: string; started_at: string; job_id: string } | undefined;
+  const atWorkplace = position?.province_id === "la-habana" && position.locality_id === "centro-habana";
+  const elapsedShiftSeconds = activeShift
+    ? Math.max(0, Math.floor((Date.now() - new Date(activeShift.started_at).getTime()) / 1000))
+    : 0;
+  const shiftReason = !employment
+    ? "Necesitas un empleo activo."
+    : activeShift
+      ? "Tienes un turno en curso."
+      : travelStatus.status === "in_transit"
+        ? "No puedes comenzar un turno mientras viajas."
+        : !atWorkplace
+          ? "Debes acudir al centro de trabajo en Centro Habana."
+          : "Puedes comenzar tu turno.";
+
   return {
     companies: PUBLIC_COMPANIES.map((company) => ({
       ...company,
@@ -680,7 +703,15 @@ app.get("/api/jobs", async (request, reply) => {
         reviewedAt: application.reviewed_at,
         reviewNote: application.review_note
       };
-    })
+    }),
+    activeShift: activeShift ? {
+      id: activeShift.id,
+      startedAt: activeShift.started_at,
+      elapsedSeconds: elapsedShiftSeconds,
+      jobId: activeShift.job_id
+    } : null,
+    canStartShift: Boolean(employment) && !activeShift && travelStatus.status !== "in_transit" && Boolean(atWorkplace),
+    shiftReason
   };
 });
 
@@ -796,9 +827,115 @@ app.post<{ Body: { applicationId?: string; decision?: string; note?: string } }>
   return { ok: true, applicationId, status: decision === "approve" ? "approved" : "rejected", reviewedAt };
 });
 
+app.post("/api/jobs/shift/start", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const employment = db.prepare("SELECT company_id, job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { company_id: string; job_id: string } | undefined;
+  if (!employment) return reply.code(409).send({ error: "Necesitas un empleo activo para comenzar un turno." });
+
+  const travelStatus = refreshTravel(session.character.id);
+  if (travelStatus.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes trabajar mientras estás viajando." });
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (character?.province_id !== "la-habana" || character.locality_id !== "centro-habana")
+    return reply.code(409).send({ error: "Debes acudir al centro de trabajo en Centro Habana." });
+
+  const existing = db.prepare("SELECT id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id);
+  if (existing) return reply.code(409).send({ error: "Ya tienes un turno en curso." });
+
+  const shiftId = randomUUID();
+  const startedAt = now();
+  try {
+    db.prepare(`INSERT INTO player_work_shifts
+      (id, character_id, company_id, job_id, started_at, status)
+      VALUES (?, ?, ?, ?, ?, 'active')`)
+      .run(shiftId, session.character.id, employment.company_id, employment.job_id, startedAt);
+  } catch (error) {
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo iniciar el turno. Comprueba si ya tienes uno activo." });
+  }
+
+  audit(session.account.id, "job.shift_started", { shiftId, jobId: employment.job_id });
+  return reply.code(201).send({ ok: true, shiftId, startedAt, status: "active" });
+});
+
+app.post("/api/jobs/shift/end", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const shift = db.prepare("SELECT id, company_id, job_id, started_at FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { id: string; company_id: string; job_id: string; started_at: string } | undefined;
+  if (!shift) return reply.code(409).send({ error: "No tienes un turno activo que puedas finalizar." });
+
+  const startedAtMs = new Date(shift.started_at).getTime();
+  const elapsedSeconds = Number.isFinite(startedAtMs)
+    ? Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000))
+    : 0;
+  if (elapsedSeconds < 60)
+    return reply.code(409).send({ error: "El turno debe durar al menos un minuto para registrar una hora de trabajo." });
+
+  const offer = findJobOffer(shift.job_id);
+  if (!offer) return reply.code(409).send({ error: "No se encontró la oferta vinculada al turno." });
+  const creditedHours = Math.min(8, Math.floor(elapsedSeconds / 60));
+  const hourlyRateCents = Math.floor(offer.job.salaryCentsMonthly / 160);
+  const paidCents = hourlyRateCents * creditedHours;
+  const endedAt = now();
+  const transactionId = randomUUID();
+  const idempotencyKey = "wage:" + shift.id;
+
+  try {
+    const completeShift = db.transaction(() => {
+      const current = db.prepare("SELECT status FROM player_work_shifts WHERE id = ? AND character_id = ?")
+        .get(shift.id, session.character!.id) as { status: string } | undefined;
+      if (!current || current.status !== "active") throw new Error("SHIFT_ALREADY_COMPLETED");
+
+      const wallet = ensureWallet(session.character!.id);
+      db.prepare("UPDATE player_wallets SET bank_cents = bank_cents + ?, updated_at = ? WHERE character_id = ?")
+        .run(paidCents, endedAt, session.character!.id);
+
+      db.prepare(`INSERT INTO economy_transactions
+        (id, idempotency_key, kind, sender_character_id, recipient_character_id, amount_cents, note, created_at)
+        VALUES (?, ?, 'grant', NULL, ?, ?, ?, ?)`)
+        .run(transactionId, idempotencyKey, session.character!.id, paidCents,
+          "Nómina · " + offer.job.title + " · " + creditedHours + " hora(s)", endedAt);
+
+      db.prepare(`UPDATE player_work_shifts SET
+        ended_at = ?, duration_seconds = ?, paid_cents = ?, status = 'completed'
+        WHERE id = ? AND character_id = ? AND status = 'active'`)
+        .run(endedAt, elapsedSeconds, paidCents, shift.id, session.character!.id);
+    });
+    completeShift();
+  } catch (error) {
+    if (error instanceof Error && error.message === "SHIFT_ALREADY_COMPLETED")
+      return reply.code(409).send({ error: "Este turno ya fue finalizado." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo cerrar el turno ni registrar la nómina." });
+  }
+
+  audit(session.account.id, "job.shift_completed", { shiftId: shift.id, creditedHours, paidCents });
+  return {
+    ok: true,
+    shiftId: shift.id,
+    elapsedSeconds,
+    creditedHours,
+    paidCents,
+    endedAt
+  };
+});
+
 app.post("/api/jobs/quit", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const activeShift = db.prepare("SELECT 1 FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id);
+  if (activeShift)
+    return reply.code(409).send({ error: "Finaliza tu turno antes de renunciar." });
 
   const result = db.prepare("UPDATE player_employments SET status = 'terminated', terminated_at = ? WHERE character_id = ? AND status = 'active'")
     .run(now(), session.character.id);
