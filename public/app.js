@@ -3524,7 +3524,7 @@ setInterval(() => {
   if (!gamePanel.classList.contains("hidden")) {
     syncPresence();
     loadServices();
-    if (!$("#screen-services").classList.contains("hidden")) loadServiceAlerts();
+    if (!$("#screen-services").classList.contains("hidden")) loadNationalInfrastructure();
     loadContacts();
   }
 }, 15_000);
