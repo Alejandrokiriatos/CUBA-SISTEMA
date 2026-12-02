@@ -436,9 +436,13 @@ app.setNotFoundHandler((request, reply) => {
   return reply.code(404).type("text/plain").send("No encontrado");
 });
 
-try {
-  await app.listen({ port: PORT, host: "0.0.0.0" });
-} catch (error) {
-  app.log.error(error);
-  process.exit(1);
+if (process.env.NODE_ENV !== "test") {
+  try {
+    await app.listen({ port: PORT, host: "0.0.0.0" });
+  } catch (error) {
+    app.log.error(error);
+    process.exit(1);
+  }
 }
+
+export { app };
