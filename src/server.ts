@@ -2850,8 +2850,10 @@ app.post<{ Body: {
     } | undefined;
   if (!business || business.status !== "active" || business.business_type !== "local")
     return reply.code(404).send({ error: "El negocio no está disponible para compras locales." });
-  if (business.owner_character_id === session.character.id)
-    return reply.code(409).send({ error: "No puedes comprar productos de tu propio negocio." });
+  const isBusinessMember = db.prepare("SELECT 1 FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id);
+  if (isBusinessMember)
+    return reply.code(409).send({ error: "Los integrantes no pueden comprar existencias de su propio negocio." });
   if (business.province_id !== buyerLocation.province_id || business.locality_id !== buyerLocation.locality_id)
     return reply.code(409).send({ error: "Debes estar en la misma localidad que el negocio." });
 
