@@ -75,9 +75,9 @@
       <nav class="game-nav" aria-label="Secciones principales">
         <button class="nav-button active" type="button" data-screen="home" aria-current="page"><span class="nav-icon">⌂</span><span>Inicio</span></button>
         <button class="nav-button" type="button" data-screen="phone"><span class="nav-icon">▣</span><span>Teléfono</span></button>
-        <button class="nav-button" type="button" data-screen="chat" disabled title="Disponible en la etapa de comunicaciones"><span class="nav-icon">◌</span><span>Chat</span></button>
+        <button class="nav-button" type="button" data-screen="chat" title="Ver el estado del módulo de comunicaciones"><span class="nav-icon">◌</span><span>Chat</span></button>
         <button class="nav-button" type="button" data-screen="map"><span class="nav-icon">⌖</span><span>Mapa</span></button>
-        <button class="nav-button" type="button" data-screen="inventory" disabled title="Disponible en la etapa de inventario y economía"><span class="nav-icon">▤</span><span>Inventario</span></button>
+        <button class="nav-button" type="button" data-screen="inventory" title="Ver el estado del módulo de economía"><span class="nav-icon">▤</span><span>Inventario</span></button>
         <button class="nav-button" type="button" data-screen="profile"><span class="nav-icon">◉</span><span>Perfil</span></button>
       </nav>
 
@@ -130,7 +130,7 @@
               <div class="device-screen">
                 <div class="device-status">
                   <span id="device-clock">--:--</span>
-                  <span class="device-status-right"><span class="signal-glyph" aria-label="Conexión al servidor">▂▄▆</span><span id="device-battery">100%</span></span>
+                  <span class="device-status-right"><span class="signal-glyph" id="device-signal" aria-label="Estado del servidor">NET</span><span id="device-battery">100%</span></span>
                 </div>
                 <section class="device-off hidden" id="phone-off-screen">
                   <div class="device-orb">CS</div><h3>Teléfono apagado</h3><p>La batería está agotada o el dispositivo fue apagado.</p>
