@@ -83,6 +83,7 @@
         <button class="nav-button" type="button" data-screen="phone"><span class="nav-icon">▣</span><span>Teléfono</span></button>
         <button class="nav-button" type="button" data-screen="chat" title="Mensajes y contactos"><span class="nav-icon">◌</span><span>Chat</span><span class="nav-badge hidden" id="chat-unread-badge">0</span></button>
         <button class="nav-button" type="button" data-screen="map"><span class="nav-icon">⌖</span><span>Mapa</span></button>
+        <button class="nav-button" type="button" data-screen="market" title="Tiendas y abastecimiento"><span class="nav-icon">▧</span><span>Mercado</span></button>
         <button class="nav-button" type="button" data-screen="jobs" title="Ofertas de empleo"><span class="nav-icon">▣</span><span>Empleo</span></button>
         <button class="nav-button" type="button" data-screen="inventory" title="Ver el estado del módulo de economía"><span class="nav-icon">＄</span><span>Economía</span></button>
         <button class="nav-button" type="button" data-screen="profile"><span class="nav-icon">◉</span><span>Perfil</span></button>
@@ -118,6 +119,9 @@
             </button>
             <button type="button" class="shortcut-card" data-open-screen="jobs">
               <span class="shortcut-icon">▣</span><strong>Buscar empleo</strong><small>Empresas y vacantes</small><span class="card-arrow">→</span>
+            </button>
+            <button type="button" class="shortcut-card" data-open-screen="market">
+              <span class="shortcut-icon">▧</span><strong>Mercado local</strong><small>Tiendas y productos</small><span class="card-arrow">→</span>
             </button>
           </div>
 
@@ -182,6 +186,7 @@
                     <button type="button" class="device-app" data-phone-app="messages"><span class="app-icon app-messages">✉</span><span class="app-unread-badge hidden" id="phone-unread-badge">0</span><strong>Mensajes</strong><small>Chat privado</small></button>
                     <button type="button" class="device-app" data-phone-app="bank"><span class="app-icon app-bank">＄</span><strong>Banco</strong><small>Billetera digital</small></button>
                     <button type="button" class="device-app" data-phone-app="jobs"><span class="app-icon app-jobs">▣</span><strong>Empleo</strong><small>Ofertas laborales</small></button>
+                    <button type="button" class="device-app" data-phone-app="market"><span class="app-icon app-market">▧</span><strong>Mercado</strong><small>Tiendas locales</small></button>
                     <button type="button" class="device-app" data-phone-app="settings"><span class="app-icon app-settings">⚙</span><strong>Ajustes</strong><small>Disponible</small></button>
                   </div>
                   <div class="device-dock"><span>CS OS</span><span id="dock-battery">Batería 100%</span></div>
@@ -361,6 +366,43 @@
             <p class="presence-empty">Todavía no has solicitado ningún empleo.</p>
           </div>
           <p class="system-note"><span class="note-dot"></span> Las averías son compartidas por todos los ciudadanos. Los trabajadores cualificados pueden repararlas durante sus turnos; cada aportación queda registrada en el servidor.</p>
+        </section>
+
+        <section class="game-screen hidden" id="screen-market">
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">ETAPA 8 · MERCADO Y ABASTECIMIENTO</p><h2>Mercado local</h2><p class="muted">Compra suministros en tiendas compartidas por todos los ciudadanos de tu localidad.</p></div>
+            <span class="stage-tag">COMERCIO INICIAL ACTIVO</span>
+          </div>
+
+          <section class="market-location-panel">
+            <div class="market-location-icon">▧</div>
+            <div><span class="eyebrow">TIENDAS DE TU ZONA</span><strong id="market-location">Consultando localidad...</strong><small id="market-network-status">Comprobando conectividad...</small></div>
+            <button class="chat-refresh" id="refresh-market" type="button" aria-label="Actualizar mercado">↻</button>
+          </section>
+
+          <div class="market-toolbar">
+            <label>Buscar producto
+              <input id="market-search" type="search" maxlength="40" placeholder="Agua, pan, herramientas..." autocomplete="off">
+            </label>
+            <label>Tienda
+              <select id="market-shop-filter">
+                <option value="all">Todas las tiendas</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="market-shop-list" id="market-shop-list">
+            <p class="presence-empty">Consultando existencias...</p>
+          </div>
+          <p class="feedback" id="market-feedback" role="status" aria-live="polite"></p>
+
+          <div class="section-heading">
+            <div><p class="eyebrow">TUS COMPRAS</p><h3>Recibos recientes</h3></div>
+          </div>
+          <div class="market-purchase-history" id="market-purchase-history">
+            <p class="presence-empty">Todavía no has realizado compras.</p>
+          </div>
+          <p class="system-note"><span class="note-dot"></span> Las existencias son compartidas por localidad. Cada compra descuenta el saldo bancario y el stock de la tienda, y añade los objetos a tu inventario en una sola operación.</p>
         </section>
 
         <section class="game-screen hidden" id="screen-inventory">
