@@ -11,7 +11,7 @@ import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { PROVINCES } from "./world-data.js";
 import { weatherConditionLabel } from "./infrastructure-rules.js";
-import { calculateFuelDelivery } from "./infrastructure-topology.js";
+import { calculateFuelDelivery, calculateFuelDepotRestock } from "./infrastructure-topology.js";
 import { applyInfrastructureRepair, initializeAllLocalityInfrastructure, processAllLocalityInfrastructure, processLocalityInfrastructure, setLocalityWeatherCondition } from "./infrastructure-simulation.js";
 import { JOB_TALENT_TREES, calculateJobProgressAward, findJobTalent, jobLevelFromXp } from "./job-talents.js";
 import { configureBusinessAutomation, createManualSupplierOrder, getActiveBusinessTalentRank, getBusinessAutomationSnapshot, hasBusinessTalent, processAllBusinessAutomations, processBusinessAutomation } from "./business-automation.js";
@@ -662,6 +662,52 @@ app.post<{ Body: {
     internetAvailable: Boolean(services.internet_available),
     internetQualityPercent: services.internet_quality_percent,
     impact: services.environmental_impact
+  };
+});
+
+app.post<{ Body: {
+  provinceId?: string;
+  fuelHours?: number;
+}>}>("/api/admin/province-fuel-depot/restock", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Control de depósitos de combustible no habilitado." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "");
+  const fuelHours = request.body?.fuelHours;
+  if (!PROVINCES.some((province) => province.id === provinceId))
+    return reply.code(400).send({ error: "La provincia indicada no existe." });
+  if (!Number.isSafeInteger(fuelHours) || Number(fuelHours) < 1 || Number(fuelHours) > 240)
+    return reply.code(400).send({ error: "fuelHours debe ser un número entero entre 1 y 240." });
+
+  const depot = db.prepare(`SELECT depot_name, stock_hours, capacity_hours
+    FROM province_fuel_depots WHERE province_id = ?`)
+    .get(provinceId) as { depot_name: string; stock_hours: number; capacity_hours: number } | undefined;
+  if (!depot)
+    return reply.code(404).send({ error: "No existe un depósito energético en esa provincia." });
+
+  const shipment = calculateFuelDepotRestock(
+    Number(fuelHours), depot.stock_hours, depot.capacity_hours
+  );
+  if (shipment.addedHours <= 0)
+    return reply.code(409).send({ error: "El depósito provincial está lleno; no admite más combustible." });
+
+  const timestamp = now();
+  db.prepare(`UPDATE province_fuel_depots SET stock_hours = ?, updated_at = ?
+    WHERE province_id = ?`)
+    .run(shipment.stockAfterHours, timestamp, provinceId);
+  audit(null, "province.fuel_depot_restocked", {
+    provinceId, fuelHoursAdded: shipment.addedHours, requestedHours: shipment.requestedHours
+  });
+  return {
+    ok: true,
+    provinceId,
+    depotName: depot.depot_name,
+    fuelHoursAdded: shipment.addedHours,
+    depotStockHours: shipment.stockAfterHours,
+    depotCapacityHours: depot.capacity_hours,
+    updatedAt: timestamp
   };
 });
 
