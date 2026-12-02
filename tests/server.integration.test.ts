@@ -193,6 +193,38 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const afterUnblock = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
   assert.equal(afterUnblock.statusCode, 200);
 
+  // Admin seed and bank transfer are persisted and idempotent.
+  const grantPayload = { characterId: aliceId, amountCents: 10000, reason: "Saldo inicial de prueba", idempotencyKey: "seed-alice-wallet-0001" };
+  const grant = await app.inject({ method: "POST", url: "/api/admin/economy/grant", headers: { "x-world-admin-token": "test-world-admin-secret" }, payload: grantPayload });
+  assert.equal(grant.statusCode, 200, grant.body);
+  assert.equal(grant.json().bankCents, 10000);
+  const grantAgain = await app.inject({ method: "POST", url: "/api/admin/economy/grant", headers: { "x-world-admin-token": "test-world-admin-secret" }, payload: grantPayload });
+  assert.equal(grantAgain.json().replayed, true);
+  assert.equal(grantAgain.json().bankCents, 10000);
+
+  const transferPayload = { recipientId: bob.session.character.id, amountCents: 2500, note: "Pago de prueba", idempotencyKey: "alice-to-bob-transfer-0001" };
+  const transfer = await request("POST", "/api/economy/transfer", alice.cookie, transferPayload);
+  assert.equal(transfer.statusCode, 201, transfer.body);
+  assert.equal(transfer.json().bankCents, 7500);
+  const transferAgain = await request("POST", "/api/economy/transfer", alice.cookie, transferPayload);
+  assert.equal(transferAgain.statusCode, 200);
+  assert.equal(transferAgain.json().replayed, true);
+  assert.equal(transferAgain.json().bankCents, 7500);
+
+  const aliceWallet = await request("GET", "/api/economy", alice.cookie);
+  const bobWallet = await request("GET", "/api/economy", bob.cookie);
+  assert.equal(aliceWallet.json().bankCents, 7500);
+  assert.equal(bobWallet.json().bankCents, 2500);
+  assert.equal(aliceWallet.json().transactions.filter((item: { kind: string }) => item.kind === "transfer").length, 1);
+  assert.equal(bobWallet.json().transactions.filter((item: { kind: string }) => item.kind === "transfer").length, 1);
+
+  const insufficient = await request("POST", "/api/economy/transfer", alice.cookie, {
+    ...transferPayload, amountCents: 100000, idempotencyKey: "alice-insufficient-transfer-0001"
+  });
+  assert.equal(insufficient.statusCode, 409);
+  const unchangedWallet = await request("GET", "/api/economy", alice.cookie);
+  assert.equal(unchangedWallet.json().bankCents, 7500);
+
   // Drain a test character's battery, connect the starter-home charger and
   // move the persisted timestamp back to verify server-calculated charging.
   db.prepare("UPDATE player_phones SET battery_percent = 45, last_battery_update = ?, is_powered_on = 1 WHERE character_id = ?")
