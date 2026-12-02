@@ -2438,6 +2438,36 @@ input:focus, select:focus { border-color: var(--mint); }
   line-height: 1.55;
 }
 #fuel-logistics-feedback { min-height: 16px; margin: 7px 0 0; }
+.fuel-history-block {
+  margin-top: 15px;
+  padding-top: 13px;
+  border-top: 1px solid rgba(120,223,189,.12);
+}
+.fuel-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.fuel-history-heading strong { color: #d7eee4; font-size: 10px; }
+.fuel-history-heading span { color: var(--muted); font-size: 9px; }
+.fuel-delivery-history { display: grid; gap: 6px; }
+.fuel-delivery-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 10px;
+  border: 1px solid rgba(120,223,189,.1);
+  border-radius: 9px;
+  background: rgba(8,19,29,.36);
+}
+.fuel-delivery-entry > div { display: grid; min-width: 0; gap: 3px; }
+.fuel-delivery-entry strong { color: #dcece4; font-size: 10px; overflow-wrap: anywhere; }
+.fuel-delivery-entry small { color: var(--muted); font-size: 9px; }
+.fuel-delivery-entry > b { flex: 0 0 auto; color: var(--mint); font-size: 12px; }
+.fuel-delivery-empty { margin: 0; color: var(--muted); font-size: 10px; }
 @media (max-width: 520px) {
   .fuel-logistics-stats { grid-template-columns: 1fr; }
   .fuel-delivery-controls { grid-template-columns: 90px minmax(0,1fr); }
