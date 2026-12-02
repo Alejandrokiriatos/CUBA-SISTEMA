@@ -384,7 +384,7 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 - Presenta disponibilidad de electricidad e internet, clima, generación y combustible provincial, producción/demanda en MW, estado de subestación/alimentador/transformador, operador, carga de fibra y respaldo de las antenas.
 - El panel muestra incidencias activas y reparaciones recientes de la localidad, con progreso y estado restaurado/en curso/pendiente.
 - Cada incidencia abierta permite saltar a Empleo para consultar las tareas; la autorización real para reparar sigue validándose en el servidor.
-- La caché PWA se actualiza al cambiar la interfaz; esta rama usa la versión v10 tras la pantalla de Servicios y el formulario de logística.
+- La caché PWA se actualiza al cambiar la interfaz; esta rama usa la versión v11 tras los ajustes del panel de Servicios y logística.
 
 
 
