@@ -168,6 +168,97 @@ app.get("/api/world/location", async (request, reply) => {
   return { province: place.province, locality: place.locality };
 });
 
+app.get("/api/world/services", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  refreshTravel(session.character.id);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+  return {
+    provinceId: services.province_id,
+    localityId: services.locality_id,
+    electricityAvailable: Boolean(services.electricity_available),
+    mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    outageReason: services.outage_reason,
+    updatedAt: services.updated_at
+  };
+});
+
+app.post<{ Body: {
+  provinceId?: string;
+  localityId?: string;
+  electricityAvailable?: boolean;
+  mobileNetworkAvailable?: boolean;
+  reason?: string;
+} }>("/api/admin/locality-services", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Control de infraestructura no habilitado." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "");
+  const localityId = String(request.body?.localityId ?? "");
+  if (!provinceId || !localityId)
+    return reply.code(400).send({ error: "Debes indicar provincia y localidad." });
+  if (request.body?.electricityAvailable !== undefined && typeof request.body.electricityAvailable !== "boolean")
+    return reply.code(400).send({ error: "electricityAvailable debe ser booleano." });
+  if (request.body?.mobileNetworkAvailable !== undefined && typeof request.body.mobileNetworkAvailable !== "boolean")
+    return reply.code(400).send({ error: "mobileNetworkAvailable debe ser booleano." });
+  if (request.body?.electricityAvailable === undefined && request.body?.mobileNetworkAvailable === undefined)
+    return reply.code(400).send({ error: "No se indicó ningún servicio que modificar." });
+
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad no existe." });
+
+  const current = getLocalityInfrastructure(provinceId, localityId);
+  const electricityAvailable = request.body.electricityAvailable ?? Boolean(current.electricity_available);
+  const mobileNetworkAvailable = request.body.mobileNetworkAvailable ?? Boolean(current.mobile_network_available);
+  const timestamp = now();
+
+  if (current.electricity_available && !electricityAvailable) {
+    const activeChargers = db.prepare(`SELECT pc.character_id
+      FROM player_phone_charging pc
+      JOIN characters c ON c.id = pc.character_id
+      WHERE c.province_id = ? AND c.locality_id = ? AND pc.is_charging = 1`)
+      .all(provinceId, localityId) as { character_id: string }[];
+
+    // Settle all charging accrued before the outage, then disconnect each charger.
+    for (const charger of activeChargers) updatePhoneBattery(charger.character_id);
+    for (const charger of activeChargers) {
+      db.prepare("UPDATE player_phone_charging SET is_charging = 0, updated_at = ? WHERE character_id = ?")
+        .run(timestamp, charger.character_id);
+    }
+  }
+
+  const reason = electricityAvailable && mobileNetworkAvailable
+    ? ""
+    : String(request.body.reason ?? "Incidencia del servicio").trim().slice(0, 120);
+
+  db.prepare(`INSERT INTO locality_infrastructure
+    (province_id, locality_id, electricity_available, mobile_network_available, outage_reason, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(province_id, locality_id) DO UPDATE SET
+      electricity_available = excluded.electricity_available,
+      mobile_network_available = excluded.mobile_network_available,
+      outage_reason = excluded.outage_reason,
+      updated_at = excluded.updated_at`)
+    .run(provinceId, localityId, electricityAvailable ? 1 : 0, mobileNetworkAvailable ? 1 : 0, reason, timestamp);
+
+  audit(null, "locality.infrastructure_changed", {
+    provinceId, localityId, electricityAvailable, mobileNetworkAvailable, reason
+  });
+
+  return {
+    ok: true, provinceId, localityId, electricityAvailable, mobileNetworkAvailable,
+    outageReason: reason, updatedAt: timestamp
+  };
+});
+
 app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/world/location", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session) return reply.code(401).send({ error: "Inicia sesión para continuar." });
