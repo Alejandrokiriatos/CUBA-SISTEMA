@@ -338,20 +338,8 @@ async function loadFuelLogistics() {
     const unloadButton = $("#fuel-cargo-unload-submit");
     if (loadButton) loadButton.disabled = !data.canLoadCargo;
     if (unloadButton) unloadButton.disabled = !data.canUnloadCargo;
-    setInfrastructureText("fuel-cargo-load-reason",
-      data.canLoadCargo
-        ? "Estás en el terminal de Matanzas. Puedes cargar hasta " + data.loadCapacityHours + " horas."
-        : data.atTerminal
-          ? "Para cargar necesitas empleo, turno activo y un minuto de trabajo en el terminal."
-          : "Debes acudir al terminal nacional de Matanzas para recoger combustible.");
-    setInfrastructureText("fuel-cargo-unload-reason",
-      data.canUnloadCargo
-        ? "Depósito de destino disponible: puedes descargar " + data.unloadCapacityHours + " horas."
-        : !data.cargoHours
-          ? "Tu camión está vacío. Carga combustible en el terminal nacional."
-          : !data.atDepot
-            ? "Viaja a la capital de la provincia donde deseas abastecer el depósito."
-            : "Para descargar necesitas turno activo, un minuto de trabajo y espacio en el depósito.");
+    setInfrastructureText("fuel-cargo-load-reason", data.loadReason || "Consulta el estado del terminal nacional.");
+    setInfrastructureText("fuel-cargo-unload-reason", data.unloadReason || "Consulta el estado del depósito provincial.");
 
     const history = $("#fuel-delivery-history");
     if (history) {
