@@ -75,6 +75,7 @@ La mensajería directa, el banco/ATM, las entregas de inventario, las solicitude
 - `POST /api/jobs/shift/start` — comenzar turno en el centro de trabajo.
 - `POST /api/jobs/shift/end` — cerrar turno y acreditar la nómina en el banco.
 - `GET /api/jobs/tasks` — consultar incidencias abiertas y progreso de reparación de la localidad.
+  Las brigadas eléctricas y de telecomunicaciones pueden iniciar turno en cualquier localidad; los transportistas siguen limitados al depósito de la capital provincial.
 - `POST /api/jobs/tasks/:incidentId/work` — aportar trabajo desde un turno activo; el servidor valida oficio, ubicación y turno.
 - `POST /api/jobs/fuel-delivery` — entregar de 1 a 24 horas de combustible a la central provincial; requiere empleo y turno de transportista, estancia en el depósito de la capital y clave de idempotencia.
 - `POST /api/jobs/quit` — renunciar al empleo actual.
