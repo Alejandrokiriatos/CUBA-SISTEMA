@@ -412,6 +412,42 @@ test("two accounts share server-managed presence, travel and phone charging rule
   });
   assert.equal(restoreMarketNetwork.statusCode, 200);
 
+  const unauthorizedRestock = await app.inject({
+    method: "POST",
+    url: "/api/admin/market/restock",
+    headers: { "x-world-admin-token": "wrong-secret" },
+    payload: {
+      provinceId: "la-habana",
+      localityId: "centro-habana",
+      itemId: "agua-embotellada",
+      stockToAdd: 10
+    }
+  });
+  assert.equal(unauthorizedRestock.statusCode, 401);
+
+  const restock = await app.inject({
+    method: "POST",
+    url: "/api/admin/market/restock",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "la-habana",
+      localityId: "centro-habana",
+      itemId: "agua-embotellada",
+      stockToAdd: 10,
+      unitPriceCents: 1500
+    }
+  });
+  assert.equal(restock.statusCode, 200, restock.body);
+  assert.equal(restock.json().stock, 127);
+  assert.equal(restock.json().unitPriceCents, 1500);
+
+  const marketAfterRestock = await request("GET", "/api/market", bob.cookie);
+  const restockedWater = marketAfterRestock.json().shops
+    .flatMap((shop: { items: { id: string; stock: number; unitPriceCents: number }[] }) => shop.items)
+    .find((item: { id: string }) => item.id === "agua-embotellada");
+  assert.equal(restockedWater.stock, 127);
+  assert.equal(restockedWater.unitPriceCents, 1500);
+
   // Job applications are stored and only the protected employer review can activate a position.
   const aliceJobApplication = await request("POST", "/api/jobs/apply", alice.cookie, {
     jobId: "operario-electrico",
