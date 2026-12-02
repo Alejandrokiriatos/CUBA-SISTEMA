@@ -32,6 +32,8 @@ let activePhoneApp = null;
 let lastArrivalNotice = "";
 let lastKnownLocation = "";
 let pendingFuelDeliveryKey = null;
+let presenceEventSource = null;
+let presenceStreamReason = "";
 let pendingFuelTerminalLoadKey = null;
 let pendingFuelDepotUnloadKey = null;
 
@@ -147,6 +149,7 @@ async function enterGame(session) {
   setScreen("home");
   updateCitizen(session);
   await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts(), loadEconomy(), loadInventory(), loadJobs(), loadBusinesses()]);
+  startPresenceStream();
 }
 
 function setAuthMode(mode) {
@@ -3352,9 +3355,76 @@ function renderPresence(data) {
     : "La lista incluye ciudadanos con sesión activa que han enviado una señal al servidor en los últimos 45 segundos. Puedes agregarlos para iniciar una conversación.";
 }
 
+function stopPresenceStream() {
+  if (presenceEventSource) {
+    presenceEventSource.close();
+    presenceEventSource = null;
+  }
+}
+
+function startPresenceStream() {
+  if (!("EventSource" in window) || gamePanel.classList.contains("hidden")) return;
+  if (presenceEventSource && presenceEventSource.readyState !== EventSource.CLOSED) return;
+
+  stopPresenceStream();
+  presenceStreamReason = "";
+  const stream = new EventSource("/api/presence/stream");
+  presenceEventSource = stream;
+
+  stream.addEventListener("presence", (event) => {
+    if (presenceEventSource !== stream) return;
+    try {
+      const data = JSON.parse(event.data);
+      renderPresence(data);
+      $("#presence-state").textContent = data.scope === "travel"
+        ? "En viaje"
+        : "En tiempo real";
+      $("#presence-note").textContent = data.scope === "travel"
+        ? "La presencia de la localidad se pausa mientras estás viajando."
+        : "Lista compartida actualizada automáticamente desde el servidor cada pocos segundos.";
+      presenceStreamReason = "";
+    } catch {
+      $("#presence-state").textContent = "Datos inválidos";
+      $("#presence-note").textContent = "El canal de presencia recibió una actualización que no se pudo interpretar.";
+    }
+  });
+
+  stream.addEventListener("network", (event) => {
+    if (presenceEventSource !== stream) return;
+    try {
+      const data = JSON.parse(event.data);
+      presenceStreamReason = data.reason || "La conexión a internet de la localidad está interrumpida.";
+    } catch {
+      presenceStreamReason = "La conexión de datos de la localidad está interrumpida.";
+    }
+    renderPresence({ scope: "locality", onlineCount: 0, players: [] });
+    $("#presence-state").textContent = "Sin internet";
+    $("#presence-note").textContent = presenceStreamReason;
+  });
+
+  stream.onopen = () => {
+    if (presenceEventSource !== stream) return;
+    if (!lastPresenceData) {
+      $("#presence-state").textContent = "Canal conectado";
+      $("#presence-note").textContent = "Esperando la primera actualización de jugadores.";
+    }
+  };
+
+  stream.onerror = () => {
+    if (presenceEventSource !== stream || gamePanel.classList.contains("hidden")) return;
+    $("#presence-state").textContent = "Reconectando...";
+    $("#presence-note").textContent = presenceStreamReason
+      ? presenceStreamReason + " El canal intentará reconectarse automáticamente."
+      : "El canal de presencia está intentando recuperar la conexión; se mantiene la consulta de respaldo.";
+  };
+}
+
 async function syncPresence() {
   try {
     await heartbeatPresence();
+    if (presenceEventSource && presenceEventSource.readyState === EventSource.OPEN) {
+      return;
+    }
     const data = await api("/api/presence/locality");
     renderPresence(data);
   } catch (error) {
@@ -3738,6 +3808,7 @@ $("#logout").addEventListener("click", async () => {
   button.disabled = true;
   try {
     await api("/api/auth/logout", { method: "POST" });
+    stopPresenceStream();
     gamePanel.classList.add("hidden");
     landing.classList.remove("hidden");
     authForm.reset();
@@ -3793,6 +3864,9 @@ setInterval(() => {
 
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && !gamePanel.classList.contains("hidden")) {
+    if (!presenceEventSource || presenceEventSource.readyState === EventSource.CLOSED) {
+      startPresenceStream();
+    }
     syncPresence();
     if (!$("#screen-services").classList.contains("hidden")) loadInfrastructureDetails();
     else loadServices();
