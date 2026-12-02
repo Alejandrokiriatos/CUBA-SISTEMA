@@ -225,6 +225,83 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const unchangedWallet = await request("GET", "/api/economy", alice.cookie);
   assert.equal(unchangedWallet.json().bankCents, 7500);
 
+  // Inventory grants and local item handovers must be persisted and idempotent.
+  const itemGrantPayload = {
+    characterId: aliceId,
+    itemId: "agua-embotellada",
+    quantity: 5,
+    note: "Kit inicial de prueba",
+    idempotencyKey: "seed-alice-water-0001"
+  };
+  const itemGrant = await app.inject({
+    method: "POST",
+    url: "/api/admin/inventory/grant",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: itemGrantPayload
+  });
+  assert.equal(itemGrant.statusCode, 200, itemGrant.body);
+  assert.equal(itemGrant.json().quantity, 5);
+
+  const repeatedItemGrant = await app.inject({
+    method: "POST",
+    url: "/api/admin/inventory/grant",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: itemGrantPayload
+  });
+  assert.equal(repeatedItemGrant.statusCode, 200);
+  assert.equal(repeatedItemGrant.json().replayed, true);
+  assert.equal(repeatedItemGrant.json().quantity, 5);
+
+  const itemTransferPayload = {
+    recipientId: bob.session.character.id,
+    itemId: "agua-embotellada",
+    quantity: 2,
+    note: "Te paso agua",
+    idempotencyKey: "alice-water-to-bob-0001"
+  };
+  const itemTransfer = await request("POST", "/api/inventory/transfer", alice.cookie, itemTransferPayload);
+  assert.equal(itemTransfer.statusCode, 201, itemTransfer.body);
+  assert.equal(itemTransfer.json().remainingQuantity, 3);
+
+  const repeatedItemTransfer = await request("POST", "/api/inventory/transfer", alice.cookie, itemTransferPayload);
+  assert.equal(repeatedItemTransfer.statusCode, 200);
+  assert.equal(repeatedItemTransfer.json().replayed, true);
+  assert.equal(repeatedItemTransfer.json().remainingQuantity, 3);
+
+  const aliceInventory = await request("GET", "/api/inventory", alice.cookie);
+  const bobInventory = await request("GET", "/api/inventory", bob.cookie);
+  assert.equal(aliceInventory.json().items.find((item: { id: string }) => item.id === "agua-embotellada").quantity, 3);
+  assert.equal(bobInventory.json().items.find((item: { id: string }) => item.id === "agua-embotellada").quantity, 2);
+
+  const overspendItems = await request("POST", "/api/inventory/transfer", alice.cookie, {
+    ...itemTransferPayload,
+    quantity: 4,
+    idempotencyKey: "alice-water-insufficient-0001"
+  });
+  assert.equal(overspendItems.statusCode, 409);
+  const aliceInventoryAfterFailure = await request("GET", "/api/inventory", alice.cookie);
+  assert.equal(aliceInventoryAfterFailure.json().items.find((item: { id: string }) => item.id === "agua-embotellada").quantity, 3);
+
+  const identityGrant = await app.inject({
+    method: "POST",
+    url: "/api/admin/inventory/grant",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      characterId: aliceId,
+      itemId: "documento-identidad",
+      quantity: 1,
+      idempotencyKey: "seed-alice-identity-0001"
+    }
+  });
+  assert.equal(identityGrant.statusCode, 200);
+  const identityTransfer = await request("POST", "/api/inventory/transfer", alice.cookie, {
+    recipientId: bob.session.character.id,
+    itemId: "documento-identidad",
+    quantity: 1,
+    idempotencyKey: "alice-identity-transfer-0001"
+  });
+  assert.equal(identityTransfer.statusCode, 403);
+
   // Drain a test character's battery, connect the starter-home charger and
   // move the persisted timestamp back to verify server-calculated charging.
   db.prepare("UPDATE player_phones SET battery_percent = 45, last_battery_update = ?, is_powered_on = 1 WHERE character_id = ?")
