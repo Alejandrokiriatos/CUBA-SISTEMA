@@ -688,6 +688,55 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const aliceWalletAfterCapital = await request("GET", "/api/economy", alice.cookie);
   assert.equal(aliceWalletAfterCapital.json().bankCents, 4600);
 
+  const bobCannotRegisterBusinessExpense = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/expenses",
+    bob.cookie,
+    { amountCents: 100, note: "Compra de suministros", idempotencyKey: "bob-business-expense-0001" }
+  );
+  assert.equal(bobCannotRegisterBusinessExpense.statusCode, 403);
+
+  const businessExpensePayload = {
+    amountCents: 300,
+    note: "Compra de material de limpieza",
+    idempotencyKey: "alice-business-expense-0001"
+  };
+  const businessExpense = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/expenses",
+    alice.cookie,
+    businessExpensePayload
+  );
+  assert.equal(businessExpense.statusCode, 201, businessExpense.body);
+  assert.equal(businessExpense.json().balanceCents, 1200);
+
+  const businessExpenseAgain = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/expenses",
+    alice.cookie,
+    businessExpensePayload
+  );
+  assert.equal(businessExpenseAgain.statusCode, 200);
+  assert.equal(businessExpenseAgain.json().replayed, true);
+  assert.equal(businessExpenseAgain.json().balanceCents, 1200);
+
+  const insufficientBusinessExpense = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/expenses",
+    alice.cookie,
+    { amountCents: 2000, note: "Gasto por encima del saldo", idempotencyKey: "alice-business-expense-insufficient-0001" }
+  );
+  assert.equal(insufficientBusinessExpense.statusCode, 409);
+
+  const aliceBusinessAfterExpense = await request("GET", "/api/businesses", alice.cookie);
+  assert.equal(aliceBusinessAfterExpense.json().businesses[0].balanceCents, 1200);
+  assert.equal(aliceBusinessAfterExpense.json().businesses[0].transactions.length, 2);
+  assert.ok(aliceBusinessAfterExpense.json().businesses[0].transactions.some((item: { kind: string; amountCents: number }) =>
+    item.kind === "expense" && item.amountCents === 300
+  ));
+  const aliceWalletAfterExpense = await request("GET", "/api/economy", alice.cookie);
+  assert.equal(aliceWalletAfterExpense.json().bankCents, 4600, "Company expenses must not debit personal funds.");
+
   // Job applications are stored and only the protected employer review can activate a position.
   const aliceJobApplication = await request("POST", "/api/jobs/apply", alice.cookie, {
     jobId: "operario-electrico",
