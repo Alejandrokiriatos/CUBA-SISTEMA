@@ -8,6 +8,7 @@ import { db, audit } from "./database.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
+import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 
 const app = Fastify({ logger: true, bodyLimit: 16_384 });
 const PORT = Number(process.env.PORT ?? 3000);
@@ -615,6 +616,33 @@ function ensureWallet(characterId: string): WalletRow {
     .get(characterId) as WalletRow | undefined;
   if (!wallet) throw new Error("No se pudo inicializar la cuenta del ciudadano.");
   return wallet;
+}
+
+type MarketStockRow = {
+  province_id: string;
+  locality_id: string;
+  shop_id: string;
+  item_id: string;
+  stock: number;
+  unit_price_cents: number;
+  updated_at: string;
+};
+
+function ensureMarketStockRow(provinceId: string, localityId: string, productId: string): MarketStockRow {
+  const product = findMarketProduct(productId);
+  if (!product) throw new Error("MARKET_PRODUCT_NOT_FOUND");
+
+  db.prepare(`INSERT OR IGNORE INTO locality_market_stock
+    (province_id, locality_id, shop_id, item_id, stock, unit_price_cents, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .run(provinceId, localityId, product.shopId, product.id, product.startingStock, product.unitPriceCents, now());
+
+  const row = db.prepare(`SELECT province_id, locality_id, shop_id, item_id, stock, unit_price_cents, updated_at
+    FROM locality_market_stock
+    WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ?`)
+    .get(provinceId, localityId, product.shopId, product.id) as MarketStockRow | undefined;
+  if (!row) throw new Error("No se pudo consultar el inventario de la tienda.");
+  return row;
 }
 
 function getCommunicationBlock(firstCharacterId: string, secondCharacterId: string) {
