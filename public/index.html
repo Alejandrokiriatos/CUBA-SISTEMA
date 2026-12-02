@@ -218,6 +218,26 @@
               <p class="infrastructure-caption" id="services-telecom-caption">El operador mantiene la red de datos y el enlace con las antenas locales.</p>
             </section>
           </div>
+          <section class="fuel-logistics-panel">
+            <div class="service-alerts-heading">
+              <div><p class="eyebrow">ABASTECIMIENTO ENERGÉTICO</p><h3>Depósito y transporte de combustible</h3></div>
+              <span class="muted" id="fuel-logistics-role">Consultando puesto...</span>
+            </div>
+            <div class="fuel-logistics-stats">
+              <article><span>Existencias del depósito</span><strong id="fuel-depot-stock">—</strong></article>
+              <article><span>Reserva de la central</span><strong id="fuel-plant-reserve">—</strong></article>
+              <article><span>Capacidad de entrega</span><strong id="fuel-delivery-capacity">—</strong></article>
+            </div>
+            <form id="fuel-delivery-form" class="fuel-delivery-form">
+              <label for="fuel-delivery-hours">Horas de combustible que vas a transportar</label>
+              <div class="fuel-delivery-controls">
+                <input id="fuel-delivery-hours" type="number" min="1" max="24" step="1" value="24" required>
+                <button class="primary-button" id="fuel-delivery-submit" type="submit" disabled>Entregar combustible</button>
+              </div>
+            </form>
+            <p class="fuel-logistics-reason" id="fuel-logistics-reason">Esta actividad requiere el empleo y turno de transportista de combustible.</p>
+            <p class="feedback" id="fuel-logistics-feedback" role="status" aria-live="polite"></p>
+          </section>
           <section class="service-alerts-panel">
             <div class="service-alerts-heading">
               <div><p class="eyebrow">AVISOS DE LA LOCALIDAD</p><h3>Incidencias y reparaciones</h3></div>
