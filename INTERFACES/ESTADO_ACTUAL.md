@@ -321,8 +321,10 @@ Esta rama amplía la simulación local de servicios. El clima es ficticio y se g
 - La antena tiene una batería de respaldo: durante un apagón mantiene temporalmente la conexión, pero consume respaldo mientras no vuelve la electricidad.
 - El deterioro de antena puede quitar la señal; un daño del enlace de retorno puede dejar señal de radio, pero cortar por completo internet.
 - La interfaz presenta calidad porcentual, tipo de red (5G/4G/3G/EDGE/OFF), velocidad estimada y latencia.
-- La calidad reducida añade espera a las solicitudes de juego; al perderse la ruta de datos, banco, mercado, chat y operaciones empresariales que requieren conexión dejan de procesarse.
+- La carga estimada del proveedor reduce la calidad de conexión y añade latencia si supera el nivel seguro; la cifra de Mbps sigue siendo una estimación, no una limitación física del tamaño de los paquetes.
+- Al perderse la ruta de datos, banco, mercado, chat y operaciones empresariales que requieren conexión dejan de procesarse.
 - Los técnicos de telecomunicaciones pueden reparar incidencias de antena/enlace, y los operarios eléctricos las de suministro. La reparación mejora de nuevo la salud de la infraestructura.
+- Cuando una avería eléctrica se debe a combustible agotado, el trabajo de reparación queda bloqueado hasta que se reponga combustible en la central.
 
 ### Tiempo de simulación
 Un minuto real equivale a una hora simulada. La meteorología se conserva por localidad y la recuperación del servidor procesa como máximo 24 horas simuladas pendientes por ejecución. Al arrancar, el servidor inicializa las localidades del catálogo nacional y el temporizador avanza su simulación aunque no haya jugadores presentes. El estado se persiste en SQLite.
@@ -331,8 +333,10 @@ Un minuto real equivale a una hora simulada. La meteorología se conserva por lo
 Con `WORLD_ADMIN_TOKEN`:
 - `POST /api/admin/locality-weather` permite forzar una condición ambiental de prueba: `clear`, `cloudy`, `rain`, `storm` o `heatwave`.
 - `POST /api/admin/locality-services` conserva la capacidad de forzar una interrupción/restauración de electricidad o red móvil.
+- `POST /api/admin/province-power/refuel` repone combustible en la central de una provincia (1-240 horas por operación).
+- `GET /api/world/service-alerts` entrega las incidencias abiertas y las reparaciones recientes de la localidad actual a todos sus ciudadanos.
 
-La ruta de clima es para pruebas y administración, no para el jugador normal. Una condición forzada dura entre una y 24 horas simuladas (cuatro por defecto); después vuelve el patrón meteorológico automático.
+La pantalla Servicios consulta esos datos desde el servidor y permite saltar al módulo Empleo para ver las tareas de reparación. La reposición de combustible es todavía administrativa; no equivale a una cadena de suministro operada por jugadores. Una condición forzada dura entre una y 24 horas simuladas (cuatro por defecto); después vuelve el patrón meteorológico automático.
 
 ### Verificación de esta entrega
 Se añadieron pruebas unitarias de las reglas ambientales y una interfaz para los indicadores. Se verificó estáticamente la sintaxis de JavaScript y del Service Worker; no se ha ejecutado GitHub Actions, ni se afirma todavía que typecheck, compilación, migración y pruebas de integración hayan pasado. La rama sigue separada de `main` hasta completar esas comprobaciones.
@@ -371,4 +375,13 @@ Esta iteración convierte la electricidad y las telecomunicaciones en redes con 
 - El modelo inicial asigna una central y un operador principal por provincia; no representa todavía las rutas físicas completas del sistema eléctrico nacional ni redundancia multioperador.
 
 ### Verificación de esta iteración
-Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste de activos eléctricos, integridad de distribución y backbone de fibra. Las pruebas fueron escritas, pero todavía no se han ejecutado. Tampoco se ha ejecutado typecheck, compilación ni GitHub Actions; el estado continúa pendiente de validación en runtime y con una base SQLite migrada.
+Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste de activos eléctricos, integridad de distribución, backbone de fibra y congestión del operador. Se comprobó estáticamente la sintaxis de JavaScript y Service Worker, IDs HTML duplicados, presencia de controles y balance de llaves CSS. Las pruebas automáticas, typecheck, compilación y migración contra una base real todavía no se han ejecutado; GitHub Actions tampoco se ha iniciado.
+
+
+### Actualización de interfaz — panel de Servicios e incidencias compartidas
+- Se añadió una pantalla propia de Servicios en la navegación principal y en los accesos rápidos.
+- Presenta disponibilidad de electricidad e internet, clima, generación y combustible provincial, producción/demanda en MW, estado de subestación/alimentador/transformador, operador, carga de fibra y respaldo de las antenas.
+- El panel muestra incidencias activas y reparaciones recientes de la localidad, con progreso y estado restaurado/en curso/pendiente.
+- Cada incidencia abierta permite saltar a Empleo para consultar las tareas; la autorización real para reparar sigue validándose en el servidor.
+- La caché PWA se actualizó a la versión v6 para refrescar la nueva pantalla.
+
