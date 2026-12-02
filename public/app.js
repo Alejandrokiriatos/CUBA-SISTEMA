@@ -80,7 +80,7 @@ async function enterGame(session) {
   gamePanel.classList.remove("hidden");
   setScreen("home");
   updateCitizen(session);
-  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer()]);
+  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence()]);
 }
 
 function setAuthMode(mode) {
@@ -194,6 +194,54 @@ $("#start-travel").addEventListener("click", async () => {
     button.disabled = false;
   }
 });
+
+async function heartbeatPresence() {
+  await api("/api/presence/heartbeat", { method: "POST" });
+}
+
+function renderPresence(data) {
+  $("#presence-count").textContent = String(data.onlineCount ?? 0);
+  $("#presence-state").textContent = "Actualizado";
+  $("#presence-scope").textContent = "Tu localidad";
+  const list = $("#players-list");
+  list.replaceChildren();
+
+  if (!data.players?.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "Todavía no hay ciudadanos conectados en esta localidad.";
+    list.append(empty);
+  } else {
+    for (const player of data.players) {
+      const item = document.createElement("article");
+      item.className = "presence-player" + (player.isSelf ? " self" : "");
+      const avatar = document.createElement("span");
+      avatar.className = "presence-avatar";
+      avatar.textContent = initials(player.displayName);
+      const copy = document.createElement("span");
+      const name = document.createElement("strong");
+      name.textContent = player.displayName + (player.isSelf ? " (tú)" : "");
+      const status = document.createElement("small");
+      status.textContent = "Conectado ahora";
+      copy.append(name, status);
+      item.append(avatar, copy);
+      list.append(item);
+    }
+  }
+
+  $("#presence-note").textContent = "La lista incluye ciudadanos con sesión activa que han enviado una señal al servidor en los últimos 45 segundos. Se limita a tu localidad actual.";
+}
+
+async function syncPresence() {
+  try {
+    await heartbeatPresence();
+    const data = await api("/api/presence/locality");
+    renderPresence(data);
+  } catch (error) {
+    $("#presence-state").textContent = "Sin conexión";
+    $("#presence-note").textContent = error.message || "No se pudo consultar la presencia del servidor.";
+  }
+}
 
 async function loadTravel() {
   try {
@@ -423,6 +471,16 @@ setInterval(() => {
     checkServer();
   }
 }, 5000);
+
+setInterval(() => {
+  if (!gamePanel.classList.contains("hidden")) syncPresence();
+}, 15_000);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !gamePanel.classList.contains("hidden")) {
+    syncPresence();
+  }
+});
 
 checkServer();
 restoreSession();
