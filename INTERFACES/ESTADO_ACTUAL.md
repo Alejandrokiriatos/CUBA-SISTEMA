@@ -83,7 +83,22 @@ La aplicación tiene:
 - Panel de presencia de ciudadanos por localidad.
 - Perfil con cambio de nombre y cierre de sesión.
 
-Chat e Inventario muestran su estado de preparación; no tienen todavía operaciones reales.
+Chat e Inventario muestran su estado de preparación; Inventario aún no tiene operaciones reales.
+
+### Mensajería directa — etapa 5, parcial
+- Agenda de contactos persistente entre cuentas.
+- Agregar un ciudadano desde la lista de jugadores de la misma localidad.
+- La relación se refleja en ambas agendas.
+- Conversaciones privadas persistentes en el servidor.
+- Mensajes de hasta 500 caracteres.
+- Indicadores de enviado, entregado y leído.
+- El cliente actualiza la conversación periódicamente mientras está abierta.
+- El envío requiere red móvil disponible en la localidad del remitente.
+- La lectura requiere red disponible en la localidad del destinatario.
+- Si el destinatario no está conectado o no tiene red, el mensaje se conserva como enviado y puede recuperarse cuando vuelva a conectarse.
+- Los iconos Contactos y Mensajes dentro del teléfono abren el módulo de comunicaciones.
+
+**Límites actuales:** no hay llamadas reales, SMS independientes, conversaciones grupales, notificaciones push ni WebSocket. La actualización del chat utiliza solicitudes HTTP periódicas; todavía no es mensajería en tiempo real de baja latencia. La adición de contactos es inmediata y no tiene aún un flujo de invitación/aceptación.
 
 ## Pruebas y verificación
 
