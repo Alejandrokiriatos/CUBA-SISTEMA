@@ -34,6 +34,8 @@ function setServerState(online) {
   $("#server-label").textContent = online ? "Servidor en línea" : "Servidor sin conexión";
   $("#home-server").textContent = online ? "En línea" : "Sin conexión";
   $("#connection-label").textContent = online ? "Conectado" : "Sin conexión";
+  $("#device-signal").textContent = online ? "NET" : "OFF";
+  $("#device-signal").setAttribute("aria-label", online ? "Servidor conectado" : "Servidor desconectado");
 }
 
 async function checkServer() {
