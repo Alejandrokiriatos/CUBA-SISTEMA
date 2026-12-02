@@ -619,3 +619,13 @@ input:focus, select:focus { border-color: var(--mint); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* La navegación principal queda al pie del panel, como en una interfaz de juego. */
+.game-panel { display: flex; flex-direction: column; }
+.game-topbar { order: 1; }
+.screen-area { order: 2; }
+.game-nav { order: 3; }
+.signal-glyph { min-width: 24px; color: var(--mint); font-size: 8px; font-weight: 900; letter-spacing: .08em; }
+@media (max-width: 760px) {
+  .game-nav { margin: 14px 0 0; }
+}
