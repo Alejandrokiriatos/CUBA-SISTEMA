@@ -82,3 +82,14 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_presence_location_seen
     ON player_presence(province_id, locality_id, last_seen);
 `);
+
+
+// Initial home charger. Later stages will add public charging stations and grid outages.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_phone_charging (
+    character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    is_charging INTEGER NOT NULL DEFAULT 0,
+    source_id TEXT NOT NULL DEFAULT 'starter-home',
+    updated_at TEXT NOT NULL
+  );
+`);
