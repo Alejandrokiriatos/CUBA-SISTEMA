@@ -117,7 +117,7 @@ Chat, mercado, empleo, banco e inventario ya tienen operaciones conectadas al se
 - Efectivo y saldo bancario se mantienen separados; los movimientos del cajero aparecen en el historial.
 
 ### Cajero automático — etapa 6, parcial
-- Un cajero funcional inicial en Centro Habana.
+- Red inicial de cajeros con un punto en cada capital provincial y otro en Nueva Gerona (16 ubicaciones).
 - Consulta de disponibilidad en la localidad actual.
 - Depósito de efectivo al banco y retiro del banco a efectivo.
 - Requisitos: estar en la localidad del cajero, teléfono encendido, batería y red móvil disponible.
@@ -125,7 +125,7 @@ Chat, mercado, empleo, banco e inventario ya tienen operaciones conectadas al se
 - Operaciones atómicas con claves de idempotencia, para que los reintentos no dupliquen el cambio de saldos.
 - Historial de depósitos y retiros integrado en los movimientos de la billetera.
 
-**Pendiente:** instalar cajeros en otras provincias, añadir límites diarios/horarios, comisiones configurables, tarjetas físicas y pagos presenciales en comercios.
+**Pendiente:** extender los cajeros a municipios secundarios, añadir límites diarios/horarios, comisiones configurables, tarjetas físicas y pagos presenciales en comercios.
 
 ### Inventario personal — etapa 6, parcial
 - Catálogo inicial de objetos: consumibles, herramientas, materiales y documentos.
