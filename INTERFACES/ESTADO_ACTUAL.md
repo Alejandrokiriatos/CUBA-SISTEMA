@@ -131,11 +131,16 @@ Chat e Inventario muestran su estado de preparación; el inventario físico de o
 - Una solicitud pendiente como máximo por ciudadano y un solo empleo activo.
 - Revisión administrativa protegida por `WORLD_ADMIN_TOKEN`: aprobar o rechazar solicitudes.
 - Aprobación crea la relación laboral activa; rechazo queda en el historial.
-- Renuncia voluntaria desde la interfaz.
-- La interfaz muestra situación laboral, vacantes, plazas, solicitudes y resultado de revisión.
+- Renuncia voluntaria desde la interfaz; no se permite renunciar ni viajar con un turno activo.
+- Turnos persistentes iniciados y finalizados desde la interfaz.
+- El centro de trabajo inicial está en Centro Habana y el servidor comprueba la ubicación antes de iniciar el turno.
+- Regla de prueba: un minuto real equivale a una hora de trabajo; se pagan hasta ocho horas por turno.
+- La nómina se calcula desde el salario mensual de referencia (160 horas/mes) y se acredita en el banco mediante una transacción registrada.
+- El servidor impide duplicar un pago al intentar finalizar el mismo turno dos veces.
+- La interfaz muestra situación laboral, vacantes, plazas, solicitudes, estado del turno y confirmación de nómina.
 - Acceso a Empleo desde el menú principal, accesos rápidos y aplicación del teléfono.
 
-**Pendiente:** turnos y fichaje, tareas laborales, cursos/certificados, nómina real, ascensos y efectos efectivos del trabajo sobre electricidad, telecomunicaciones, comercios y transporte. Los salarios mostrados son referencias; todavía no se pagan automáticamente.
+**Pendiente:** tareas laborales con objetivos, formación/certificados, ascensos, turnos de NPC y efectos efectivos del trabajo sobre electricidad, telecomunicaciones, comercios y transporte. La duración acelerada y el salario mensual son reglas provisionales del prototipo y deberán balancearse.
 
 ## Pruebas y verificación
 
