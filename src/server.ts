@@ -67,6 +67,8 @@ app.post<{ Body: { email?: string; password?: string } }>("/api/auth/register", 
       .run(accountId, email, passwordHash, timestamp);
     db.prepare("INSERT INTO characters (id, account_id, display_name, province_id, locality_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
       .run(characterId, accountId, "Nuevo ciudadano", "la-habana", "centro-habana", timestamp);
+    db.prepare("INSERT INTO player_phones (character_id, model_id, battery_percent, last_battery_update, is_powered_on) VALUES (?, ?, 100, ?, 1)")
+      .run(characterId, "basico-01", timestamp);
     audit(accountId, "account.registered");
     audit(accountId, "character.created", { characterId });
   });
@@ -165,7 +167,99 @@ app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/world/loc
     note: "Cambio de ubicación de prototipo; el transporte con duración y rutas se implementará en la siguiente iteración." };
 });
 
-app.setNotFoundHandler((request, reply) => {
+
+
+const PHONE_MODELS = [
+  { id: "basico-01", name: "Móvil Básico", tier: "Económico", apps: ["Llamadas", "Contactos", "SMS", "Ajustes"] }
+];
+function updatePhoneBattery(characterId: string) {
+  let phone = db.prepare("SELECT * FROM player_phones WHERE character_id = ?").get(characterId) as
+    { character_id: string; model_id: string; battery_percent: number; last_battery_update: string; is_powered_on: number } | undefined;
+  if (!phone) {
+    db.prepare("INSERT INTO player_phones (character_id, model_id, battery_percent, last_battery_update, is_powered_on) VALUES (?, 'basico-01', 100, ?, 1)")
+      .run(characterId, now());
+    phone = db.prepare("SELECT * FROM player_phones WHERE character_id = ?").get(characterId) as typeof phone;
+  }
+  if (!phone) throw new Error("No se pudo inicializar el teléfono.");
+  const elapsedMinutes = Math.max(0, (Date.now() - new Date(phone.last_battery_update).getTime()) / 60_000);
+  // Prototype balance: one percentage point every six minutes while switched on.
+  const remaining = Math.max(0, phone.battery_percent - (phone.is_powered_on ? elapsedMinutes / 6 : 0));
+  const powered = remaining > 0 && phone.is_powered_on ? 1 : 0;
+  db.prepare("UPDATE player_phones SET battery_percent = ?, last_battery_update = ?, is_powered_on = ? WHERE character_id = ?")
+    .run(remaining, now(), powered, characterId);
+  return { ...phone, battery_percent: remaining, is_powered_on: powered };
+}
+
+function refreshTravel(characterId: string) {
+  const trip = db.prepare("SELECT * FROM player_travel WHERE character_id = ? AND status = 'in_transit'").get(characterId) as
+    { destination_province_id: string; destination_locality_id: string; arrival_at: string } | undefined;
+  if (trip && Date.now() >= new Date(trip.arrival_at).getTime()) {
+    db.prepare("UPDATE characters SET province_id = ?, locality_id = ? WHERE id = ?")
+      .run(trip.destination_province_id, trip.destination_locality_id, characterId);
+    db.prepare("UPDATE player_travel SET status = 'arrived' WHERE character_id = ?").run(characterId);
+    return { status: "arrived", arrivalAt: trip.arrival_at };
+  }
+  return trip ? { status: "in_transit", arrivalAt: trip.arrival_at } : { status: "idle" };
+}
+
+app.get("/api/phone", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const phone = updatePhoneBattery(session.character.id);
+  const model = PHONE_MODELS.find(item => item.id === phone.model_id) ?? PHONE_MODELS[0];
+  return { model, batteryPercent: Math.round(phone.battery_percent * 10) / 10, poweredOn: Boolean(phone.is_powered_on),
+    apps: model.apps, charging: false, note: phone.battery_percent <= 0 ? "Sin batería. Busca un punto de electricidad." : "Batería simulada en tiempo real." };
+});
+
+app.post<{ Body: { poweredOn?: boolean } }>("/api/phone/power", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const current = updatePhoneBattery(session.character.id);
+  if (request.body?.poweredOn && current.battery_percent <= 0)
+    return reply.code(409).send({ error: "El teléfono no tiene batería." });
+  const poweredOn = Boolean(request.body?.poweredOn);
+  db.prepare("UPDATE player_phones SET is_powered_on = ?, last_battery_update = ? WHERE character_id = ?")
+    .run(poweredOn ? 1 : 0, now(), session.character.id);
+  audit(session.account.id, poweredOn ? "phone.powered_on" : "phone.powered_off");
+  return { ok: true, poweredOn };
+});
+
+app.get("/api/travel", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const status = refreshTravel(session.character.id);
+  const { findLocality } = await import("./world-data.js");
+  const destination = db.prepare("SELECT destination_province_id, destination_locality_id FROM player_travel WHERE character_id = ?")
+    .get(session.character.id) as { destination_province_id: string; destination_locality_id: string } | undefined;
+  return { ...status, destination: destination ? findLocality(destination.destination_province_id, destination.destination_locality_id) : null };
+});
+
+app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/travel", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const active = refreshTravel(session.character.id);
+  if (active.status === "in_transit") return reply.code(409).send({ error: "Ya estás viajando. Espera a llegar a tu destino." });
+  const provinceId = String(request.body?.provinceId ?? "");
+  const localityId = String(request.body?.localityId ?? "");
+  const { findLocality } = await import("./world-data.js");
+  const destination = findLocality(provinceId, localityId);
+  if (!destination) return reply.code(400).send({ error: "El destino no existe." });
+  const origin = session.character;
+  if (origin.province_id === provinceId && origin.locality_id === localityId)
+    return reply.code(400).send({ error: "Ya te encuentras en ese destino." });
+  const minutes = origin.province_id === provinceId ? 1 : 5;
+  const departure = new Date();
+  const arrival = new Date(departure.getTime() + minutes * 60_000);
+  db.prepare(`INSERT INTO player_travel (character_id, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, departure_at, arrival_at, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'in_transit')
+    ON CONFLICT(character_id) DO UPDATE SET origin_province_id=excluded.origin_province_id, origin_locality_id=excluded.origin_locality_id,
+    destination_province_id=excluded.destination_province_id, destination_locality_id=excluded.destination_locality_id,
+    departure_at=excluded.departure_at, arrival_at=excluded.arrival_at, status='in_transit'`)
+    .run(origin.id, origin.province_id, origin.locality_id, provinceId, localityId, departure.toISOString(), arrival.toISOString());
+  audit(session.account.id, "travel.started", { provinceId, localityId, minutes });
+  return reply.code(202).send({ status: "in_transit", minutes, arrivalAt: arrival.toISOString(), destination: destination.locality.name });
+});
+\napp.setNotFoundHandler((request, reply) => {
   if (request.url.startsWith("/api/")) return reply.code(404).send({ error: "Ruta API inexistente." });
   return reply.code(404).type("text/plain").send("No encontrado");
 });
