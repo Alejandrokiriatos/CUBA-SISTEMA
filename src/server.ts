@@ -12,7 +12,7 @@ import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { PROVINCES } from "./world-data.js";
 import { weatherConditionLabel } from "./infrastructure-rules.js";
 import { calculateFuelDelivery, calculateFuelDepotRestock } from "./infrastructure-topology.js";
-import { applyInfrastructureRepair, initializeAllLocalityInfrastructure, processAllLocalityInfrastructure, processLocalityInfrastructure, setLocalityWeatherCondition } from "./infrastructure-simulation.js";
+import { applyInfrastructureRepair, applyPreventiveInfrastructureMaintenance, initializeAllLocalityInfrastructure, processAllLocalityInfrastructure, processLocalityInfrastructure, setLocalityWeatherCondition } from "./infrastructure-simulation.js";
 import { JOB_TALENT_TREES, calculateJobProgressAward, findJobTalent, jobLevelFromXp } from "./job-talents.js";
 import { configureBusinessAutomation, createManualSupplierOrder, getActiveBusinessTalentRank, getBusinessAutomationSnapshot, hasBusinessTalent, processAllBusinessAutomations, processBusinessAutomation } from "./business-automation.js";
 
@@ -1518,6 +1518,41 @@ app.get("/api/jobs/tasks", async (request, reply) => {
   const powerFuel = db.prepare(`SELECT fuel_reserve_hours FROM province_power_systems WHERE province_id = ?`)
     .get(character.province_id) as { fuel_reserve_hours: number } | undefined;
 
+  const maintenanceServiceType = employment?.job_id === "operario-electrico" ? "electricity"
+    : employment?.job_id === "tecnico-telecom" ? "mobile_network" : null;
+  const alreadyMaintained = shift
+    ? Boolean(db.prepare("SELECT 1 FROM player_infrastructure_maintenance WHERE shift_id = ?")
+        .get(shift.id))
+    : false;
+  const alreadyWorkedThisShift = shift
+    ? Boolean(db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?")
+        .get(shift.id))
+    : false;
+  const maintenanceIncidentOpen = maintenanceServiceType
+    ? Boolean(db.prepare(`SELECT 1 FROM locality_service_incidents
+        WHERE province_id = ? AND locality_id = ? AND service_type = ? AND status = 'open'`)
+        .get(character.province_id, character.locality_id, maintenanceServiceType))
+    : false;
+  const canPerformMaintenance = Boolean(maintenanceServiceType && shift
+    && shift.job_id === employment?.job_id && shiftElapsedSeconds >= 60
+    && travel.status !== "in_transit" && !alreadyMaintained
+    && !alreadyWorkedThisShift && !maintenanceIncidentOpen);
+  const maintenanceReason = !maintenanceServiceType
+    ? "El mantenimiento preventivo está reservado a operarios eléctricos y técnicos de telecomunicaciones."
+    : travel.status === "in_transit"
+      ? "No puedes hacer mantenimiento mientras viajas."
+      : !shift || shift.job_id !== employment?.job_id
+        ? "Comienza un turno de tu especialidad para realizar mantenimiento."
+        : shiftElapsedSeconds < 60
+          ? "Completa al menos un minuto de turno."
+          : alreadyMaintained
+            ? "Ya realizaste mantenimiento preventivo durante este turno."
+            : alreadyWorkedThisShift
+              ? "Ya aportaste trabajo durante este turno. Comienza otro para volver a ayudar."
+              : maintenanceIncidentOpen
+                ? "Hay una avería abierta de tu especialidad. Atiende primero la reparación."
+                : "Puedes realizar mantenimiento preventivo en esta localidad.";
+
   const rows = db.prepare(`SELECT id, province_id, locality_id, service_type, title, description,
       required_work, completed_work, status, created_at
     FROM locality_service_incidents
@@ -1534,6 +1569,13 @@ app.get("/api/jobs/tasks", async (request, reply) => {
     inTransit: travel.status === "in_transit",
     employment: employment ? { jobId: employment.job_id, companyId: employment.company_id } : null,
     activeShiftId: shift?.id ?? null,
+    maintenance: {
+      eligible: Boolean(maintenanceServiceType),
+      serviceType: maintenanceServiceType,
+      canMaintain: canPerformMaintenance,
+      workPoints,
+      reason: maintenanceReason
+    },
     tasks: rows.map((incident) => {
       const expectedService = employment?.job_id === "operario-electrico" ? "electricity"
         : employment?.job_id === "tecnico-telecom" ? "mobile_network" : null;
@@ -1577,6 +1619,103 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       };
     })
   };
+});
+
+app.post("/api/jobs/maintenance", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character)
+    return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes hacer mantenimiento mientras viajas." });
+
+  const employment = db.prepare("SELECT job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { job_id: string } | undefined;
+  const serviceType = employment?.job_id === "operario-electrico" ? "electricity"
+    : employment?.job_id === "tecnico-telecom" ? "mobile_network" : null;
+  if (!serviceType)
+    return reply.code(403).send({ error: "Tu empleo no permite mantenimiento de infraestructura." });
+
+  const shift = db.prepare("SELECT id, job_id, started_at, status FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { id: string; job_id: string; started_at: string; status: string } | undefined;
+  if (!shift || shift.job_id !== employment.job_id)
+    return reply.code(409).send({ error: "Debes tener un turno activo de tu especialidad." });
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - new Date(shift.started_at).getTime()) / 1000));
+  if (elapsedSeconds < 60)
+    return reply.code(409).send({ error: "Completa al menos un minuto de turno antes de mantener la red." });
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character)
+    return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const repairTalentId = employment.job_id === "operario-electrico"
+    ? "reparacion-eficiente" : "reparacion-red";
+  const repairRank = Number((db.prepare(`SELECT rank FROM player_job_talents
+    WHERE character_id = ? AND job_id = ? AND talent_id = ?`)
+    .get(session.character.id, employment.job_id, repairTalentId) as { rank: number } | undefined)?.rank ?? 0);
+  const workPoints = 1 + repairRank;
+  const contributionId = randomUUID();
+  const createdAt = now();
+
+  try {
+    const maintain = db.transaction(() => {
+      const currentShift = db.prepare(`SELECT id, job_id, status FROM player_work_shifts
+        WHERE id = ? AND character_id = ?`)
+        .get(shift.id, session.character!.id) as { id: string; job_id: string; status: string } | undefined;
+      if (!currentShift || currentShift.status !== "active" || currentShift.job_id !== employment.job_id)
+        throw new Error("MAINTENANCE_SHIFT_NOT_ACTIVE");
+      if (db.prepare("SELECT 1 FROM player_infrastructure_maintenance WHERE shift_id = ?").get(shift.id))
+        throw new Error("MAINTENANCE_SHIFT_ALREADY_USED");
+      if (db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?").get(shift.id))
+        throw new Error("MAINTENANCE_SHIFT_ALREADY_WORKED");
+      if (db.prepare(`SELECT 1 FROM locality_service_incidents
+        WHERE province_id = ? AND locality_id = ? AND service_type = ? AND status = 'open'`)
+        .get(character.province_id, character.locality_id, serviceType))
+        throw new Error("MAINTENANCE_INCIDENT_OPEN");
+
+      const result = applyPreventiveInfrastructureMaintenance(
+        character.province_id, character.locality_id, serviceType, workPoints, createdAt
+      );
+      db.prepare(`INSERT INTO player_infrastructure_maintenance
+        (id, shift_id, character_id, province_id, locality_id, service_type, work_points, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(contributionId, shift.id, session.character!.id, character.province_id,
+          character.locality_id, serviceType, result.workPoints, createdAt);
+      return result;
+    });
+
+    const result = maintain();
+    audit(session.account.id, "world.preventive_maintenance_completed", {
+      contributionId, shiftId: shift.id, serviceType, workPoints: result.workPoints,
+      provinceId: character.province_id, localityId: character.locality_id
+    });
+    const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+    return {
+      ok: true,
+      contributionId,
+      serviceType,
+      workPoints: result.workPoints,
+      localBoostPercent: result.localBoostPercent,
+      regionalBoostPercent: result.regionalBoostPercent,
+      gridHealthPercent: services.grid_health_percent,
+      electricityStabilityPercent: services.electricity_stability_percent,
+      towerHealthPercent: services.tower_health_percent,
+      backhaulHealthPercent: services.backhaul_health_percent
+    };
+  } catch (error) {
+    if (error instanceof Error && error.message === "MAINTENANCE_SHIFT_NOT_ACTIVE")
+      return reply.code(409).send({ error: "Tu turno ya no está activo." });
+    if (error instanceof Error && error.message === "MAINTENANCE_SHIFT_ALREADY_USED")
+      return reply.code(409).send({ error: "Ya realizaste mantenimiento preventivo durante este turno." });
+    if (error instanceof Error && error.message === "MAINTENANCE_SHIFT_ALREADY_WORKED")
+      return reply.code(409).send({ error: "Ya aportaste trabajo durante este turno. Comienza otro para volver a ayudar." });
+    if (error instanceof Error && error.message === "MAINTENANCE_INCIDENT_OPEN")
+      return reply.code(409).send({ error: "Existe una avería abierta. Utiliza primero la tarea de reparación." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo completar el mantenimiento preventivo." });
+  }
 });
 
 app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work", async (request, reply) => {
