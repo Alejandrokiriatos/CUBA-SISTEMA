@@ -218,6 +218,12 @@ function updatePhoneBattery(characterId: string) {
   const remaining = calculateBatteryPercent(phone.battery_percent, elapsedMinutes, Boolean(phone.is_powered_on), charging);
   const powered = remaining > 0 && phone.is_powered_on ? 1 : 0;
 
+  if (charging && remaining >= 100) {
+    charging = false;
+    db.prepare("UPDATE player_phone_charging SET is_charging = 0, updated_at = ? WHERE character_id = ?")
+      .run(now(), characterId);
+  }
+
   db.prepare("UPDATE player_phones SET battery_percent = ?, last_battery_update = ?, is_powered_on = ? WHERE character_id = ?")
     .run(remaining, now(), powered, characterId);
 
