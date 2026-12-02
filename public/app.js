@@ -426,3 +426,39 @@ setInterval(() => {
 
 checkServer();
 restoreSession();
+
+
+let deferredInstallPrompt = null;
+const installButton = $("#pwa-install");
+
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  installButton.classList.remove("hidden");
+});
+
+installButton.addEventListener("click", async () => {
+  if (!deferredInstallPrompt) return;
+  deferredInstallPrompt.prompt();
+  const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+  deferredInstallPrompt = null;
+  installButton.classList.add("hidden");
+  if (choice?.outcome === "accepted") {
+    installButton.textContent = "Juego instalado";
+  }
+});
+
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  installButton.classList.add("hidden");
+});
+
+window.addEventListener("online", checkServer);
+window.addEventListener("offline", () => setServerState(false));
+
+if ("serviceWorker" in navigator &&
+    (window.location.protocol === "https:" || window.location.hostname === "localhost")) {
+  navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+    // The game remains usable without offline shell support.
+  });
+}
