@@ -414,3 +414,10 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 ### Actualización de transparencia logística
 - El panel provincial ahora muestra las últimas ocho entregas de combustible realizadas por ciudadanos, con transportista, cantidad y fecha.
 - El historial es compartido: cualquier jugador de la provincia puede consultar los movimientos recientes del depósito y la central.
+
+
+### Actualización laboral — brigadas de mantenimiento en todo el país
+- Los empleos de operario eléctrico y técnico de telecomunicaciones ya no están limitados a Centro Habana: pueden iniciar turno en cualquier localidad y reparar incidencias compartidas de esa misma localidad.
+- El transportista de combustible mantiene la condición presencial en el depósito de la capital de su provincia.
+- Los puestos administrativos/comerciales no relacionados con mantenimiento conservan su centro de trabajo inicial en Centro Habana.
+- Se añadió una prueba unitaria de las reglas de ubicación para los tres casos; todavía no se ha ejecutado.
