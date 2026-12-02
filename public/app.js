@@ -12,6 +12,8 @@ let jobTaskState = null;
 let selectedContactId = null;
 let lastPresenceData = null;
 let marketData = null;
+let businessState = null;
+let pendingBusinessCapitalKey = null;
 const pendingMarketKeys = new Map();
 let phoneState = null;
 let phoneUnlocked = false;
@@ -68,7 +70,7 @@ async function checkServer() {
 }
 
 function setScreen(name) {
-  const available = ["home", "phone", "map", "jobs", "chat", "market", "inventory", "profile"];
+  const available = ["home", "phone", "map", "jobs", "chat", "market", "businesses", "inventory", "profile"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
   $$(".nav-button[data-screen]").forEach((button) => {
@@ -80,6 +82,10 @@ function setScreen(name) {
   if (name === "chat") loadContacts();
   if (name === "market") loadMarket();
   if (name === "jobs") loadJobs();
+  if (name === "businesses") {
+    loadContacts();
+    loadBusinesses();
+  }
   if (name === "inventory") {
     loadContacts();
     loadEconomy();
@@ -109,7 +115,7 @@ async function enterGame(session) {
   gamePanel.classList.remove("hidden");
   setScreen("home");
   updateCitizen(session);
-  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts(), loadEconomy(), loadInventory(), loadJobs()]);
+  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts(), loadEconomy(), loadInventory(), loadJobs(), loadBusinesses()]);
 }
 
 function setAuthMode(mode) {
@@ -319,6 +325,7 @@ async function loadContacts() {
     renderContacts();
     renderEconomyRecipients();
     renderInventoryRecipients();
+    renderBusinessContacts();
     if (selectedContactId) updateConversationControls();
     if (lastPresenceData) renderPresence(lastPresenceData);
     if (selectedContactId && !contacts.some((contact) => contact.id === selectedContactId)) {
@@ -1494,6 +1501,368 @@ $("#inventory-transfer-form").addEventListener("submit", async (event) => {
   }
 });
 
+const BUSINESS_ROLE_LABELS = {
+  owner: "Propietario",
+  manager: "Encargado",
+  cashier: "Cajero",
+  worker: "Trabajador"
+};
+
+const BUSINESS_SECTOR_LABELS = {
+  commerce: "Comercio",
+  services: "Servicios",
+  production: "Producción"
+};
+
+function renderBusinessContacts() {
+  const select = $("#business-invite-contact");
+  if (!select) return;
+  const previous = select.value;
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = contacts.length ? "Selecciona un contacto" : "Agrega primero un contacto";
+  select.append(placeholder);
+
+  contacts.filter((contact) => !contact.blockedByYou && !contact.blockedYou).forEach((contact) => {
+    const option = document.createElement("option");
+    option.value = contact.id;
+    option.textContent = contact.displayName + (contact.online ? " · En línea" : "");
+    select.append(option);
+  });
+  if (contacts.some((contact) => contact.id === previous && !contact.blockedByYou && !contact.blockedYou)) {
+    select.value = previous;
+  }
+}
+
+function businessApplicationStatus(status) {
+  return status === "pending" ? "En revisión"
+    : status === "approved" ? "Aprobada"
+      : status === "rejected" ? "No aprobada" : "Retirada";
+}
+
+function renderBusinessApplications() {
+  const container = $("#business-application-list");
+  container.replaceChildren();
+  const applications = businessState?.applications || [];
+  if (!applications.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "Todavía no has solicitado una licencia de negocio.";
+    container.append(empty);
+    return;
+  }
+
+  for (const application of applications) {
+    const row = document.createElement("article");
+    row.className = "business-application-row";
+    const info = document.createElement("div");
+    info.className = "business-application-info";
+    const copy = document.createElement("div");
+    copy.className = "business-application-copy";
+    const title = document.createElement("strong");
+    title.textContent = application.businessName;
+    const detail = document.createElement("small");
+    const typeLabel = application.type === "digital" ? "Digital" : "Local físico";
+    detail.textContent = typeLabel + " · " + (BUSINESS_SECTOR_LABELS[application.sector] || application.sector)
+      + " · " + new Date(application.appliedAt).toLocaleDateString("es-ES");
+    copy.append(title, detail);
+    info.append(copy);
+    const status = document.createElement("span");
+    status.className = "business-application-status " + application.status;
+    status.textContent = businessApplicationStatus(application.status);
+    row.append(info, status);
+    if (application.reviewNote) {
+      const note = document.createElement("small");
+      note.className = "job-review-note";
+      note.textContent = application.reviewNote;
+      row.append(note);
+    }
+    container.append(row);
+  }
+}
+
+function renderBusinessMembers(business) {
+  const list = $("#business-member-list");
+  list.replaceChildren();
+  const members = business.members || [];
+  $("#business-member-count").textContent = business.permissions?.manageStaff
+    ? members.length + (members.length === 1 ? " integrante" : " integrantes")
+    : BUSINESS_ROLE_LABELS[business.role] || "Integrante";
+
+  if (!business.permissions?.manageStaff) {
+    const note = document.createElement("p");
+    note.className = "presence-empty";
+    note.textContent = "La lista completa del personal solo está disponible para el propietario.";
+    list.append(note);
+    return;
+  }
+  if (!members.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "Eres la única persona en tu negocio. Invita a otro ciudadano para formar el equipo.";
+    list.append(empty);
+    return;
+  }
+
+  members.forEach((member) => {
+    const row = document.createElement("article");
+    row.className = "business-member-card";
+    const info = document.createElement("div");
+    info.className = "business-member-info";
+    const avatar = document.createElement("span");
+    avatar.className = "presence-avatar";
+    avatar.textContent = initials(member.displayName);
+    const copy = document.createElement("div");
+    copy.className = "business-member-copy";
+    const name = document.createElement("strong");
+    name.textContent = member.displayName;
+    const joined = document.createElement("small");
+    joined.textContent = member.role === "owner" ? "Titular del negocio" : "Incorporado " + new Date(member.joinedAt).toLocaleDateString("es-ES");
+    copy.append(name, joined);
+    info.append(avatar, copy);
+    const role = document.createElement("span");
+    role.className = "business-role-tag";
+    role.textContent = BUSINESS_ROLE_LABELS[member.role] || member.role;
+    row.append(info, role);
+    list.append(row);
+  });
+}
+
+function renderBusinessLedger(business) {
+  const list = $("#business-ledger");
+  list.replaceChildren();
+  const transactions = business.transactions || [];
+  if (!business.permissions?.manageFunds) {
+    const message = document.createElement("p");
+    message.className = "presence-empty";
+    message.textContent = "El libro de caja está reservado al propietario.";
+    list.append(message);
+    return;
+  }
+  if (!transactions.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "La caja todavía no tiene movimientos. Puedes aportar capital para iniciar la actividad.";
+    list.append(empty);
+    return;
+  }
+
+  transactions.forEach((transaction) => {
+    const row = document.createElement("article");
+    row.className = "business-ledger-row";
+    const info = document.createElement("div");
+    info.className = "business-ledger-info";
+    const copy = document.createElement("div");
+    copy.className = "business-ledger-copy";
+    const title = document.createElement("strong");
+    title.textContent = transaction.kind === "capital_contribution" ? "Aporte de capital" : transaction.kind;
+    const detail = document.createElement("small");
+    detail.textContent = (transaction.note || "Movimiento empresarial") + " · "
+      + new Date(transaction.createdAt).toLocaleString("es-ES");
+    copy.append(title, detail);
+    info.append(copy);
+    const amount = document.createElement("span");
+    amount.className = "business-ledger-amount";
+    amount.textContent = "+" + formatCUP(transaction.amountCents);
+    row.append(info, amount);
+    list.append(row);
+  });
+}
+
+function renderBusinessInvitations() {
+  const list = $("#business-invitation-list");
+  list.replaceChildren();
+  const invitations = businessState?.invitations || [];
+  if (!invitations.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "No tienes invitaciones empresariales pendientes.";
+    list.append(empty);
+    return;
+  }
+
+  invitations.forEach((invitation) => {
+    const row = document.createElement("article");
+    row.className = "business-invitation-card";
+    const info = document.createElement("div");
+    info.className = "business-invitation-info";
+    const avatar = document.createElement("span");
+    avatar.className = "presence-avatar";
+    avatar.textContent = initials(invitation.businessName);
+    const copy = document.createElement("div");
+    copy.className = "business-invitation-copy";
+    const name = document.createElement("strong");
+    name.textContent = invitation.businessName;
+    const detail = document.createElement("small");
+    detail.textContent = invitation.inviterName + " te invita como " + (BUSINESS_ROLE_LABELS[invitation.role] || invitation.role) + ".";
+    copy.append(name, detail);
+    info.append(avatar, copy);
+    const actions = document.createElement("div");
+    actions.className = "business-invitation-actions";
+    for (const [decision, label] of [["accept", "Aceptar"], ["decline", "Rechazar"]]) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = decision === "decline" ? "decline" : "";
+      button.textContent = label;
+      button.addEventListener("click", () => respondBusinessInvitation(invitation.id, decision, button));
+      actions.append(button);
+    }
+    row.append(info, actions);
+    list.append(row);
+  });
+}
+
+function renderBusinesses() {
+  if (!businessState) return;
+  renderBusinessApplications();
+  renderBusinessInvitations();
+
+  const activeBusiness = (businessState.businesses || []).find((business) => business.status === "active");
+  const applicationPending = (businessState.applications || []).some((application) => application.status === "pending");
+  $("#business-application-panel").classList.toggle("hidden", Boolean(activeBusiness));
+  $("#business-apply").disabled = Boolean(activeBusiness) || applicationPending;
+  $("#business-apply").textContent = applicationPending ? "Solicitud en revisión" : "Enviar solicitud";
+  $("#business-dashboard").classList.toggle("hidden", !activeBusiness);
+  if (!activeBusiness) return;
+
+  $("#business-dashboard-name").textContent = activeBusiness.name;
+  $("#business-sector-label").textContent = BUSINESS_SECTOR_LABELS[activeBusiness.sector] || activeBusiness.sector;
+  const typeLabel = activeBusiness.type === "digital" ? "Negocio digital" : "Local físico";
+  const province = worldCatalog.find((item) => item.id === activeBusiness.provinceId);
+  const locality = province?.localities.find((item) => item.id === activeBusiness.localityId);
+  $("#business-dashboard-meta").textContent = typeLabel + " · " + (locality?.name || activeBusiness.localityId)
+    + " · " + (province?.name || activeBusiness.provinceId);
+  $("#business-role-tag").textContent = BUSINESS_ROLE_LABELS[activeBusiness.role] || activeBusiness.role;
+  $("#business-balance").textContent = formatCUP(activeBusiness.balanceCents);
+  $("#business-owner-tools").classList.toggle("hidden", !activeBusiness.permissions?.manageFunds);
+  renderBusinessContacts();
+  renderBusinessMembers(activeBusiness);
+  renderBusinessLedger(activeBusiness);
+}
+
+async function loadBusinesses() {
+  try {
+    businessState = await api("/api/businesses");
+    renderBusinesses();
+    $("#business-feedback").textContent = "";
+  } catch (error) {
+    $("#business-feedback").textContent = error.message || "No se pudieron cargar tus empresas.";
+    $("#business-feedback").style.color = "var(--danger)";
+  }
+}
+
+async function respondBusinessInvitation(invitationId, decision, button) {
+  button.disabled = true;
+  try {
+    await api("/api/business-invitations/" + encodeURIComponent(invitationId) + "/respond", {
+      method: "POST",
+      body: JSON.stringify({ decision })
+    });
+    await loadBusinesses();
+    $("#business-feedback").style.color = "var(--mint)";
+    $("#business-feedback").textContent = decision === "accept"
+      ? "Te has incorporado al negocio."
+      : "Invitación rechazada.";
+  } catch (error) {
+    $("#business-feedback").style.color = "var(--danger)";
+    $("#business-feedback").textContent = error.message;
+    button.disabled = false;
+  }
+}
+
+$("#business-application-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = $("#business-apply");
+  button.disabled = true;
+  $("#business-application-feedback").textContent = "";
+  try {
+    const result = await api("/api/businesses/apply", {
+      method: "POST",
+      body: JSON.stringify({
+        name: $("#business-name").value,
+        type: $("#business-type").value,
+        sector: $("#business-sector").value,
+        description: $("#business-description").value
+      })
+    });
+    $("#business-application-feedback").style.color = "var(--mint)";
+    $("#business-application-feedback").textContent = "Solicitud enviada. Está pendiente de revisión administrativa.";
+    $("#business-application-form").reset();
+    await loadBusinesses();
+  } catch (error) {
+    $("#business-application-feedback").style.color = "var(--danger)";
+    $("#business-application-feedback").textContent = error.message || "No se pudo enviar la solicitud.";
+  } finally {
+    button.disabled = Boolean(businessState?.applications?.some((application) => application.status === "pending"));
+  }
+});
+
+$("#business-invite-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.permissions?.manageStaff);
+  if (!business) return;
+  const button = $("#business-invite-submit");
+  button.disabled = true;
+  $("#business-invite-feedback").textContent = "";
+  try {
+    await api("/api/businesses/" + encodeURIComponent(business.id) + "/invitations", {
+      method: "POST",
+      body: JSON.stringify({
+        inviteeCharacterId: $("#business-invite-contact").value,
+        role: $("#business-invite-role").value
+      })
+    });
+    $("#business-invite-feedback").style.color = "var(--mint)";
+    $("#business-invite-feedback").textContent = "Invitación enviada al ciudadano.";
+    await loadBusinesses();
+  } catch (error) {
+    $("#business-invite-feedback").style.color = "var(--danger)";
+    $("#business-invite-feedback").textContent = error.message || "No se pudo enviar la invitación.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#business-capital-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.permissions?.manageFunds);
+  if (!business) return;
+  const amount = Number($("#business-capital-amount").value);
+  const amountCents = Math.round(amount * 100);
+  if (!Number.isFinite(amount) || amountCents < 1) {
+    $("#business-capital-feedback").textContent = "Introduce un importe válido.";
+    return;
+  }
+
+  const button = $("#business-capital-submit");
+  button.disabled = true;
+  $("#business-capital-feedback").textContent = "Procesando aporte...";
+  pendingBusinessCapitalKey ||= (crypto.randomUUID?.() || ("business-capital-" + Date.now() + "-" + Math.random().toString(36).slice(2)));
+  try {
+    await api("/api/businesses/" + encodeURIComponent(business.id) + "/capital", {
+      method: "POST",
+      body: JSON.stringify({
+        amountCents,
+        note: $("#business-capital-note").value,
+        idempotencyKey: pendingBusinessCapitalKey
+      })
+    });
+    pendingBusinessCapitalKey = null;
+    $("#business-capital-feedback").style.color = "var(--mint)";
+    $("#business-capital-feedback").textContent = "Capital aportado a la caja empresarial.";
+    $("#business-capital-amount").value = "";
+    $("#business-capital-note").value = "";
+    await Promise.allSettled([loadBusinesses(), loadEconomy()]);
+  } catch (error) {
+    $("#business-capital-feedback").style.color = "var(--danger)";
+    $("#business-capital-feedback").textContent = error.message || "No se pudo aportar el capital.";
+    if (!(error instanceof TypeError)) pendingBusinessCapitalKey = null;
+  } finally {
+    button.disabled = false;
+  }
+});
+
 async function heartbeatPresence() {
   await api("/api/presence/heartbeat", { method: "POST" });
 }
@@ -1706,6 +2075,12 @@ const phoneApps = {
     description: "Tiendas, precios y existencias de tu localidad.",
     info: "Compra productos con tu saldo bancario. Cada compra actualiza las existencias compartidas de la tienda y añade los artículos a tu inventario."
   },
+  business: {
+    title: "Empresa",
+    symbol: "▥",
+    description: "Crea y gestiona un negocio con otros ciudadanos.",
+    info: "Solicita una licencia, consulta las invitaciones, organiza a tu equipo y aporta capital a la caja empresarial."
+  },
   settings: {
     title: "Ajustes",
     symbol: "⚙",
@@ -1723,12 +2098,14 @@ function renderPhoneApp(name) {
   $("#phone-app-info").textContent = name === "settings"
     ? "Modelo: " + phoneState.model.name + "\nBatería: " + Math.round(phoneState.batteryPercent) + "%\nEstado: " + (phoneState.poweredOn ? "encendido" : "apagado") + "\nLa energía y la cobertura serán sistemas independientes."
     : app.info;
-  $("#phone-app-launch-chat").classList.toggle("hidden", !["contacts", "messages", "bank", "jobs", "market"].includes(name));
+  $("#phone-app-launch-chat").classList.toggle("hidden", !["contacts", "messages", "bank", "jobs", "market", "business"].includes(name));
   $("#phone-app-launch-chat").textContent = name === "contacts"
     ? "Abrir agenda de contactos"
     : name === "bank" ? "Abrir banco"
       : name === "jobs" ? "Abrir empleo"
-        : name === "market" ? "Abrir mercado" : "Abrir mensajes";
+        : name === "market" ? "Abrir mercado"
+          : name === "business" ? "Abrir empresa"
+            : "Abrir mensajes";
   $("#phone-app-power").classList.toggle("hidden", name !== "settings");
   $("#phone-app-power").textContent = phoneState.poweredOn ? "Apagar teléfono" : "Encender teléfono";
   $("#phone-app-screen").classList.remove("hidden");
@@ -1760,7 +2137,8 @@ $("#phone-app-launch-chat").addEventListener("click", () => {
   const targetScreen = activePhoneApp === "bank" ? "inventory"
     : activePhoneApp === "jobs" ? "jobs"
       : activePhoneApp === "market" ? "market"
-        : "chat";
+        : activePhoneApp === "business" ? "businesses"
+          : "chat";
   activePhoneApp = null;
   renderPhone();
   setScreen(targetScreen);
@@ -1863,6 +2241,7 @@ setInterval(() => {
       loadEconomy();
     }
     if (!$("#screen-jobs").classList.contains("hidden")) loadJobs();
+    if (!$("#screen-businesses").classList.contains("hidden")) loadBusinesses();
     if (!$("#screen-chat").classList.contains("hidden")) {
       if (selectedContactId) loadConversation();
       else loadContacts();
