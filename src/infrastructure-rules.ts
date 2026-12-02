@@ -110,7 +110,8 @@ export function weatherConditionLabel(condition: WeatherCondition): string {
 export function calculateUtilityTick(
   state: UtilityState,
   weather: WeatherSnapshot,
-  elapsedHours = 1
+  elapsedHours = 1,
+  powerSupplyPercent = 100
 ): UtilityTickResult {
   const hours = clamp(elapsedHours, 0, 24);
   const gridHealth = clamp(state.gridHealthPercent, 0, 100);
@@ -125,6 +126,7 @@ export function calculateUtilityTick(
   const gridDamagePerHour = Math.max(0, weather.rainfallMmPerHour - 4) * 0.055
     + Math.max(0, weather.windKmh - 42) * 0.075
     + Math.max(0, demandPercent - 78) * 0.075
+    + Math.max(0, 72 - clamp(powerSupplyPercent, 0, 100)) * 0.035
     + (weather.condition === "storm" ? 1.25 : 0)
     - (weather.condition === "clear" ? 0.12 : 0);
   const towerDamagePerHour = Math.max(0, weather.windKmh - 48) * 0.045
@@ -142,7 +144,8 @@ export function calculateUtilityTick(
   const nextGridHealth = clamp(gridHealth - gridDamage, 0, 100);
   const nextTowerHealth = clamp(towerHealth - towerDamage, 0, 100);
   const nextBackhaulHealth = clamp(backhaulHealth - backhaulDamage, 0, 100);
-  const electricityOutage = state.electricityAvailable && nextGridHealth <= 12;
+  const electricityOutage = state.electricityAvailable
+    && (nextGridHealth <= 12 || powerSupplyPercent <= 8);
   const electricityAvailable = state.electricityAvailable && !electricityOutage;
   // The backup battery starts draining in the same simulated hour that the grid trips.
   const nextBackup = clamp(
