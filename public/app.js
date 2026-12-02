@@ -312,6 +312,7 @@ async function loadFuelLogistics() {
       Math.floor(data.plantFuelReserveHours ?? 0) + " / " + (data.plantFuelCapacityHours ?? "—") + " h");
     setInfrastructureText("fuel-delivery-capacity",
       Math.max(0, Math.floor(data.maxDeliveryHours ?? 0)) + " h por entrega");
+    setInfrastructureText("fuel-terminal-name", data.terminalName || "Terminal nacional de combustible");
     setInfrastructureText("fuel-terminal-stock",
       Math.floor(data.terminalStockHours ?? 0) + " / " + (data.terminalCapacityHours ?? "—") + " h");
     setInfrastructureText("fuel-truck-cargo", Math.floor(data.cargoHours ?? 0) + " / 24 h");
