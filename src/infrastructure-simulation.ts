@@ -596,6 +596,49 @@ export function setLocalityWeatherCondition(
   return { ...weather, forcedUntil, durationSimulatedHours: safeDurationHours };
 }
 
+export function applyPreventiveInfrastructureMaintenance(
+  provinceId: string,
+  localityId: string,
+  serviceType: "electricity" | "mobile_network",
+  workPoints = 1,
+  timestamp = iso()
+) {
+  const points = Math.max(1, Math.min(3, Math.floor(Number.isFinite(workPoints) ? workPoints : 1)));
+  const localBoost = points * 2.5;
+  const regionalBoost = points * 0.75;
+
+  if (serviceType === "electricity") {
+    db.prepare(`UPDATE locality_utility_metrics SET
+      grid_health_percent = MIN(100, grid_health_percent + ?), updated_at = ?
+      WHERE province_id = ? AND locality_id = ?`)
+      .run(localBoost, timestamp, provinceId, localityId);
+    db.prepare(`UPDATE locality_grid_topology SET
+      substation_health_percent = MIN(100, substation_health_percent + ?),
+      feeder_health_percent = MIN(100, feeder_health_percent + ?),
+      transformer_health_percent = MIN(100, transformer_health_percent + ?),
+      updated_at = ?
+      WHERE province_id = ? AND locality_id = ?`)
+      .run(localBoost, localBoost, localBoost, timestamp, provinceId, localityId);
+    db.prepare(`UPDATE province_power_systems SET
+      condition_percent = MIN(100, condition_percent + ?), updated_at = ?
+      WHERE province_id = ?`)
+      .run(regionalBoost, timestamp, provinceId);
+  } else {
+    db.prepare(`UPDATE locality_utility_metrics SET
+      tower_health_percent = MIN(100, tower_health_percent + ?),
+      backhaul_health_percent = MIN(100, backhaul_health_percent + ?),
+      updated_at = ?
+      WHERE province_id = ? AND locality_id = ?`)
+      .run(localBoost, localBoost, timestamp, provinceId, localityId);
+    db.prepare(`UPDATE province_telecom_networks SET
+      backbone_health_percent = MIN(100, backbone_health_percent + ?), updated_at = ?
+      WHERE province_id = ?`)
+      .run(regionalBoost, timestamp, provinceId);
+  }
+
+  return { workPoints: points, localBoostPercent: localBoost, regionalBoostPercent: regionalBoost };
+}
+
 export function applyInfrastructureRepair(
   provinceId: string,
   localityId: string,
