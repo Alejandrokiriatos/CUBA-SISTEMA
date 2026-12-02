@@ -336,6 +336,28 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS province_fuel_depots (
+    province_id TEXT PRIMARY KEY,
+    depot_name TEXT NOT NULL,
+    stock_hours INTEGER NOT NULL DEFAULT 480 CHECK (stock_hours >= 0),
+    capacity_hours INTEGER NOT NULL DEFAULT 720 CHECK (capacity_hours > 0),
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS province_fuel_deliveries (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    shift_id TEXT NOT NULL UNIQUE REFERENCES player_work_shifts(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    province_id TEXT NOT NULL,
+    fuel_hours INTEGER NOT NULL CHECK (fuel_hours BETWEEN 1 AND 24),
+    delivered_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_fuel_deliveries_province
+    ON province_fuel_deliveries(province_id, delivered_at);
+  CREATE INDEX IF NOT EXISTS idx_fuel_deliveries_character
+    ON province_fuel_deliveries(character_id, delivered_at);
+
   CREATE TABLE IF NOT EXISTS locality_grid_topology (
     province_id TEXT NOT NULL,
     locality_id TEXT NOT NULL,
