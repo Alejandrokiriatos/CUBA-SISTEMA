@@ -385,7 +385,7 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 - El panel muestra incidencias activas y reparaciones recientes de la localidad, con progreso y estado restaurado/en curso/pendiente.
 - El panel de logística energética muestra las últimas entregas de combustible realizadas por transportistas de esa provincia, con nombre del ciudadano, cantidad y hora.
 - Cada incidencia abierta permite saltar a Empleo para consultar las tareas; la autorización real para reparar sigue validándose en el servidor.
-- La caché PWA se actualiza al cambiar la interfaz; esta rama usa la versión v14 tras añadir mantenimiento preventivo a la interfaz de Empleo.
+- La caché PWA se actualiza al cambiar la interfaz; esta rama usa la versión v15 tras incorporar el consumo eléctrico de la actividad económica.
 
 
 
@@ -455,3 +455,16 @@ Se completó el tramo previo al abastecimiento de las centrales:
 - Las tablas conservan carga a bordo, cargas desde el terminal y descargas a depósitos con claves idempotentes y restricción de una operación de cada tipo por turno.
 
 Las pruebas de reglas puras para límites de carga y descarga se han añadido, pero todavía no se han ejecutado. Tampoco se ha hecho typecheck, compilación ni prueba de integración contra SQLite real.
+
+
+## Actualización 2 de diciembre de 2026 — la economía también consume electricidad
+
+La demanda eléctrica provincial ya no depende únicamente de una carga base y del clima:
+- Cada negocio físico activo añade consumo a su localidad; los negocios digitales también añaden una carga menor.
+- Los jugadores conectados aportan una carga adicional estimada.
+- Las tiendas públicas con stock registrado se incluyen en el consumo local.
+- El servidor agrega estas cargas con la demanda residencial/comercial de cada localidad para calcular el despacho de la central provincial.
+- La pantalla Servicios muestra el desglose de negocios locales, negocios digitales, jugadores conectados y tiendas públicas, junto con los MW adicionales estimados.
+- Cerrar un negocio o perder presencia online reduce ese componente cuando la simulación vuelve a calcular la demanda.
+
+Se añadieron pruebas unitarias para el cálculo y los límites de esta carga económica. Las pruebas están escritas; aún no se han ejecutado mediante `npm test` ni CI.
