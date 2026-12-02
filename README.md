@@ -36,6 +36,7 @@ La base SQLite local se crea en `data/cuba-sistema.sqlite`. Se puede cambiar med
 - Presencia inicial de jugadores por localidad mediante señales periódicas.
 - Contactos mutuos y mensajes privados persistentes, con estados enviado/entregado/leído y dependencia de red móvil.
 - Billetera CUP y transferencias bancarias entre contactos, con libro de movimientos e idempotencia.
+- Inventario personal por pilas y entrega local de objetos entre contactos, con límites y protección contra duplicados.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
 La interfaz muestra también las próximas secciones. Chat, llamadas, SMS e inventario todavía no tienen operaciones jugables.
@@ -58,6 +59,12 @@ La interfaz muestra también las próximas secciones. Chat, llamadas, SMS e inve
 - `GET /api/world/location` — ubicación actual del personaje.
 - `POST /api/travel` — iniciar viaje a un destino válido.
 - `GET /api/travel` — estado y hora estimada de llegada.
+
+### Inventario
+- `GET /api/inventory` — objetos y cantidades del personaje.
+- `POST /api/inventory/transfer` — entregar objetos a un contacto en la misma localidad:
+  `{ "recipientId": "...", "itemId": "agua-embotellada", "quantity": 2, "idempotencyKey": "entrega-unica-0001" }`.
+- `POST /api/admin/inventory/grant` — asignación administrativa de objetos, protegida por `WORLD_ADMIN_TOKEN`.
 
 ### Economía personal
 - `GET /api/economy` — saldos y movimientos.
