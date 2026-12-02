@@ -870,14 +870,14 @@ $("#work-shift-action").addEventListener("click", async () => {
   try {
     if (endingShift) {
       const result = await api("/api/jobs/shift/end", { method: "POST" });
+      await Promise.allSettled([loadJobs(), loadEconomy()]);
       $("#employment-status-description").textContent =
         "Turno completado: " + result.creditedHours + " hora(s). Se han abonado " + formatCUP(result.paidCents) + " en tu cuenta bancaria.";
-      await Promise.allSettled([loadJobs(), loadEconomy()]);
     } else {
       await api("/api/jobs/shift/start", { method: "POST" });
+      await loadJobs();
       $("#employment-status-description").textContent =
         "Tu turno ha comenzado. Cada minuto representa una hora de trabajo en esta versión de prueba.";
-      await loadJobs();
     }
   } catch (error) {
     $("#employment-status-description").textContent = error.message || "No se pudo actualizar el turno.";
