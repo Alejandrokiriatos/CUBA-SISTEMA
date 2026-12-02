@@ -5,6 +5,9 @@ let authMode = "login";
 let worldCatalog = [];
 let activeRegion = "occidente";
 let mobileNetworkAvailable = null;
+let contacts = [];
+let selectedContactId = null;
+let lastPresenceData = null;
 let phoneState = null;
 let phoneUnlocked = false;
 let activePhoneApp = null;
@@ -63,12 +66,13 @@ function setScreen(name) {
   const available = ["home", "phone", "map", "chat", "inventory", "profile"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
-  $$(".nav-button[data-screen]").forEach((button) => {
+  $(".nav-button[data-screen]").forEach((button) => {
     const active = button.dataset.screen === name;
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
+  if (name === "chat") loadContacts();
 }
 
 function updateCitizen(session) {
@@ -92,7 +96,7 @@ async function enterGame(session) {
   gamePanel.classList.remove("hidden");
   setScreen("home");
   updateCitizen(session);
-  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices()]);
+  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts()]);
 }
 
 function setAuthMode(mode) {
