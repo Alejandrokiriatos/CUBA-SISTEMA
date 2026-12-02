@@ -1101,3 +1101,9 @@ input:focus, select:focus { border-color: var(--mint); }
   .inventory-empty-panel { align-items: flex-start; flex-wrap: wrap; }
   .inventory-empty-panel .stage-tag { margin-left: 57px; }
 }
+
+
+.app-bank { background: linear-gradient(145deg, #9bcca7, #5f9d83); }
+@media (min-width: 761px) {
+  .shortcut-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
