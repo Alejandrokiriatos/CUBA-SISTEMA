@@ -514,6 +514,40 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(atmLedger.json().transactions.filter((item: { kind: string }) => item.kind === "deposit").length, 1);
   assert.equal(atmLedger.json().transactions.filter((item: { kind: string }) => item.kind === "withdraw").length, 1);
 
+  // Local market accepts cash and bank payments; each method is idempotent.
+  const cashMarketPurchasePayload = {
+    itemId: "pan",
+    quantity: 1,
+    paymentMethod: "cash",
+    idempotencyKey: "alice-market-cash-0001"
+  };
+  const cashMarketPurchase = await request("POST", "/api/market/purchase", alice.cookie, cashMarketPurchasePayload);
+  assert.equal(cashMarketPurchase.statusCode, 201, cashMarketPurchase.body);
+  assert.equal(cashMarketPurchase.json().paymentMethod, "cash");
+  assert.equal(cashMarketPurchase.json().cashCents, 2000);
+  assert.equal(cashMarketPurchase.json().bankCents, 6100);
+
+  const cashMarketPurchaseAgain = await request("POST", "/api/market/purchase", alice.cookie, cashMarketPurchasePayload);
+  assert.equal(cashMarketPurchaseAgain.statusCode, 200);
+  assert.equal(cashMarketPurchaseAgain.json().replayed, true);
+  assert.equal(cashMarketPurchaseAgain.json().cashCents, 2000);
+  assert.equal(cashMarketPurchaseAgain.json().bankCents, 6100);
+
+  const insufficientCashPurchase = await request("POST", "/api/market/purchase", alice.cookie, {
+    itemId: "pan",
+    quantity: 2,
+    paymentMethod: "cash",
+    idempotencyKey: "alice-market-cash-insufficient-0001"
+  });
+  assert.equal(insufficientCashPurchase.statusCode, 409);
+  assert.match(insufficientCashPurchase.json().error, /efectivo/);
+
+  const marketAfterCashPurchase = await request("GET", "/api/market", alice.cookie);
+  assert.equal(marketAfterCashPurchase.json().purchases[0].paymentMethod, "cash");
+  const walletAfterCashPurchase = await request("GET", "/api/economy", alice.cookie);
+  assert.equal(walletAfterCashPurchase.json().cashCents, 2000);
+  assert.equal(walletAfterCashPurchase.json().bankCents, 6100);
+
   // Job applications are stored and only the protected employer review can activate a position.
   const aliceJobApplication = await request("POST", "/api/jobs/apply", alice.cookie, {
     jobId: "operario-electrico",
