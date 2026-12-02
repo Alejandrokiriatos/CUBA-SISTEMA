@@ -149,6 +149,50 @@ test("two accounts share server-managed presence, travel and phone charging rule
   });
   assert.equal(restoreMobileNetwork.statusCode, 200, restoreMobileNetwork.body);
 
+  const report = await request("POST", "/api/reports", alice.cookie, {
+    reportedCharacterId: bob.session.character.id,
+    reason: "harassment",
+    description: "Prueba de moderación entre dos cuentas."
+  });
+  assert.equal(report.statusCode, 201, report.body);
+  const storedReport = db.prepare("SELECT reason, description, status FROM player_reports WHERE id = ?")
+    .get(report.json().reportId) as { reason: string; description: string; status: string };
+  assert.deepEqual(storedReport, {
+    reason: "harassment",
+    description: "Prueba de moderación entre dos cuentas.",
+    status: "pending"
+  });
+
+  const selfReport = await request("POST", "/api/reports", alice.cookie, {
+    reportedCharacterId: aliceId,
+    reason: "other"
+  });
+  assert.equal(selfReport.statusCode, 400);
+
+  const block = await request("POST", "/api/blocks/" + bob.session.character.id, alice.cookie);
+  assert.equal(block.statusCode, 200, block.body);
+  const aliceContactsAfterBlock = await request("GET", "/api/contacts", alice.cookie);
+  assert.equal(aliceContactsAfterBlock.json().contacts[0].blockedByYou, true);
+  const bobContactsAfterBlock = await request("GET", "/api/contacts", bob.cookie);
+  assert.equal(bobContactsAfterBlock.json().contacts[0].blockedYou, true);
+
+  const blockedRead = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
+  assert.equal(blockedRead.statusCode, 403);
+  const blockedSend = await request("POST", "/api/messages", bob.cookie, {
+    recipientId: aliceId,
+    text: "No debería poder entregar esto."
+  });
+  assert.equal(blockedSend.statusCode, 403);
+
+  const unblock = await app.inject({
+    method: "DELETE",
+    url: "/api/blocks/" + bob.session.character.id,
+    headers: { cookie: alice.cookie }
+  });
+  assert.equal(unblock.statusCode, 200);
+  const afterUnblock = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
+  assert.equal(afterUnblock.statusCode, 200);
+
   // Drain a test character's battery, connect the starter-home charger and
   // move the persisted timestamp back to verify server-calculated charging.
   db.prepare("UPDATE player_phones SET battery_percent = 45, last_battery_update = ?, is_powered_on = 1 WHERE character_id = ?")
