@@ -57,7 +57,7 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Interfaz de Mercado accesible desde la navegación principal y desde la aplicación Mercado del teléfono.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
-La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas pueden registrar gastos desde su caja, pero todavía no venden productos ni servicios; los roles de empleados son informativos por ahora. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
+La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas permiten aportes, gastos y gestión básica del equipo, pero todavía no venden productos ni servicios; los roles de empleados son informativos por ahora. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
 
 ## API
 
@@ -113,8 +113,9 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
   `{ "amountCents": 1500, "note": "Capital inicial", "idempotencyKey": "capital-unico-0001" }`.
 - `POST /api/businesses/:businessId/expenses` — registrar un gasto desde la caja empresarial:
   `{ "amountCents": 300, "note": "Compra de suministros", "idempotencyKey": "gasto-unico-0001" }`.
+- `DELETE /api/businesses/:businessId/members/:memberId` — retirar un empleado (solo el propietario; el titular no se puede retirar).
 
-En esta primera versión solo el propietario puede invitar personal y aportar capital. Los empleados todavía no tienen permisos operativos sobre la caja.
+En esta primera versión solo el propietario puede invitar/retirar personal, aportar capital y registrar gastos. Los empleados todavía no tienen permisos operativos sobre la caja.
 ### Cajero automático
 - `GET /api/atm` — disponibilidad del cajero en la localidad actual y requisitos de conexión.
 - `POST /api/atm/operate` — depósito o retiro: `{ "operation": "deposit", "amountCents": 2000, "idempotencyKey": "atm-unico-0001" }`.
