@@ -130,14 +130,22 @@ app.patch<{ Body: { displayName?: string } }>("/api/character", async (request, 
 });
 
 app.get("/api/world/summary", async (request, reply) => {
-  if (!getSession(request.cookies[COOKIE_NAME]))
-    return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const cutoff = new Date(Date.now() - 45_000).toISOString();
+  const activePlayers = session.character
+    ? db.prepare("SELECT COUNT(*) AS count FROM player_presence WHERE province_id = ? AND last_seen >= ?")
+        .get(session.character.province_id, cutoff) as { count: number }
+    : { count: 0 };
+
   return {
     country: "CUBA: SISTEMA",
     status: "prototipo",
     provinces: 16,
-    activePlayers: 0,
-    message: "El mundo compartido se activará progresivamente."
+    activePlayers: activePlayers.count,
+    presenceScope: "province",
+    message: "El servidor registra la presencia activa por localidad. La sincronización de movimiento en tiempo real se incorporará en una fase posterior."
   };
 });
 
