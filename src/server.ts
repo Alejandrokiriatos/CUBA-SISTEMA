@@ -569,6 +569,22 @@ app.get("/api/presence/locality", async (request, reply) => {
   };
 });
 
+type WalletRow = {
+  character_id: string;
+  cash_cents: number;
+  bank_cents: number;
+  updated_at: string;
+};
+
+function ensureWallet(characterId: string): WalletRow {
+  db.prepare("INSERT OR IGNORE INTO player_wallets (character_id, cash_cents, bank_cents, updated_at) VALUES (?, 0, 0, ?)")
+    .run(characterId, now());
+  const wallet = db.prepare("SELECT * FROM player_wallets WHERE character_id = ?")
+    .get(characterId) as WalletRow | undefined;
+  if (!wallet) throw new Error("No se pudo inicializar la cuenta del ciudadano.");
+  return wallet;
+}
+
 function getCommunicationBlock(firstCharacterId: string, secondCharacterId: string) {
   const blockedByFirst = Boolean(db.prepare(`SELECT 1 FROM player_blocks
     WHERE blocker_character_id = ? AND blocked_character_id = ?`)
