@@ -192,6 +192,7 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - La interfaz muestra invitaciones recibidas, miembros y rol dentro de cada negocio.
 - El propietario puede aportar capital desde su saldo bancario a la caja empresarial.
 - El propietario puede registrar gastos contra el saldo de la caja, con motivo y validación de fondos.
+- El propietario puede retirar del equipo a trabajadores, cajeros o encargados; el titular no puede retirarse a sí mismo ni puede ser retirado.
 - Los aportes y gastos se registran en un libro de movimientos empresarial y usan idempotencia para evitar dobles cargos.
 - Las comprobaciones de permisos y fondos se ejecutan en el servidor; un empleado no puede invitar personal ni aportar capital en nombre del propietario.
 
@@ -201,7 +202,7 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 
 El flujo de CI de GitHub ejecuta:
 1. Pruebas unitarias de catálogo geográfico, búsqueda de localidades, duración de viaje y reglas de batería/carga.
-2. Prueba de integración con dos cuentas: presencia, viajes, batería/carga, apagones, contactos, mensajes, bloqueos/reportes, saldos, transferencias bancarias, inventario, entrega local de objetos, permisos de negocio, invitaciones y aportes/gastos idempotentes.
+2. Prueba de integración con dos cuentas: presencia, viajes, batería/carga, apagones, contactos, mensajes, bloqueos/reportes, saldos, transferencias bancarias, inventario, entrega local de objetos, aprobación de negocios, invitaciones, permisos, aportes/gastos idempotentes y retirada de empleados.
 3. Prueba de integración de mercado local, pagos con banco/efectivo, compras idempotentes, reposición protegida y operaciones de cajero (depósitos/retiros y fallos de saldo/conectividad).
 4. Comprobación de sintaxis de `public/app.js` y `public/sw.js`.
 5. Lectura del manifest como JSON válido.
