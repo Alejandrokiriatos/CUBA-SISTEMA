@@ -112,13 +112,23 @@ Chat e Inventario muestran su estado de preparación; el inventario físico de o
 - Asignación administrativa de saldo protegida mediante `WORLD_ADMIN_TOKEN`.
 - El teléfono tiene una aplicación Banco y el panel Economía tiene acceso desde la navegación principal.
 
-**Pendiente:** inventario físico de objetos, efectivo utilizable, depósitos/retiros, cajeros, pagos en comercios, recibos completos, controles de concurrencia y auditoría económica ampliada. El saldo inicial se asigna desde la herramienta administrativa; aún no existe un sistema jugable de salarios o recompensas.
+### Inventario personal — etapa 6, parcial
+- Catálogo inicial de objetos: consumibles, herramientas, materiales y documentos.
+- Pilas por personaje guardadas en el servidor.
+- Interfaz con búsqueda, filtros por categoría, cantidades y descripciones.
+- Entrega de objetos a ciudadanos de la agenda cuando ambos están en la misma localidad y fuera de viaje.
+- Documentos personales no transferibles.
+- El servidor impide entregar más objetos de los que posee el remitente o superar el límite de la pila del destinatario.
+- Las entregas se registran en un historial interno y usan claves de idempotencia para evitar duplicaciones por reintentos.
+- Asignación administrativa de objetos protegida mediante `WORLD_ADMIN_TOKEN`.
+
+**Pendiente:** efectivo utilizable, depósitos/retiros, cajeros, pagos en comercios, uso real de consumibles, equipamiento de herramientas, almacenamiento/cajas, mercado y compras a NPC/jugadores. El saldo y los objetos iniciales se asignan desde las herramientas administrativas; aún no existe un sistema jugable de salarios o recompensas.
 
 ## Pruebas y verificación
 
 El flujo de CI de GitHub ejecuta:
 1. Pruebas unitarias de catálogo geográfico, búsqueda de localidades, duración de viaje y reglas de batería/carga.
-2. Prueba de integración con dos cuentas: presencia compartida, viaje, llegada, desconexión local, carga y simulación de apagón.
+2. Prueba de integración con dos cuentas: presencia, viajes, batería/carga, apagones, contactos, mensajes, bloqueos/reportes, saldos, transferencias bancarias, inventario y entrega local de objetos.
 3. Comprobación de sintaxis de `public/app.js` y `public/sw.js`.
 4. Lectura del manifest como JSON válido.
 5. Typecheck de TypeScript.
