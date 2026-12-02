@@ -12,6 +12,7 @@ let jobTaskState = null;
 let selectedContactId = null;
 let lastPresenceData = null;
 let marketData = null;
+let marketWallet = null;
 let businessState = null;
 let pendingBusinessCapitalKey = null;
 const pendingMarketKeys = new Map();
@@ -585,6 +586,9 @@ function renderMarket() {
     : !phoneOk
       ? "Necesitas el teléfono encendido para pagar"
       : "Red móvil disponible · Teléfono operativo";
+  $("#market-wallet-balance").textContent = marketWallet
+    ? "Efectivo " + formatCUP(marketWallet.cashCents) + " · Banco " + formatCUP(marketWallet.bankCents)
+    : "Saldos no disponibles";
 
   const query = $("#market-search").value.trim().toLocaleLowerCase("es");
   const selectedShop = $("#market-shop-filter").value || "all";
@@ -714,12 +718,14 @@ function renderMarket() {
 async function loadMarket() {
   $("#market-feedback").textContent = "";
   try {
-    const [data, phone] = await Promise.all([
+    const [data, phone, wallet] = await Promise.all([
       api("/api/market"),
-      api("/api/phone")
+      api("/api/phone"),
+      api("/api/economy")
     ]);
     marketData = data;
     phoneState = phone;
+    marketWallet = wallet;
     const filter = $("#market-shop-filter");
     const previousShop = filter.value || "all";
     filter.replaceChildren();
