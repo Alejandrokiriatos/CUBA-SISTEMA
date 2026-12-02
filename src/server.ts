@@ -367,6 +367,10 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
     .get(character.province_id) as {
       plant_name: string; fuel_reserve_hours: number; fuel_capacity_hours: number;
     } | undefined;
+  const { PROVINCES } = await import("./world-data.js");
+  const province = PROVINCES.find((item) => item.id === character.province_id);
+  const depotLocalityId = province?.localities[0]?.id;
+  const atDepot = Boolean(depotLocalityId && character.locality_id === depotLocalityId);
   if (!depot || !plant)
     return reply.code(503).send({ error: "La logística provincial todavía no está inicializada." });
 
@@ -385,13 +389,15 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
   ));
   const qualified = employment?.job_id === "transportista-combustible"
     && shift?.job_id === "transportista-combustible";
-  const canDeliver = Boolean(qualified && elapsedSeconds >= 60 && !alreadyDelivered
+  const canDeliver = Boolean(qualified && atDepot && elapsedSeconds >= 60 && !alreadyDelivered
     && travel.status !== "in_transit" && maxDeliveryHours > 0);
   const reason = travel.status === "in_transit"
     ? "No puedes entregar combustible mientras estás viajando."
     : !qualified
       ? "Necesitas el empleo de transportista de combustible y un turno activo."
-      : alreadyDelivered
+      : !atDepot
+        ? "Debes estar en el depósito de la capital de tu provincia."
+        : alreadyDelivered
         ? "Ya entregaste combustible durante este turno."
         : elapsedSeconds < 60
           ? "Completa al menos un minuto de turno antes de cargar el transporte."
@@ -1312,6 +1318,12 @@ app.post<{ Body: {
       deliveredAt: previous.delivered_at
     };
   }
+
+  const { PROVINCES } = await import("./world-data.js");
+  const currentProvince = PROVINCES.find((province) => province.id === character.province_id);
+  const depotLocalityId = currentProvince?.localities[0]?.id;
+  if (!depotLocalityId || character.locality_id !== depotLocalityId)
+    return reply.code(409).send({ error: "Debes acudir al depósito de la capital de tu provincia." });
 
   const employment = db.prepare("SELECT job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
     .get(session.character.id) as { job_id: string } | undefined;
