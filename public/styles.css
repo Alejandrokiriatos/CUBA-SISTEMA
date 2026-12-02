@@ -1520,3 +1520,92 @@ input:focus, select:focus { border-color: var(--mint); }
   .market-location-panel { gap: 9px; padding: 11px; }
   .market-location-icon { width: 37px; height: 37px; }
 }
+
+
+/* Cash and ATM controls */
+.atm-panel {
+  margin: 15px 0 18px;
+  padding: clamp(16px, 3vw, 22px);
+  border: 1px solid rgba(120,223,189,.23);
+  border-radius: 15px;
+  background:
+    radial-gradient(circle at 95% 0, rgba(120,223,189,.09), transparent 34%),
+    linear-gradient(145deg, #172c3c, #101c2a);
+}
+.atm-panel-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.atm-panel-heading .eyebrow { margin-bottom: 4px; }
+.atm-panel-heading h3 { margin: 0; font-size: 16px; }
+.atm-service-state {
+  padding: 6px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #0c1724;
+  color: #a4b4c3;
+  font-size: 9px;
+  font-weight: 850;
+  white-space: nowrap;
+}
+.atm-service-state.available { border-color: rgba(120,223,189,.3); color: var(--mint); background: rgba(23,61,56,.5); }
+.atm-service-state.unavailable { border-color: rgba(255,154,145,.25); color: #ffaaa2; background: rgba(92,43,47,.24); }
+.atm-location-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: rgba(6,15,25,.35);
+}
+.atm-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #1d4140;
+  color: var(--mint);
+  font-size: 18px;
+}
+.atm-location-row > div { min-width: 0; flex: 1; display: grid; gap: 4px; }
+.atm-location-row strong { overflow: hidden; color: #e5edf3; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.atm-location-row small { color: #91a5b8; font-size: 9px; line-height: 1.4; }
+.atm-form {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, .7fr) minmax(185px, .75fr);
+  align-items: end;
+  gap: 11px;
+  margin-top: 12px;
+}
+.atm-form label { margin: 0; }
+.atm-form select, .atm-form input { min-height: 43px; font-size: 11px; }
+.atm-form .primary-button { min-height: 43px; margin: 0; font-size: 11px; }
+.atm-form .feedback { grid-column: 1 / -1; min-height: 14px; margin: -4px 0 0; }
+.atm-requirements {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin: 12px 0 0;
+  color: #90a4b7;
+  font-size: 9px;
+  line-height: 1.55;
+}
+.atm-requirements .note-dot { margin-top: 3px; }
+@media (max-width: 760px) {
+  .atm-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .atm-form .primary-button { grid-column: 1 / -1; }
+  .atm-form .feedback { grid-column: 1 / -1; }
+}
+@media (max-width: 520px) {
+  .atm-panel { padding: 13px; }
+  .atm-form { grid-template-columns: 1fr; }
+  .atm-form .primary-button { grid-column: auto; }
+  .atm-form .feedback { grid-column: auto; }
+  .atm-panel-heading { align-items: flex-start; }
+}
