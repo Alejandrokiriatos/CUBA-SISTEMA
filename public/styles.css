@@ -646,3 +646,53 @@ input:focus, select:focus { border-color: var(--mint); }
 @media (max-width: 520px) {
   .install-button { min-height: 31px; padding: 6px 8px; font-size: 9px; }
 }
+
+
+.presence-panel {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: linear-gradient(145deg, #142437, #101c2a);
+}
+.presence-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-bottom: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.presence-head > div { color: var(--muted); font-size: 11px; }
+.presence-head strong { margin-right: 4px; color: var(--mint); font-size: 25px; letter-spacing: -.05em; }
+.presence-live { display: inline-flex; align-items: center; gap: 7px; color: #a9c5b9; font-size: 10px; }
+.presence-live i { width: 7px; height: 7px; border-radius: 50%; background: var(--mint); box-shadow: 0 0 9px rgba(120,223,189,.7); }
+.presence-list { display: flex; flex-wrap: wrap; gap: 9px; padding-top: 13px; }
+.presence-player {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 11px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: #0c1724;
+}
+.presence-avatar {
+  width: 31px;
+  height: 31px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: #213b4d;
+  color: #b7d4ee;
+  font-size: 10px;
+  font-weight: 900;
+}
+.presence-player.self { border-color: rgba(120,223,189,.35); background: rgba(23,61,56,.23); }
+.presence-player.self .presence-avatar { background: #1d4a3e; color: var(--mint); }
+.presence-player strong { display: block; max-width: 170px; overflow: hidden; color: #dce5ed; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.presence-player small { display: block; margin-top: 3px; color: #8296aa; font-size: 9px; }
+.presence-empty { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
+.presence-footnote { margin: 13px 0 0; color: #7f91a4; font-size: 9px; line-height: 1.5; }
