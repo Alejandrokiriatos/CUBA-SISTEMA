@@ -83,7 +83,7 @@ La aplicación tiene:
 - Panel de presencia de ciudadanos por localidad.
 - Mercado local con búsqueda, filtros por tienda, existencias compartidas y recibos.
 - Panel de empleo con vacantes, solicitudes, turnos y tareas de reparación.
-- Economía con saldos, transferencias, inventario y entregas de objetos.
+- Economía con saldos, cajero automático, transferencias, inventario y entregas de objetos.
 - Perfil con cambio de nombre y cierre de sesión.
 
 Chat, mercado, empleo, banco e inventario ya tienen operaciones conectadas al servidor, aunque cada módulo sigue siendo parcial.
@@ -114,6 +114,18 @@ Chat, mercado, empleo, banco e inventario ya tienen operaciones conectadas al se
 - Límite inicial de seis transferencias por minuto.
 - Asignación administrativa de saldo protegida mediante `WORLD_ADMIN_TOKEN`.
 - El teléfono tiene una aplicación Banco y el panel Economía tiene acceso desde la navegación principal.
+- Efectivo y saldo bancario se mantienen separados; los movimientos del cajero aparecen en el historial.
+
+### Cajero automático — etapa 6, parcial
+- Un cajero funcional inicial en Centro Habana.
+- Consulta de disponibilidad en la localidad actual.
+- Depósito de efectivo al banco y retiro del banco a efectivo.
+- Requisitos: estar en la localidad del cajero, teléfono encendido, batería y red móvil disponible.
+- El servidor valida saldo suficiente, importe mínimo/máximo y ubicación; no permite operar durante viajes.
+- Operaciones atómicas con claves de idempotencia, para que los reintentos no dupliquen el cambio de saldos.
+- Historial de depósitos y retiros integrado en los movimientos de la billetera.
+
+**Pendiente:** instalar cajeros en otras provincias, añadir límites diarios/horarios, comisiones configurables, tarjetas físicas y pagos presenciales en comercios.
 
 ### Inventario personal — etapa 6, parcial
 - Catálogo inicial de objetos: consumibles, herramientas, materiales y documentos.
@@ -125,7 +137,7 @@ Chat, mercado, empleo, banco e inventario ya tienen operaciones conectadas al se
 - Las entregas se registran en un historial interno y usan claves de idempotencia para evitar duplicaciones por reintentos.
 - Asignación administrativa de objetos protegida mediante `WORLD_ADMIN_TOKEN`.
 
-**Pendiente:** efectivo utilizable, depósitos/retiros, cajeros, pagos en comercios, uso real de consumibles, equipamiento de herramientas, almacenamiento/cajas, mercado y compras a NPC/jugadores. El saldo y los objetos iniciales se asignan desde las herramientas administrativas; aún no existe un sistema jugable de salarios o recompensas.
+**Pendiente:** pagos presenciales en comercios, uso real de consumibles, equipamiento de herramientas, almacenamiento/cajas, ventas de jugadores y compras de NPC. El saldo y los objetos iniciales todavía pueden asignarse mediante herramientas administrativas; los salarios de empleo ya acreditan saldo mediante la nómina.
 
 ### Reclutamiento y empleo público — etapa 7, parcial
 - Catálogo inicial de cuatro empresas públicas ficticias: electricidad, telecomunicaciones, comercio/abastecimiento y transporte.
@@ -169,10 +181,11 @@ Chat, mercado, empleo, banco e inventario ya tienen operaciones conectadas al se
 El flujo de CI de GitHub ejecuta:
 1. Pruebas unitarias de catálogo geográfico, búsqueda de localidades, duración de viaje y reglas de batería/carga.
 2. Prueba de integración con dos cuentas: presencia, viajes, batería/carga, apagones, contactos, mensajes, bloqueos/reportes, saldos, transferencias bancarias, inventario, entrega local de objetos y ciclo de solicitudes de empleo.
-3. Comprobación de sintaxis de `public/app.js` y `public/sw.js`.
-4. Lectura del manifest como JSON válido.
-5. Typecheck de TypeScript.
-6. Compilación del proyecto.
+3. Prueba de integración de mercado local, compras idempotentes, reposición protegida y operaciones de cajero (depósitos/retiros y fallos de saldo/conectividad).
+4. Comprobación de sintaxis de `public/app.js` y `public/sw.js`.
+5. Lectura del manifest como JSON válido.
+6. Typecheck de TypeScript.
+7. Compilación del proyecto.
 
 Las pruebas automatizadas no sustituyen una inspección visual real en móviles ni una prueba de concurrencia a gran escala. Todavía no se ha validado la experiencia en dispositivos físicos ni se ha medido el rendimiento con muchos jugadores.
 
@@ -188,10 +201,11 @@ No es todavía un servidor público escalable. No se ha migrado a PostgreSQL ni 
 
 ## Próximos bloques recomendados
 
-1. Completar economía personal: efectivo, cajeros, pagos y protecciones adicionales de transacciones.
-2. Completar inventario: uso de consumibles, efectivo, depósitos/retiros y pagos en comercios.
-3. Construir el mapa geográfico real con límites y destinos validados.
-4. Incorporar WebSocket para mensajería/presencia y después posición/movimiento compartido.
-5. Iniciar etapa 9: negocios privados, permisos, empleados, roles, presupuestos y caja empresarial.
+1. Ampliar la red de cajeros a otras provincias y añadir pagos presenciales desde el mercado.
+2. Dar uso jugable a los consumibles y herramientas del inventario.
+3. Completar teléfono: llamadas simuladas, historial y SMS independientes.
+4. Construir el mapa geográfico real con límites y destinos validados.
+5. Incorporar WebSocket para mensajería/presencia y después posición/movimiento compartido.
+6. Iniciar etapa 9: negocios privados, permisos, empleados, roles, presupuestos y caja empresarial.
 
 **Regla de avance:** cada función nueva debe conectar interfaz → API → validación del servidor → persistencia → actualización visible, y tener una prueba que cubra su comportamiento principal.
