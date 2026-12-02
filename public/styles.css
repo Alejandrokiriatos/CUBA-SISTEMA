@@ -895,3 +895,22 @@ input:focus, select:focus { border-color: var(--mint); }
 @media (max-width: 520px) {
   .nav-badge { top: 1px; right: 9px; min-width: 15px; min-height: 15px; font-size: 7px; }
 }
+
+
+.device-app { position: relative; }
+.app-unread-badge {
+  position: absolute;
+  top: 0;
+  right: 3px;
+  min-width: 17px;
+  min-height: 17px;
+  display: grid;
+  place-items: center;
+  padding: 1px 4px;
+  border: 2px solid #142b3c;
+  border-radius: 99px;
+  background: #e58b77;
+  color: #1b1010;
+  font-size: 8px;
+  font-weight: 900;
+}
