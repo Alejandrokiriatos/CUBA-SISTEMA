@@ -770,6 +770,10 @@ setInterval(() => {
     loadPhone();
     loadTravel();
     checkServer();
+    if (!$("#screen-chat").classList.contains("hidden")) {
+      if (selectedContactId) loadConversation();
+      else loadContacts();
+    }
   }
 }, 5000);
 
