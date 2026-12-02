@@ -75,6 +75,7 @@ La mensajería directa, el banco/ATM, las entregas de inventario, las solicitude
 - `POST /api/jobs/shift/end` — cerrar turno y acreditar la nómina en el banco.
 - `GET /api/jobs/tasks` — consultar incidencias abiertas y progreso de reparación de la localidad.
 - `POST /api/jobs/tasks/:incidentId/work` — aportar trabajo desde un turno activo; el servidor valida oficio, ubicación y turno.
+- `POST /api/jobs/fuel-delivery` — entregar de 1 a 24 horas de combustible a la central provincial; requiere empleo y turno de transportista, estancia en el depósito de la capital y clave de idempotencia.
 - `POST /api/jobs/quit` — renunciar al empleo actual.
 - `POST /api/admin/jobs/review` — aprobar/rechazar una solicitud, protegido por `WORLD_ADMIN_TOKEN`.
 
@@ -93,6 +94,7 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 - `GET /api/world/services` — clima, estado eléctrico, despacho de la central provincial, activos de distribución, operador, fibra, nodos locales, señal e internet.
 - `GET /api/world/service-alerts` — incidencias compartidas y reparaciones recientes de la localidad actual.
 - `GET /api/world/infrastructure-overview` — resumen de suministro eléctrico e internet para todas las provincias y localidades del país.
+- `GET /api/world/fuel-logistics` — existencias del depósito provincial, reserva de la central y disponibilidad de entrega del ciudadano.
 - `POST /api/admin/locality-services` — control administrativo de servicios (requiere `WORLD_ADMIN_TOKEN`).
 - `POST /api/admin/locality-weather` — forzar clima de prueba (`clear`, `cloudy`, `rain`, `storm`, `heatwave`) durante 1-24 horas simuladas (4 por defecto), protegido por `WORLD_ADMIN_TOKEN`.
 - `POST /api/admin/province-power/refuel` — añadir de 1 a 240 horas de reserva de combustible a la central provincial: `{ "provinceId": "la-habana", "fuelHours": 48 }`; protegido por `WORLD_ADMIN_TOKEN`.
