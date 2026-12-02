@@ -2530,6 +2530,395 @@ app.post<{ Params: { businessId: string }; Body: {
   }
 });
 
+app.post<{ Params: { businessId: string }; Body: {
+  itemId?: string;
+  quantity?: number;
+  idempotencyKey?: string;
+} }>("/api/businesses/:businessId/inventory/deposit", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const businessId = request.params.businessId;
+  const itemId = String(request.body?.itemId ?? "").trim();
+  const quantity = request.body?.quantity;
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+  const item = findInventoryItem(itemId);
+  if (!item || item.category === "documento")
+    return reply.code(400).send({ error: "Ese objeto no se puede depositar en un negocio." });
+  if (!Number.isSafeInteger(quantity) || Number(quantity) < 1 || Number(quantity) > item.stackLimit)
+    return reply.code(400).send({ error: "La cantidad no es válida para este objeto." });
+  if (suppliedKey.length < 8 || suppliedKey.length > 100)
+    return reply.code(400).send({ error: "No se pudo validar la clave del depósito." });
+
+  const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id) as { role: string } | undefined;
+  if (!membership || !["owner", "manager"].includes(membership.role))
+    return reply.code(403).send({ error: "No tienes permiso para administrar el inventario del negocio." });
+
+  const business = db.prepare("SELECT province_id, locality_id, business_type, status FROM player_businesses WHERE id = ?")
+    .get(businessId) as { province_id: string; locality_id: string; business_type: string; status: string } | undefined;
+  if (!business || business.status !== "active")
+    return reply.code(404).send({ error: "El negocio no está disponible." });
+  if (business.business_type !== "local")
+    return reply.code(409).send({ error: "El inventario físico solo está habilitado para negocios locales." });
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes mover inventario mientras viajas." });
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character || character.province_id !== business.province_id || character.locality_id !== business.locality_id)
+    return reply.code(409).send({ error: "Debes estar en la misma localidad que el negocio para depositar objetos." });
+
+  const idempotencyKey = "business-stock:" + businessId + ":" + session.character.id + ":" + suppliedKey;
+  const previous = db.prepare("SELECT id, item_id, quantity FROM business_inventory_transactions WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; item_id: string; quantity: number } | undefined;
+  if (previous) {
+    if (previous.item_id !== itemId || previous.quantity !== quantity)
+      return reply.code(409).send({ error: "La clave del depósito ya se utilizó con otros datos." });
+    const stock = db.prepare("SELECT quantity FROM business_inventory WHERE business_id = ? AND item_id = ?")
+      .get(businessId, itemId) as { quantity: number } | undefined;
+    return { ok: true, replayed: true, transactionId: previous.id, itemId, quantity, businessStock: stock?.quantity ?? 0 };
+  }
+
+  const transactionId = randomUUID();
+  const timestamp = now();
+  try {
+    const deposit = db.transaction(() => {
+      const duplicate = db.prepare("SELECT id, item_id, quantity FROM business_inventory_transactions WHERE idempotency_key = ?")
+        .get(idempotencyKey) as { id: string; item_id: string; quantity: number } | undefined;
+      if (duplicate) {
+        if (duplicate.item_id !== itemId || duplicate.quantity !== quantity) throw new Error("IDEMPOTENCY_CONFLICT");
+        return duplicate.id;
+      }
+
+      const debit = db.prepare("UPDATE player_inventory SET quantity = quantity - ?, updated_at = ? WHERE character_id = ? AND item_id = ? AND quantity >= ?")
+        .run(quantity, timestamp, session.character!.id, itemId, quantity);
+      if (debit.changes !== 1) throw new Error("INSUFFICIENT_PLAYER_STOCK");
+
+      const credit = db.prepare(`INSERT INTO business_inventory (business_id, item_id, quantity, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(business_id, item_id) DO UPDATE SET
+          quantity = business_inventory.quantity + excluded.quantity,
+          updated_at = excluded.updated_at
+        WHERE business_inventory.quantity + excluded.quantity <= ?`)
+        .run(businessId, itemId, quantity, timestamp, item.stackLimit);
+      if (credit.changes !== 1) throw new Error("BUSINESS_STACK_FULL");
+
+      db.prepare(`INSERT INTO business_inventory_transactions
+        (id, idempotency_key, business_id, character_id, item_id, quantity, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(transactionId, idempotencyKey, businessId, session.character!.id, itemId, quantity, timestamp);
+      return transactionId;
+    });
+    const committedId = deposit();
+    const stock = db.prepare("SELECT quantity FROM business_inventory WHERE business_id = ? AND item_id = ?")
+      .get(businessId, itemId) as { quantity: number };
+    audit(session.account.id, "business.inventory_deposited", { businessId, itemId, quantity, transactionId: committedId });
+    return reply.code(committedId === transactionId ? 201 : 200).send({
+      ok: true, replayed: committedId !== transactionId, transactionId: committedId,
+      itemId, quantity, businessStock: stock.quantity
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_PLAYER_STOCK")
+      return reply.code(409).send({ error: "No tienes esa cantidad de objetos en tu inventario personal." });
+    if (error instanceof Error && error.message === "BUSINESS_STACK_FULL")
+      return reply.code(409).send({ error: "El inventario del negocio no tiene espacio para esa cantidad." });
+    if (error instanceof Error && error.message === "IDEMPOTENCY_CONFLICT")
+      return reply.code(409).send({ error: "La clave del depósito ya se utilizó con otros datos." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo depositar el inventario del negocio." });
+  }
+});
+
+app.post<{ Params: { businessId: string }; Body: {
+  itemId?: string;
+  unitPriceCents?: number;
+  listed?: boolean;
+} }>("/api/businesses/:businessId/products", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const businessId = request.params.businessId;
+  const itemId = String(request.body?.itemId ?? "").trim();
+  const unitPriceCents = request.body?.unitPriceCents;
+  const listed = request.body?.listed !== false;
+  const item = findInventoryItem(itemId);
+  if (!item || item.category === "documento")
+    return reply.code(400).send({ error: "Selecciona un objeto vendible del catálogo." });
+  if (!Number.isSafeInteger(unitPriceCents) || Number(unitPriceCents) < 1 || Number(unitPriceCents) > 100_000_000)
+    return reply.code(400).send({ error: "El precio debe ser un importe válido en centavos." });
+
+  const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id) as { role: string } | undefined;
+  if (!membership || !["owner", "manager"].includes(membership.role))
+    return reply.code(403).send({ error: "No tienes permiso para administrar el catálogo del negocio." });
+
+  const business = db.prepare("SELECT business_type, status FROM player_businesses WHERE id = ?")
+    .get(businessId) as { business_type: string; status: string } | undefined;
+  if (!business || business.status !== "active")
+    return reply.code(404).send({ error: "El negocio no está disponible." });
+  if (business.business_type !== "local")
+    return reply.code(409).send({ error: "El catálogo físico solo está habilitado para negocios locales." });
+
+  const stock = db.prepare("SELECT quantity FROM business_inventory WHERE business_id = ? AND item_id = ?")
+    .get(businessId, itemId) as { quantity: number } | undefined;
+  if (listed && (!stock || stock.quantity < 1))
+    return reply.code(409).send({ error: "Deposita al menos una unidad en el inventario antes de publicar el producto." });
+
+  const timestamp = now();
+  db.prepare(`INSERT INTO business_products (business_id, item_id, unit_price_cents, is_listed, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(business_id, item_id) DO UPDATE SET
+      unit_price_cents = excluded.unit_price_cents,
+      is_listed = excluded.is_listed,
+      updated_at = excluded.updated_at`)
+    .run(businessId, itemId, unitPriceCents, listed ? 1 : 0, timestamp);
+  audit(session.account.id, "business.product_updated", { businessId, itemId, unitPriceCents, listed });
+  return { ok: true, itemId, unitPriceCents, listed, stock: stock?.quantity ?? 0, updatedAt: timestamp };
+});
+
+app.delete<{ Params: { businessId: string; itemId: string } }>("/api/businesses/:businessId/products/:itemId", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(request.params.businessId, session.character.id) as { role: string } | undefined;
+  if (!membership || !["owner", "manager"].includes(membership.role))
+    return reply.code(403).send({ error: "No tienes permiso para administrar el catálogo del negocio." });
+
+  const result = db.prepare("UPDATE business_products SET is_listed = 0, updated_at = ? WHERE business_id = ? AND item_id = ?")
+    .run(now(), request.params.businessId, request.params.itemId);
+  if (!result.changes) return reply.code(404).send({ error: "Ese producto no está publicado por el negocio." });
+  audit(session.account.id, "business.product_unlisted", { businessId: request.params.businessId, itemId: request.params.itemId });
+  return { ok: true, listed: false };
+});
+
+app.get("/api/business-market", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit") return reply.code(409).send({ error: "Los negocios locales estarán visibles cuando llegues." });
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+  const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+
+  const rows = db.prepare(`SELECT b.id AS business_id, b.name AS business_name, b.description,
+      b.owner_character_id, bp.item_id, bp.unit_price_cents, bi.quantity
+    FROM player_businesses b
+    JOIN business_products bp ON bp.business_id = b.id AND bp.is_listed = 1
+    JOIN business_inventory bi ON bi.business_id = bp.business_id AND bi.item_id = bp.item_id
+    WHERE b.status = 'active' AND b.business_type = 'local'
+      AND b.province_id = ? AND b.locality_id = ? AND bi.quantity > 0
+    ORDER BY b.name COLLATE NOCASE, bp.item_id`)
+    .all(character.province_id, character.locality_id) as {
+      business_id: string; business_name: string; description: string; owner_character_id: string;
+      item_id: string; unit_price_cents: number; quantity: number;
+    }[];
+
+  return {
+    locality: { provinceId: character.province_id, localityId: character.locality_id },
+    mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    stores: [...new Set(rows.map((row) => row.business_id))].map((businessId) => {
+      const businessRows = rows.filter((row) => row.business_id === businessId);
+      const first = businessRows[0];
+      return {
+        businessId,
+        name: first.business_name,
+        description: first.description,
+        isOwner: first.owner_character_id === session.character?.id,
+        items: businessRows.map((row) => {
+          const item = findInventoryItem(row.item_id);
+          return {
+            itemId: row.item_id,
+            name: item?.name ?? row.item_id,
+            description: item?.description ?? "",
+            icon: item?.icon ?? "▦",
+            category: item?.category ?? "material",
+            stackLimit: item?.stackLimit ?? 100,
+            unitPriceCents: row.unit_price_cents,
+            stock: row.quantity
+          };
+        })
+      };
+    })
+  };
+});
+
+app.post<{ Body: {
+  businessId?: string;
+  itemId?: string;
+  quantity?: number;
+  paymentMethod?: string;
+  idempotencyKey?: string;
+} }>("/api/business-market/purchase", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const businessId = String(request.body?.businessId ?? "").trim();
+  const itemId = String(request.body?.itemId ?? "").trim();
+  const quantity = request.body?.quantity;
+  const paymentMethod = String(request.body?.paymentMethod ?? "bank");
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+  const definition = findInventoryItem(itemId);
+
+  if (!businessId) return reply.code(400).send({ error: "Selecciona un negocio." });
+  if (!definition || definition.category === "documento")
+    return reply.code(400).send({ error: "Ese producto no se puede comprar." });
+  if (!Number.isSafeInteger(quantity) || Number(quantity) < 1 || Number(quantity) > definition.stackLimit)
+    return reply.code(400).send({ error: "La cantidad no es válida para este producto." });
+  if (paymentMethod !== "bank" && paymentMethod !== "cash")
+    return reply.code(400).send({ error: "Selecciona un método de pago válido." });
+  if (suppliedKey.length < 8 || suppliedKey.length > 100)
+    return reply.code(400).send({ error: "No se pudo validar la clave de compra." });
+
+  const idempotencyKey = "business-sale:" + session.character.id + ":" + suppliedKey;
+  const previous = db.prepare("SELECT id, business_id, item_id, quantity, total_price_cents, payment_method FROM business_sales WHERE idempotency_key = ?")
+    .get(idempotencyKey) as {
+      id: string; business_id: string; item_id: string; quantity: number;
+      total_price_cents: number; payment_method: "bank" | "cash";
+    } | undefined;
+  if (previous) {
+    if (previous.business_id !== businessId || previous.item_id !== itemId
+      || previous.quantity !== quantity || previous.payment_method !== paymentMethod)
+      return reply.code(409).send({ error: "La clave de esta compra ya se utilizó con otros datos." });
+    const wallet = ensureWallet(session.character.id);
+    return {
+      ok: true, replayed: true, transactionId: previous.id,
+      totalPriceCents: previous.total_price_cents, paymentMethod,
+      cashCents: wallet.cash_cents, bankCents: wallet.bank_cents
+    };
+  }
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes comprar mientras estás viajando." });
+  const buyerLocation = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!buyerLocation) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const services = getLocalityInfrastructure(buyerLocation.province_id, buyerLocation.locality_id);
+  if (!services.mobile_network_available)
+    return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el cobro." });
+  const phone = updatePhoneBattery(session.character.id);
+  if (!phone.is_powered_on || phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para pagar." });
+
+  const business = db.prepare(`SELECT id, owner_character_id, province_id, locality_id, status, business_type
+    FROM player_businesses WHERE id = ?`)
+    .get(businessId) as {
+      id: string; owner_character_id: string; province_id: string; locality_id: string;
+      status: string; business_type: string;
+    } | undefined;
+  if (!business || business.status !== "active" || business.business_type !== "local")
+    return reply.code(404).send({ error: "El negocio no está disponible para compras locales." });
+  if (business.owner_character_id === session.character.id)
+    return reply.code(409).send({ error: "No puedes comprar productos de tu propio negocio." });
+  if (business.province_id !== buyerLocation.province_id || business.locality_id !== buyerLocation.locality_id)
+    return reply.code(409).send({ error: "Debes estar en la misma localidad que el negocio." });
+
+  const product = db.prepare(`SELECT bp.unit_price_cents, bi.quantity
+    FROM business_products bp
+    JOIN business_inventory bi ON bi.business_id = bp.business_id AND bi.item_id = bp.item_id
+    WHERE bp.business_id = ? AND bp.item_id = ? AND bp.is_listed = 1`)
+    .get(businessId, itemId) as { unit_price_cents: number; quantity: number } | undefined;
+  if (!product || product.quantity < Number(quantity))
+    return reply.code(409).send({ error: "El negocio no tiene existencias suficientes." });
+  const totalPriceCents = product.unit_price_cents * Number(quantity);
+  if (!Number.isSafeInteger(totalPriceCents) || totalPriceCents < 1)
+    return reply.code(400).send({ error: "El importe de la compra no es válido." });
+
+  const recent = db.prepare("SELECT COUNT(*) AS count FROM business_sales WHERE buyer_character_id = ? AND created_at >= ?")
+    .get(session.character.id, new Date(Date.now() - 60_000).toISOString()) as { count: number };
+  if (recent.count >= 10)
+    return reply.code(429).send({ error: "Has realizado demasiadas compras a negocios. Espera un minuto." });
+
+  const transactionId = randomUUID();
+  const timestamp = now();
+  try {
+    const purchase = db.transaction(() => {
+      const duplicate = db.prepare("SELECT id, business_id, item_id, quantity, total_price_cents, payment_method FROM business_sales WHERE idempotency_key = ?")
+        .get(idempotencyKey) as {
+          id: string; business_id: string; item_id: string; quantity: number;
+          total_price_cents: number; payment_method: "bank" | "cash";
+        } | undefined;
+      if (duplicate) {
+        if (duplicate.business_id !== businessId || duplicate.item_id !== itemId
+          || duplicate.quantity !== quantity || duplicate.payment_method !== paymentMethod)
+          throw new Error("IDEMPOTENCY_CONFLICT");
+        const wallet = ensureWallet(session.character!.id);
+        return {
+          transactionId: duplicate.id, replayed: true,
+          totalPriceCents: duplicate.total_price_cents,
+          cashCents: wallet.cash_cents, bankCents: wallet.bank_cents
+        };
+      }
+
+      const debit = paymentMethod === "bank"
+        ? db.prepare("UPDATE player_wallets SET bank_cents = bank_cents - ?, updated_at = ? WHERE character_id = ? AND bank_cents >= ?")
+            .run(totalPriceCents, timestamp, session.character!.id, totalPriceCents)
+        : db.prepare("UPDATE player_wallets SET cash_cents = cash_cents - ?, updated_at = ? WHERE character_id = ? AND cash_cents >= ?")
+            .run(totalPriceCents, timestamp, session.character!.id, totalPriceCents);
+      if (debit.changes !== 1) throw new Error(paymentMethod === "bank" ? "INSUFFICIENT_BANK" : "INSUFFICIENT_CASH");
+
+      const stockDebit = db.prepare("UPDATE business_inventory SET quantity = quantity - ?, updated_at = ? WHERE business_id = ? AND item_id = ? AND quantity >= ?")
+        .run(quantity, timestamp, businessId, itemId, quantity);
+      if (stockDebit.changes !== 1) throw new Error("BUSINESS_OUT_OF_STOCK");
+
+      const inventoryCredit = db.prepare(`INSERT INTO player_inventory (character_id, item_id, quantity, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(character_id, item_id) DO UPDATE SET
+          quantity = player_inventory.quantity + excluded.quantity,
+          updated_at = excluded.updated_at
+        WHERE player_inventory.quantity + excluded.quantity <= ?`)
+        .run(session.character!.id, itemId, quantity, timestamp, definition.stackLimit);
+      if (inventoryCredit.changes !== 1) throw new Error("PLAYER_STACK_FULL");
+
+      db.prepare("UPDATE business_wallets SET balance_cents = balance_cents + ?, updated_at = ? WHERE business_id = ?")
+        .run(totalPriceCents, timestamp, businessId);
+      db.prepare(`INSERT INTO business_sales
+        (id, idempotency_key, business_id, buyer_character_id, item_id, quantity,
+          unit_price_cents, total_price_cents, payment_method, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(transactionId, idempotencyKey, businessId, session.character!.id, itemId,
+          quantity, product.unit_price_cents, totalPriceCents, paymentMethod, timestamp);
+      db.prepare(`INSERT INTO business_transactions
+        (id, idempotency_key, business_id, actor_character_id, kind, amount_cents, note, created_at)
+        VALUES (?, ?, ?, ?, 'sale', ?, ?, ?)`)
+        .run(randomUUID(), "business-ledger:" + idempotencyKey, businessId, session.character!.id,
+          totalPriceCents, "Venta de " + definition.name + " × " + quantity, timestamp);
+
+      const wallet = ensureWallet(session.character!.id);
+      return {
+        transactionId, replayed: false, totalPriceCents,
+        cashCents: wallet.cash_cents, bankCents: wallet.bank_cents
+      };
+    });
+
+    const result = purchase();
+    audit(session.account.id, "business.market_purchase", {
+      businessId, itemId, quantity, paymentMethod, transactionId: result.transactionId, replayed: result.replayed
+    });
+    return reply.code(result.replayed ? 200 : 201).send({
+      ok: true, ...result, businessId, itemId, quantity, paymentMethod, createdAt: timestamp
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_BANK")
+      return reply.code(409).send({ error: "No tienes saldo bancario suficiente para esta compra." });
+    if (error instanceof Error && error.message === "INSUFFICIENT_CASH")
+      return reply.code(409).send({ error: "No tienes efectivo suficiente para esta compra." });
+    if (error instanceof Error && error.message === "BUSINESS_OUT_OF_STOCK")
+      return reply.code(409).send({ error: "El negocio ya no tiene existencias suficientes." });
+    if (error instanceof Error && error.message === "PLAYER_STACK_FULL")
+      return reply.code(409).send({ error: "No tienes espacio suficiente en tu inventario personal." });
+    if (error instanceof Error && error.message === "IDEMPOTENCY_CONFLICT")
+      return reply.code(409).send({ error: "La clave de esta compra ya se utilizó con otros datos." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo completar la compra al negocio." });
+  }
+});
+
 app.get("/api/economy", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
