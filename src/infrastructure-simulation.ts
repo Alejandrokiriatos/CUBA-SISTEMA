@@ -12,6 +12,7 @@ import {
   calculateDistributionHealth,
   calculateDistributionWear,
   calculatePowerDispatch,
+  calculateProviderCongestion,
   clampInfrastructureHealth,
   createLocalGridProfile,
   createLocalTelecomProfile,
@@ -464,9 +465,9 @@ export function processLocalityInfrastructure(
     WHERE province_id = ? AND last_seen > ?`)
     .get(provinceId, iso(Date.now() - 90_000)) as { count: number };
   const estimatedNetworkLoadGbps = Math.round((0.18 + connectedPlayers.count * 0.006) * 100) / 100;
-  const networkLoadPercent = Math.min(100, Math.round(
-    estimatedNetworkLoadGbps / telecomProvider.capacity_gbps * 100
-  ));
+  const congestion = calculateProviderCongestion(
+    estimatedNetworkLoadGbps, telecomProvider.capacity_gbps
+  );
   const distributionHealth = calculateDistributionHealth(
     gridTopology.substation_health_percent, gridTopology.feeder_health_percent,
     gridTopology.transformer_health_percent
@@ -481,8 +482,22 @@ export function processLocalityInfrastructure(
     mobileNetworkAvailable: Boolean(infrastructure.mobile_network_available)
   }, toWeatherSnapshot(environment), 0, powerDispatch.supplyPercent);
 
+  const effectiveInternetQuality = calculated.internetAvailable
+    ? Math.round(calculated.internetQualityPercent * congestion.qualityFactor)
+    : 0;
+  const internetAvailable = calculated.internetAvailable && effectiveInternetQuality >= 12;
+  const networkMode = !internetAvailable ? "OFF"
+    : effectiveInternetQuality >= 82 ? "5G"
+      : effectiveInternetQuality >= 62 ? "4G"
+        : effectiveInternetQuality >= 35 ? "3G" : "EDGE";
+  const latencyMs = internetAvailable
+    ? Math.round(calculated.latencyMs + telecomProvider.latency_floor_ms + congestion.latencyPenaltyMs)
+    : 0;
+  const downloadMbps = internetAvailable
+    ? Math.round(calculated.downloadMbps * congestion.qualityFactor * 10) / 10
+    : 0;
   const outageReason = infrastructure.outage_reason
-    || (!calculated.internetAvailable && calculated.mobileNetworkOutage
+    || (!internetAvailable && calculated.mobileNetworkOutage
       ? "La conexión de datos está fuera de servicio."
       : "");
 
@@ -501,11 +516,11 @@ export function processLocalityInfrastructure(
     electricity_stability_percent: infrastructure.electricity_available
       ? Math.round(Math.max(0, utility.grid_health_percent - Math.max(0, calculated.demandPercent - 78) * 0.25))
       : 0,
-    internet_available: calculated.internetAvailable ? 1 : 0,
-    internet_quality_percent: calculated.internetQualityPercent,
-    network_mode: calculated.networkMode,
-    latency_ms: calculated.latencyMs,
-    download_mbps: calculated.downloadMbps,
+    internet_available: internetAvailable ? 1 : 0,
+    internet_quality_percent: effectiveInternetQuality,
+    network_mode: networkMode,
+    latency_ms: latencyMs,
+    download_mbps: downloadMbps,
     environmental_impact: weatherImpactDescription(toWeatherSnapshot(environment)),
     outage_reason: outageReason,
     power_plant_name: powerPlant.plant_name,
@@ -534,7 +549,9 @@ export function processLocalityInfrastructure(
     fiber_route_km: telecomTopology.fiber_route_km,
     tower_count: telecomTopology.tower_count,
     telecom_estimated_load_gbps: estimatedNetworkLoadGbps,
-    telecom_load_percent: networkLoadPercent
+    telecom_load_percent: congestion.loadPercent,
+    telecom_congestion_factor: congestion.qualityFactor,
+    telecom_congestion_latency_ms: congestion.latencyPenaltyMs
   };
 }
 
