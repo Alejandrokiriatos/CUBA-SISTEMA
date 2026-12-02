@@ -135,10 +135,15 @@ app.get("/api/world/summary", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session) return reply.code(401).send({ error: "Inicia sesión para continuar." });
 
+  if (session.character) refreshTravel(session.character.id);
+  const character = session.character
+    ? db.prepare("SELECT province_id FROM characters WHERE id = ?")
+        .get(session.character.id) as { province_id: string } | undefined
+    : undefined;
   const cutoff = new Date(Date.now() - 45_000).toISOString();
-  const activePlayers = session.character
+  const activePlayers = character
     ? db.prepare("SELECT COUNT(*) AS count FROM player_presence WHERE province_id = ? AND last_seen >= ?")
-        .get(session.character.province_id, cutoff) as { count: number }
+        .get(character.province_id, cutoff) as { count: number }
     : { count: 0 };
 
   return {
@@ -283,19 +288,12 @@ app.post<{ Body: {
   };
 });
 
-app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/world/location", async (request, reply) => {
+app.post("/api/world/location", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session) return reply.code(401).send({ error: "Inicia sesión para continuar." });
-  const provinceId = String(request.body?.provinceId ?? "");
-  const localityId = String(request.body?.localityId ?? "");
-  const { findLocality } = await import("./world-data.js");
-  const destination = findLocality(provinceId, localityId);
-  if (!destination) return reply.code(400).send({ error: "La provincia o localidad seleccionada no existe." });
-  db.prepare("UPDATE characters SET province_id = ?, locality_id = ? WHERE account_id = ?")
-    .run(provinceId, localityId, session.account.id);
-  audit(session.account.id, "world.location_changed", { provinceId, localityId });
-  return { ok: true, province: destination.province, locality: destination.locality,
-    note: "Cambio de ubicación de prototipo; el transporte con duración y rutas se implementará en la siguiente iteración." };
+  return reply.code(410).send({
+    error: "Los cambios directos de ubicación están deshabilitados. Utiliza el sistema de viajes para desplazarte."
+  });
 });
 
 
@@ -570,18 +568,24 @@ app.get("/api/presence/locality", async (request, reply) => {
     return { scope: "travel", onlineCount: 0, refreshedAt: now(), players: [] };
   }
 
+  // refreshTravel may have completed the trip; never query with the stale
+  // character snapshot attached to the original session.
+  const character = db.prepare("SELECT id, province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { id: string; province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
   const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
   const onlineCount = db.prepare(`SELECT COUNT(*) AS count
     FROM player_presence
     WHERE province_id = ? AND locality_id = ? AND last_seen >= ?`)
-    .get(session.character.province_id, session.character.locality_id, cutoff) as { count: number };
+    .get(character.province_id, character.locality_id, cutoff) as { count: number };
   const rows = db.prepare(`SELECT c.id, c.display_name, p.last_seen
     FROM player_presence p
     JOIN characters c ON c.id = p.character_id
     WHERE p.province_id = ? AND p.locality_id = ? AND p.last_seen >= ?
     ORDER BY p.last_seen DESC
     LIMIT 30`)
-    .all(session.character.province_id, session.character.locality_id, cutoff) as
+    .all(character.province_id, character.locality_id, cutoff) as
     { id: string; display_name: string; last_seen: string }[];
 
   return {
@@ -592,7 +596,7 @@ app.get("/api/presence/locality", async (request, reply) => {
       id: player.id,
       displayName: player.display_name,
       lastSeen: player.last_seen,
-      isSelf: player.id === session.character?.id
+      isSelf: player.id === character.id
     }))
   };
 });
