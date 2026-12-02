@@ -2484,3 +2484,43 @@ input:focus, select:focus { border-color: var(--mint); }
   color: #d7eee4;
   font-weight: 800;
 }
+
+
+.fuel-delivery-history {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0;
+  padding: 11px;
+  border: 1px solid rgba(120,223,189,.11);
+  border-radius: 10px;
+  background: rgba(8,19,29,.28);
+}
+.fuel-delivery-history .service-alerts-heading { margin: 0; }
+.fuel-delivery-history .service-alerts-heading h4 {
+  margin: 0;
+  color: #d7e5ef;
+  font-size: 11px;
+}
+.fuel-delivery-history-list { display: grid; gap: 6px; }
+.fuel-delivery-history-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 7px;
+  background: rgba(23,39,55,.55);
+}
+.fuel-delivery-history-name {
+  overflow: hidden;
+  color: #d7e5ef;
+  font-size: 10px;
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fuel-delivery-history-detail {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 9px;
+}
