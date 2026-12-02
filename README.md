@@ -77,6 +77,7 @@ La mensajería directa, el banco/ATM, las entregas de inventario, las solicitude
 - `GET /api/jobs/tasks` — consultar incidencias abiertas y progreso de reparación de la localidad.
   Las brigadas eléctricas y de telecomunicaciones pueden iniciar turno en cualquier localidad; los transportistas siguen limitados al depósito de la capital provincial.
 - `POST /api/jobs/tasks/:incidentId/work` — aportar trabajo desde un turno activo; el servidor valida oficio, ubicación y turno.
+- `POST /api/jobs/maintenance` — realizar una acción de mantenimiento preventivo con un turno activo de operario eléctrico o técnico de telecomunicaciones; solo cuando no exista una avería abierta de esa especialidad en la localidad.
 - `POST /api/jobs/fuel-delivery` — entregar de 1 a 24 horas de combustible a la central provincial; requiere empleo y turno de transportista, estancia en el depósito de la capital y clave de idempotencia.
 - `POST /api/jobs/quit` — renunciar al empleo actual.
 - `POST /api/admin/jobs/review` — aprobar/rechazar una solicitud, protegido por `WORLD_ADMIN_TOKEN`.
