@@ -225,6 +225,25 @@ async function loadServices() {
       : backup > 0
         ? "La antena usa su batería durante el apagón"
         : "Respaldo agotado · antena fuera de servicio";
+
+    const power = services.powerSystem || {};
+    const fuelHours = Math.max(0, Math.floor(power.fuelReserveHours ?? 0));
+    $("#home-power-plant").textContent = power.plantName || "Central provincial";
+    $("#home-power-plant-note").textContent = "Genera " + (power.outputMw ?? "—")
+      + " / " + (power.loadMw ?? "—") + " MW · combustible " + fuelHours + " h · salud "
+      + Math.round(power.conditionPercent ?? 0) + "%";
+
+    const grid = services.localGrid || {};
+    $("#home-grid-network").textContent = Math.round(grid.healthPercent ?? 0) + "% de integridad";
+    $("#home-grid-network-note").textContent = (grid.substationName || "Subestación local")
+      + " · alimentador y transformador " + Math.round(grid.feederHealthPercent ?? 0) + "%";
+
+    const telecom = services.telecomProvider || {};
+    $("#home-telecom-provider").textContent = telecom.name || "Operador provincial";
+    $("#home-telecom-provider-note").textContent = "Fibra " + Math.round(telecom.backboneHealthPercent ?? 0)
+      + "% · carga " + (telecom.estimatedLoadGbps ?? "—") + " / " + (telecom.capacityGbps ?? "—")
+      + " Gbps · " + (telecom.towerCount ?? 1) + " estación(es)";
+
     $("#home-environment-impact").textContent = services.environmentalImpact || "Condiciones ambientales locales.";
     $("#home-environment-impact").classList.toggle("warning", !electricity || !internetAvailable || networkQualityPercent < 60);
     updatePhoneSignal();
@@ -237,6 +256,9 @@ async function loadServices() {
     $("#home-network").textContent = "Sin datos";
     $("#home-weather").textContent = "Sin datos";
     $("#home-tower-backup").textContent = "—";
+    $("#home-power-plant").textContent = "Sin datos";
+    $("#home-grid-network").textContent = "Sin datos";
+    $("#home-telecom-provider").textContent = "Sin datos";
     $("#home-electricity-note").textContent = error.message;
     $("#home-network-note").textContent = "No se pudo consultar la cobertura.";
     $("#home-weather-note").textContent = "No se pudo consultar el clima.";
