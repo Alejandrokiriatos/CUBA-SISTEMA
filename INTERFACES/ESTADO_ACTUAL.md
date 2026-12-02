@@ -139,8 +139,13 @@ Chat e Inventario muestran su estado de preparación; el inventario físico de o
 - El servidor impide duplicar un pago al intentar finalizar el mismo turno dos veces.
 - La interfaz muestra situación laboral, vacantes, plazas, solicitudes, estado del turno y confirmación de nómina.
 - Acceso a Empleo desde el menú principal, accesos rápidos y aplicación del teléfono.
+- Las averías de electricidad o red móvil generan incidencias compartidas por localidad.
+- Un operario eléctrico puede reparar incidencias eléctricas y un técnico de telecomunicaciones puede reparar incidencias de red móvil.
+- Cada turno de al menos un minuto permite aportar un punto de trabajo; una misma jornada solo puede contribuir una vez.
+- Al alcanzar tres aportaciones de trabajadores, el servidor cierra la incidencia y restablece el servicio para todos los jugadores de esa localidad.
+- La interfaz muestra averías abiertas, progreso comunitario, disponibilidad del trabajador y resultado de la reparación.
 
-**Pendiente:** tareas laborales con objetivos, formación/certificados, ascensos, turnos de NPC y efectos efectivos del trabajo sobre electricidad, telecomunicaciones, comercios y transporte. La duración acelerada y el salario mensual son reglas provisionales del prototipo y deberán balancearse.
+**Pendiente:** tareas laborales con variedad de objetivos, formación/certificados, ascensos, turnos de NPC y efectos del trabajo sobre comercios y transporte. La duración acelerada, los tres puntos de reparación y el salario mensual son reglas provisionales del prototipo y deberán balancearse.
 
 ## Pruebas y verificación
 
