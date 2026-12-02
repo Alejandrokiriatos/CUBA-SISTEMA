@@ -381,10 +381,61 @@
             </section>
           </div>
 
-          <section class="inventory-empty-panel">
-            <div class="inventory-empty-icon">▤</div>
-            <div><p class="eyebrow">INVENTARIO PERSONAL</p><h3>Almacenamiento de objetos</h3><p>El inventario de bienes y objetos se activará en el siguiente bloque. Tus saldos bancarios ya quedan guardados por separado.</p></div>
-            <span class="stage-tag">EN DESARROLLO</span>
+          <section class="inventory-object-panel">
+            <div class="economy-panel-heading">
+              <div><p class="eyebrow">PERTENENCIAS DEL CIUDADANO</p><h3>Mis objetos</h3></div>
+              <div class="inventory-counts"><span><strong id="inventory-item-count">0</strong> tipos</span><span><strong id="inventory-total-count">0</strong> unidades</span></div>
+            </div>
+            <div class="inventory-tools">
+              <label>Buscar objeto
+                <input id="inventory-search" type="search" maxlength="40" placeholder="Nombre del objeto..." autocomplete="off">
+              </label>
+              <label>Categoría
+                <select id="inventory-category">
+                  <option value="all">Todas las categorías</option>
+                  <option value="consumible">Consumibles</option>
+                  <option value="herramienta">Herramientas</option>
+                  <option value="material">Materiales</option>
+                  <option value="documento">Documentos</option>
+                </select>
+              </label>
+              <button class="chat-refresh" id="refresh-inventory" type="button" aria-label="Actualizar inventario">↻</button>
+            </div>
+            <div class="inventory-grid" id="inventory-items">
+              <p class="presence-empty">Consultando objetos guardados...</p>
+            </div>
+            <p class="inventory-footnote" id="inventory-note">Los objetos se guardan en el servidor. No se pueden crear ni duplicar desde el navegador.</p>
+          </section>
+
+          <section class="economy-panel item-transfer-panel">
+            <div class="economy-panel-heading">
+              <div><p class="eyebrow">INTERCAMBIO LOCAL</p><h3>Entregar objetos</h3></div>
+              <span class="stage-tag">MISMA LOCALIDAD</span>
+            </div>
+            <form id="inventory-transfer-form" class="inventory-transfer-form">
+              <label>Destinatario
+                <select id="inventory-recipient" required>
+                  <option value="">Selecciona un contacto</option>
+                </select>
+              </label>
+              <label>Objeto
+                <select id="inventory-transfer-item" required>
+                  <option value="">Selecciona un objeto</option>
+                </select>
+              </label>
+              <label>Cantidad
+                <input id="inventory-transfer-quantity" type="number" min="1" max="100" step="1" value="1" required>
+              </label>
+              <label>Nota
+                <input id="inventory-transfer-note" type="text" maxlength="120" placeholder="Ej. Te entrego estos materiales">
+              </label>
+              <button class="primary-button" id="inventory-transfer-submit" type="submit">Entregar objetos <span aria-hidden="true">→</span></button>
+              <p class="feedback" id="inventory-feedback" role="status" aria-live="polite"></p>
+            </form>
+            <div class="bank-requirements">
+              <span class="note-dot"></span>
+              <p>Ambos ciudadanos deben encontrarse en la misma localidad y no estar viajando. Los documentos personales no se pueden transferir.</p>
+            </div>
           </section>
           <p class="system-note"><span class="note-dot"></span> Cada transferencia se registra en un historial permanente. El saldo no puede modificarse desde el navegador.</p>
         </section>
