@@ -104,10 +104,14 @@ app.post("/api/auth/logout", async (request, reply) => {
   if (token) {
     const session = getSession(token);
     db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(hashToken(token));
-    if (session?.character) {
-      db.prepare("DELETE FROM player_presence WHERE character_id = ?").run(session.character.id);
+    if (session) {
+      const remaining = db.prepare("SELECT COUNT(*) AS count FROM sessions WHERE account_id = ? AND expires_at > ?")
+        .get(session.account.id, now()) as { count: number };
+      if (remaining.count === 0 && session.character) {
+        db.prepare("DELETE FROM player_presence WHERE character_id = ?").run(session.character.id);
+      }
+      audit(session.account.id, "account.logout");
     }
-    if (session) audit(session.account.id, "account.logout");
   }
   reply.clearCookie(COOKIE_NAME, { path: "/" });
   return { ok: true };
@@ -305,6 +309,10 @@ app.get("/api/presence/locality", async (request, reply) => {
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
 
   const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+  const onlineCount = db.prepare(`SELECT COUNT(*) AS count
+    FROM player_presence
+    WHERE province_id = ? AND locality_id = ? AND last_seen >= ?`)
+    .get(session.character.province_id, session.character.locality_id, cutoff) as { count: number };
   const rows = db.prepare(`SELECT c.id, c.display_name, p.last_seen
     FROM player_presence p
     JOIN characters c ON c.id = p.character_id
@@ -316,7 +324,7 @@ app.get("/api/presence/locality", async (request, reply) => {
 
   return {
     scope: "locality",
-    onlineCount: rows.length,
+    onlineCount: onlineCount.count,
     refreshedAt: now(),
     players: rows.map((player) => ({
       id: player.id,
