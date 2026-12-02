@@ -686,6 +686,7 @@ app.get("/api/jobs", async (request, reply) => {
       companyName: currentOffer.company.name,
       jobId: employment.job_id,
       jobTitle: currentOffer.job.title,
+      salaryCentsMonthly: currentOffer.job.salaryCentsMonthly,
       hiredAt: employment.hired_at,
       status: employment.status
     } : null,
