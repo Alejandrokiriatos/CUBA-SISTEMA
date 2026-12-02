@@ -125,3 +125,34 @@ const JOB_INDEX = new Map(
 export function findJobOffer(jobId: string) {
   return JOB_INDEX.get(jobId) ?? null;
 }
+
+
+export type JobWorkplacePosition = {
+  provinceId: string;
+  localityId: string;
+};
+
+/** Validates where a player may begin a work shift for the selected occupation. */
+export function isJobWorkplaceValid(
+  jobId: string,
+  position: JobWorkplacePosition | null,
+  fuelDepotLocalityId: string | null = null
+): boolean {
+  if (!position) return false;
+  if (jobId === "operario-electrico" || jobId === "tecnico-telecom") {
+    // Field repair crews can clock in wherever their shared incident is located.
+    return true;
+  }
+  if (jobId === "transportista-combustible") {
+    return Boolean(fuelDepotLocalityId) && position.localityId === fuelDepotLocalityId;
+  }
+  return position.provinceId === "la-habana" && position.localityId === "centro-habana";
+}
+
+export function getJobWorkplaceInstruction(jobId: string): string {
+  if (jobId === "operario-electrico" || jobId === "tecnico-telecom")
+    return "Las brigadas de campo pueden iniciar turno en cualquier localidad.";
+  if (jobId === "transportista-combustible")
+    return "Debes acudir al depósito energético de la capital de tu provincia.";
+  return "Debes acudir al centro de trabajo en Centro Habana.";
+}
