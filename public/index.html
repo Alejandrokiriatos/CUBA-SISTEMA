@@ -83,6 +83,7 @@
         <button class="nav-button" type="button" data-screen="phone"><span class="nav-icon">▣</span><span>Teléfono</span></button>
         <button class="nav-button" type="button" data-screen="chat" title="Mensajes y contactos"><span class="nav-icon">◌</span><span>Chat</span><span class="nav-badge hidden" id="chat-unread-badge">0</span></button>
         <button class="nav-button" type="button" data-screen="map"><span class="nav-icon">⌖</span><span>Mapa</span></button>
+        <button class="nav-button" type="button" data-screen="jobs" title="Ofertas de empleo"><span class="nav-icon">▣</span><span>Empleo</span></button>
         <button class="nav-button" type="button" data-screen="inventory" title="Ver el estado del módulo de economía"><span class="nav-icon">＄</span><span>Economía</span></button>
         <button class="nav-button" type="button" data-screen="profile"><span class="nav-icon">◉</span><span>Perfil</span></button>
       </nav>
@@ -114,6 +115,9 @@
             </button>
             <button type="button" class="shortcut-card" data-open-screen="inventory">
               <span class="shortcut-icon">＄</span><strong>Mi banco</strong><small>Saldo y transferencias</small><span class="card-arrow">→</span>
+            </button>
+            <button type="button" class="shortcut-card" data-open-screen="jobs">
+              <span class="shortcut-icon">▣</span><strong>Buscar empleo</strong><small>Empresas y vacantes</small><span class="card-arrow">→</span>
             </button>
           </div>
 
@@ -177,6 +181,7 @@
                     <button type="button" class="device-app" data-phone-app="contacts"><span class="app-icon app-contacts">♙</span><strong>Contactos</strong><small>Agenda social</small></button>
                     <button type="button" class="device-app" data-phone-app="messages"><span class="app-icon app-messages">✉</span><span class="app-unread-badge hidden" id="phone-unread-badge">0</span><strong>Mensajes</strong><small>Chat privado</small></button>
                     <button type="button" class="device-app" data-phone-app="bank"><span class="app-icon app-bank">＄</span><strong>Banco</strong><small>Billetera digital</small></button>
+                    <button type="button" class="device-app" data-phone-app="jobs"><span class="app-icon app-jobs">▣</span><strong>Empleo</strong><small>Ofertas laborales</small></button>
                     <button type="button" class="device-app" data-phone-app="settings"><span class="app-icon app-settings">⚙</span><strong>Ajustes</strong><small>Disponible</small></button>
                   </div>
                   <div class="device-dock"><span>CS OS</span><span id="dock-battery">Batería 100%</span></div>
@@ -315,6 +320,35 @@
             </div>
           </form>
         </dialog>
+
+        <section class="game-screen hidden" id="screen-jobs">
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">ETAPA 7 · TRABAJO Y EMPRESAS</p><h2>Empleo</h2><p class="muted">Consulta vacantes y solicita trabajar en los servicios que mantienen el país funcionando.</p></div>
+            <span class="stage-tag">RECLUTAMIENTO INICIAL ACTIVO</span>
+          </div>
+
+          <section class="employment-status-panel" id="employment-status-panel">
+            <div class="employment-status-icon">▣</div>
+            <div><p class="eyebrow">TU SITUACIÓN LABORAL</p><h3 id="employment-status-title">Sin empleo activo</h3><p id="employment-status-description">Explora las empresas y presenta tu primera solicitud.</p></div>
+            <button type="button" class="secondary-button hidden" id="quit-employment">Renunciar</button>
+          </section>
+
+          <div class="section-heading">
+            <div><p class="eyebrow">SECTOR PÚBLICO</p><h3>Empresas y vacantes</h3></div>
+            <button class="chat-refresh" id="refresh-jobs" type="button" aria-label="Actualizar ofertas">↻</button>
+          </div>
+          <div class="job-company-list" id="job-company-list">
+            <p class="presence-empty">Consultando ofertas de empleo...</p>
+          </div>
+
+          <div class="section-heading">
+            <div><p class="eyebrow">TUS SOLICITUDES</p><h3>Historial de aplicaciones</h3></div>
+          </div>
+          <div class="job-application-list" id="job-application-list">
+            <p class="presence-empty">Todavía no has solicitado ningún empleo.</p>
+          </div>
+          <p class="system-note"><span class="note-dot"></span> Las solicitudes quedan registradas en el servidor. La aprobación inicial la realiza la administración; los turnos, tareas y pagos de nómina se incorporarán en el siguiente bloque.</p>
+        </section>
 
         <section class="game-screen hidden" id="screen-inventory">
           <div class="section-heading screen-title">
