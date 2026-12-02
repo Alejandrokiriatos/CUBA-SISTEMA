@@ -703,12 +703,36 @@ function renderJobs() {
   $("#employment-status-title").textContent = employment
     ? employment.jobTitle + " · " + employment.companyName
     : pendingApplication ? "Solicitud en revisión" : "Sin empleo activo";
+  const activeShift = jobState.activeShift;
   $("#employment-status-description").textContent = employment
-    ? "Tu vinculación laboral está activa desde " + new Date(employment.hiredAt).toLocaleDateString("es-ES") + ". Los turnos y pagos se habilitarán en el siguiente bloque."
+    ? "Alta: " + new Date(employment.hiredAt).toLocaleDateString("es-ES") +
+      " · Salario de referencia: " + formatCUP(employment.salaryCentsMonthly) + " al mes."
     : pendingApplication
       ? "La administración debe revisar tu solicitud. No envíes otra mientras siga pendiente."
       : "Explora las empresas públicas y presenta una solicitud para empezar.";
-  $("#quit-employment").classList.toggle("hidden", !employment);
+
+  $("#work-shift-control").classList.toggle("hidden", !employment);
+  $("#quit-employment").classList.toggle("hidden", !employment || Boolean(activeShift));
+  const shiftButton = $("#work-shift-action");
+  if (employment && activeShift) {
+    const elapsed = Math.max(0, activeShift.elapsedSeconds || 0);
+    const minutes = Math.floor(elapsed / 60);
+    const seconds = elapsed % 60;
+    $("#work-shift-state").textContent = "Turno en curso";
+    $("#work-shift-timer").textContent = minutes + ":" + String(seconds).padStart(2, "0");
+    shiftButton.textContent = elapsed < 60 ? "Completa un minuto" : "Finalizar turno";
+    shiftButton.disabled = elapsed < 60;
+  } else if (employment) {
+    $("#work-shift-state").textContent = "Turno no iniciado";
+    $("#work-shift-timer").textContent = jobState.canStartShift ? "Listo para iniciar" : "Fuera del centro";
+    shiftButton.textContent = "Comenzar turno";
+    shiftButton.disabled = !jobState.canStartShift;
+  } else {
+    $("#work-shift-state").textContent = "Sin empleo";
+    $("#work-shift-timer").textContent = "—";
+    shiftButton.textContent = "Comenzar turno";
+    shiftButton.disabled = true;
+  }
 
   const companies = $("#job-company-list");
   companies.replaceChildren();
@@ -838,6 +862,28 @@ async function submitJobApplication(jobId, companyName, jobTitle) {
 }
 
 $("#refresh-jobs").addEventListener("click", loadJobs);
+
+$("#work-shift-action").addEventListener("click", async () => {
+  const button = $("#work-shift-action");
+  const endingShift = Boolean(jobState?.activeShift);
+  button.disabled = true;
+  try {
+    if (endingShift) {
+      const result = await api("/api/jobs/shift/end", { method: "POST" });
+      $("#employment-status-description").textContent =
+        "Turno completado: " + result.creditedHours + " hora(s). Se han abonado " + formatCUP(result.paidCents) + " en tu cuenta bancaria.";
+      await Promise.allSettled([loadJobs(), loadEconomy()]);
+    } else {
+      await api("/api/jobs/shift/start", { method: "POST" });
+      $("#employment-status-description").textContent =
+        "Tu turno ha comenzado. Cada minuto representa una hora de trabajo en esta versión de prueba.";
+      await loadJobs();
+    }
+  } catch (error) {
+    $("#employment-status-description").textContent = error.message || "No se pudo actualizar el turno.";
+    button.disabled = false;
+  }
+});
 
 $("#quit-employment").addEventListener("click", async () => {
   const button = $("#quit-employment");
