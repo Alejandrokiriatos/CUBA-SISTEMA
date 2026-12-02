@@ -1434,6 +1434,275 @@ app.post<{ Body: {
   return { ok: true, replayed: false, transactionId, quantity: updated.quantity };
 });
 
+app.get("/api/market", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "El mercado local estará disponible cuando llegues a tu destino." });
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+  const items = MARKET_PRODUCTS.map((product) => {
+    const stock = ensureMarketStockRow(character.province_id, character.locality_id, product.id);
+    const definition = findMarketProduct(product.id)!;
+    return {
+      id: product.id,
+      shopId: product.shopId,
+      shopName: product.shopName,
+      name: product.name,
+      category: product.category,
+      description: product.description,
+      icon: definition.icon,
+      stackLimit: definition.stackLimit,
+      stock: stock.stock,
+      unitPriceCents: stock.unit_price_cents,
+      updatedAt: stock.updated_at
+    };
+  });
+
+  const purchases = db.prepare(`SELECT id, shop_id, item_id, quantity, unit_price_cents,
+      total_price_cents, created_at
+    FROM market_transactions
+    WHERE character_id = ?
+    ORDER BY created_at DESC
+    LIMIT 15`)
+    .all(session.character.id) as {
+      id: string; shop_id: string; item_id: string; quantity: number;
+      unit_price_cents: number; total_price_cents: number; created_at: string;
+    }[];
+
+  return {
+    locality: { provinceId: character.province_id, localityId: character.locality_id },
+    mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    shops: [...new Set(items.map((item) => item.shopId))].map((shopId) => ({
+      id: shopId,
+      name: items.find((item) => item.shopId === shopId)?.shopName ?? shopId,
+      items: items.filter((item) => item.shopId === shopId)
+    })),
+    purchases: purchases.map((purchase) => ({
+      id: purchase.id,
+      shopId: purchase.shop_id,
+      productName: findMarketProduct(purchase.item_id)?.name ?? purchase.item_id,
+      itemId: purchase.item_id,
+      quantity: purchase.quantity,
+      unitPriceCents: purchase.unit_price_cents,
+      totalPriceCents: purchase.total_price_cents,
+      createdAt: purchase.created_at
+    }))
+  };
+});
+
+app.post<{ Body: {
+  itemId?: string;
+  quantity?: number;
+  idempotencyKey?: string;
+} }>("/api/market/purchase", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const itemId = String(request.body?.itemId ?? "").trim();
+  const quantity = request.body?.quantity;
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+  const product = findMarketProduct(itemId);
+  if (!product) return reply.code(400).send({ error: "Este producto no está disponible en el mercado." });
+  if (!Number.isSafeInteger(quantity) || Number(quantity) < 1 || Number(quantity) > product.stackLimit)
+    return reply.code(400).send({ error: "La cantidad no es válida para este producto." });
+  if (suppliedKey.length < 8 || suppliedKey.length > 100)
+    return reply.code(400).send({ error: "No se pudo validar la clave de compra." });
+
+  const idempotencyKey = "market:" + session.character.id + ":" + suppliedKey;
+  const previous = db.prepare(`SELECT id, province_id, locality_id, shop_id, item_id,
+      quantity, unit_price_cents, total_price_cents
+    FROM market_transactions WHERE idempotency_key = ?`)
+    .get(idempotencyKey) as {
+      id: string; province_id: string; locality_id: string; shop_id: string; item_id: string;
+      quantity: number; unit_price_cents: number; total_price_cents: number;
+    } | undefined;
+  if (previous) {
+    if (previous.item_id !== itemId || previous.quantity !== quantity || previous.shop_id !== product.shopId)
+      return reply.code(409).send({ error: "La clave de esta compra ya se utilizó con otros datos." });
+    const wallet = ensureWallet(session.character.id);
+    const stock = db.prepare(`SELECT stock FROM locality_market_stock
+      WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ?`)
+      .get(previous.province_id, previous.locality_id, previous.shop_id, previous.item_id) as { stock: number } | undefined;
+    return {
+      ok: true, replayed: true, transactionId: previous.id,
+      itemId, quantity, totalPriceCents: previous.total_price_cents,
+      bankCents: wallet.bank_cents, remainingStock: stock?.stock ?? 0
+    };
+  }
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes comprar mientras estás viajando." });
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+  if (!services.mobile_network_available)
+    return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el cobro." });
+
+  const phone = updatePhoneBattery(session.character.id);
+  if (!phone.is_powered_on || phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para pagar en el mercado." });
+
+  const stock = ensureMarketStockRow(character.province_id, character.locality_id, itemId);
+  const totalPriceCents = stock.unit_price_cents * Number(quantity);
+  if (!Number.isSafeInteger(totalPriceCents) || totalPriceCents < 1)
+    return reply.code(400).send({ error: "El importe de la compra no es válido." });
+
+  const recent = db.prepare("SELECT COUNT(*) AS count FROM market_transactions WHERE character_id = ? AND created_at >= ?")
+    .get(session.character.id, new Date(Date.now() - 60_000).toISOString()) as { count: number };
+  if (recent.count >= 10)
+    return reply.code(429).send({ error: "Has realizado demasiadas compras. Espera un minuto." });
+
+  const transactionId = randomUUID();
+  const timestamp = now();
+  try {
+    const purchase = db.transaction((): {
+      replayed: boolean;
+      transactionId: string;
+      remainingStock: number;
+      bankCents: number;
+    } => {
+      const duplicate = db.prepare(`SELECT id, item_id, quantity, total_price_cents
+        FROM market_transactions WHERE idempotency_key = ?`)
+        .get(idempotencyKey) as { id: string; item_id: string; quantity: number; total_price_cents: number } | undefined;
+      if (duplicate) {
+        if (duplicate.item_id !== itemId || duplicate.quantity !== quantity)
+          throw new Error("IDEMPOTENCY_CONFLICT");
+        const wallet = ensureWallet(session.character!.id);
+        const currentStock = db.prepare(`SELECT stock FROM locality_market_stock
+          WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ?`)
+          .get(character.province_id, character.locality_id, product.shopId, itemId) as { stock: number } | undefined;
+        return {
+          replayed: true,
+          transactionId: duplicate.id,
+          remainingStock: currentStock?.stock ?? 0,
+          bankCents: wallet.bank_cents
+        };
+      }
+
+      ensureWallet(session.character!.id);
+      const debit = db.prepare("UPDATE player_wallets SET bank_cents = bank_cents - ?, updated_at = ? WHERE character_id = ? AND bank_cents >= ?")
+        .run(totalPriceCents, timestamp, session.character!.id, totalPriceCents);
+      if (debit.changes !== 1) throw new Error("INSUFFICIENT_FUNDS");
+
+      const stockDebit = db.prepare(`UPDATE locality_market_stock
+        SET stock = stock - ?, updated_at = ?
+        WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ? AND stock >= ?`)
+        .run(quantity, timestamp, character.province_id, character.locality_id, product.shopId, itemId, quantity);
+      if (stockDebit.changes !== 1) throw new Error("MARKET_OUT_OF_STOCK");
+
+      const inventoryCredit = db.prepare(`INSERT INTO player_inventory (character_id, item_id, quantity, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(character_id, item_id) DO UPDATE SET
+          quantity = player_inventory.quantity + excluded.quantity,
+          updated_at = excluded.updated_at
+        WHERE player_inventory.quantity + excluded.quantity <= ?`)
+        .run(session.character!.id, itemId, quantity, timestamp, product.stackLimit);
+      if (inventoryCredit.changes !== 1) throw new Error("INVENTORY_STACK_FULL");
+
+      db.prepare(`INSERT INTO market_transactions
+        (id, idempotency_key, character_id, province_id, locality_id, shop_id, item_id,
+          quantity, unit_price_cents, total_price_cents, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(transactionId, idempotencyKey, session.character!.id, character.province_id,
+          character.locality_id, product.shopId, itemId, quantity, stock.unit_price_cents,
+          totalPriceCents, timestamp);
+
+      const wallet = ensureWallet(session.character!.id);
+      const remainingStock = db.prepare(`SELECT stock FROM locality_market_stock
+        WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ?`)
+        .get(character.province_id, character.locality_id, product.shopId, itemId) as { stock: number };
+
+      return {
+        replayed: false,
+        transactionId,
+        remainingStock: remainingStock.stock,
+        bankCents: wallet.bank_cents
+      };
+    });
+
+    const result = purchase();
+    audit(session.account.id, result.replayed ? "market.purchase_replayed" : "market.purchase_completed", {
+      transactionId: result.transactionId, itemId, quantity, totalPriceCents
+    });
+    return reply.code(result.replayed ? 200 : 201).send({
+      ok: true, replayed: result.replayed, transactionId: result.transactionId,
+      itemId, quantity, totalPriceCents, bankCents: result.bankCents,
+      remainingStock: result.remainingStock, createdAt: timestamp
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_FUNDS")
+      return reply.code(409).send({ error: "No tienes saldo bancario suficiente para esta compra." });
+    if (error instanceof Error && error.message === "MARKET_OUT_OF_STOCK")
+      return reply.code(409).send({ error: "La tienda no tiene existencias suficientes." });
+    if (error instanceof Error && error.message === "INVENTORY_STACK_FULL")
+      return reply.code(409).send({ error: "No tienes espacio suficiente para guardar esa cantidad de objetos." });
+    if (error instanceof Error && error.message === "IDEMPOTENCY_CONFLICT")
+      return reply.code(409).send({ error: "La clave de esta compra ya se utilizó con otros datos." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo completar la compra. Actualiza el mercado e inténtalo otra vez." });
+  }
+});
+
+app.post<{ Body: {
+  provinceId?: string;
+  localityId?: string;
+  itemId?: string;
+  stockToAdd?: number;
+  unitPriceCents?: number;
+} }>("/api/admin/market/restock", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Reposición administrativa del mercado no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const itemId = String(request.body?.itemId ?? "").trim();
+  const stockToAdd = request.body?.stockToAdd;
+  const unitPriceCents = request.body?.unitPriceCents;
+  const product = findMarketProduct(itemId);
+
+  if (!product) return reply.code(400).send({ error: "Producto de mercado no válido." });
+  if (!Number.isSafeInteger(stockToAdd) || Number(stockToAdd) < 1 || Number(stockToAdd) > 10_000)
+    return reply.code(400).send({ error: "La cantidad de reposición debe estar entre 1 y 10 000." });
+  if (unitPriceCents !== undefined &&
+      (!Number.isSafeInteger(unitPriceCents) || Number(unitPriceCents) < 1 || Number(unitPriceCents) > 100_000_000))
+    return reply.code(400).send({ error: "El precio debe expresarse en centavos enteros." });
+
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad no existe." });
+
+  const current = ensureMarketStockRow(provinceId, localityId, itemId);
+  const price = unitPriceCents ?? current.unit_price_cents;
+  const updatedAt = now();
+  db.prepare(`UPDATE locality_market_stock
+    SET stock = stock + ?, unit_price_cents = ?, updated_at = ?
+    WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ?`)
+    .run(stockToAdd, price, updatedAt, provinceId, localityId, product.shopId, itemId);
+
+  audit(null, "market.stock_restocked", { provinceId, localityId, itemId, stockToAdd, unitPriceCents: price });
+  const updated = db.prepare(`SELECT stock, unit_price_cents FROM locality_market_stock
+    WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ?`)
+    .get(provinceId, localityId, product.shopId, itemId) as { stock: number; unit_price_cents: number };
+  return {
+    ok: true, provinceId, localityId, itemId,
+    stock: updated.stock, unitPriceCents: updated.unit_price_cents,
+    updatedAt
+  };
+});
+
 app.get("/api/economy", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
