@@ -13,6 +13,7 @@ import {
   calculateDistributionWear,
   calculatePowerDispatch,
   calculateProviderCongestion,
+  calculatePreventiveMaintenanceImpact,
   clampInfrastructureHealth,
   createLocalGridProfile,
   createLocalTelecomProfile,
@@ -615,9 +616,9 @@ export function applyPreventiveInfrastructureMaintenance(
   workPoints = 1,
   timestamp = iso()
 ) {
-  const points = Math.max(1, Math.min(3, Math.floor(Number.isFinite(workPoints) ? workPoints : 1)));
-  const localBoost = points * 2.5;
-  const regionalBoost = points * 0.75;
+  const impact = calculatePreventiveMaintenanceImpact(workPoints);
+  const localBoost = impact.localBoostPercent;
+  const regionalBoost = impact.regionalBoostPercent;
 
   if (serviceType === "electricity") {
     db.prepare(`UPDATE locality_utility_metrics SET
@@ -648,7 +649,7 @@ export function applyPreventiveInfrastructureMaintenance(
       .run(regionalBoost, timestamp, provinceId);
   }
 
-  return { workPoints: points, localBoostPercent: localBoost, regionalBoostPercent: regionalBoost };
+  return { ...impact, localBoostPercent: localBoost, regionalBoostPercent: regionalBoost };
 }
 
 export function applyInfrastructureRepair(
