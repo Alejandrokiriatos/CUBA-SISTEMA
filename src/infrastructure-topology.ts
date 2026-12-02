@@ -275,3 +275,29 @@ export function calculateFuelDelivery(
     plantReserveAfterHours: Math.round((reserve + deliveredHours) * 1000) / 1000
   };
 }
+
+
+export type FuelDepotRestockResult = {
+  requestedHours: number;
+  addedHours: number;
+  stockAfterHours: number;
+};
+
+/** Adds a shipment to a province depot without exceeding its storage capacity. */
+export function calculateFuelDepotRestock(
+  requestedHours: number,
+  currentStockHours: number,
+  capacityHours: number
+): FuelDepotRestockResult {
+  const requested = Math.floor(clamp(requestedHours, 1, 240));
+  const capacity = Math.max(0, Math.floor(clamp(capacityHours, 0, 1_000_000)));
+  const stock = Math.max(0, Math.min(capacity,
+    Math.floor(clamp(currentStockHours, 0, 1_000_000))
+  ));
+  const addedHours = Math.max(0, Math.min(requested, capacity - stock));
+  return {
+    requestedHours: requested,
+    addedHours,
+    stockAfterHours: stock + addedHours
+  };
+}
