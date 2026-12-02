@@ -1940,6 +1940,24 @@ app.get("/api/businesses", async (request, reply) => {
           .all(business.id) as { id: string; kind: string; amount_cents: number; note: string; created_at: string }[]
       : [];
 
+    const inventory = db.prepare(`SELECT bi.item_id, bi.quantity, bi.updated_at
+      FROM business_inventory bi
+      WHERE bi.business_id = ?
+      ORDER BY bi.item_id`)
+      .all(business.id) as { item_id: string; quantity: number; updated_at: string }[];
+
+    const products = db.prepare(`SELECT bp.item_id, bp.unit_price_cents, bp.is_listed, bp.updated_at,
+        COALESCE(bi.quantity, 0) AS stock
+      FROM business_products bp
+      LEFT JOIN business_inventory bi
+        ON bi.business_id = bp.business_id AND bi.item_id = bp.item_id
+      WHERE bp.business_id = ?
+      ORDER BY bp.item_id`)
+      .all(business.id) as {
+        item_id: string; unit_price_cents: number; is_listed: number;
+        updated_at: string; stock: number;
+      }[];
+
     return {
       id: business.id,
       ownerCharacterId: business.owner_character_id,
@@ -1957,8 +1975,38 @@ app.get("/api/businesses", async (request, reply) => {
       permissions: {
         manageStaff: canManageStaff,
         manageFunds: business.role === "owner",
-        manageBusiness: business.role === "owner"
+        manageBusiness: business.role === "owner",
+        manageStock: business.role === "owner" || business.role === "manager",
+        sellProducts: ["owner", "manager", "cashier"].includes(business.role)
       },
+      inventory: inventory.map((item) => {
+        const definition = findInventoryItem(item.item_id);
+        return {
+          itemId: item.item_id,
+          name: definition?.name ?? item.item_id,
+          category: definition?.category ?? "material",
+          icon: definition?.icon ?? "▦",
+          description: definition?.description ?? "",
+          stackLimit: definition?.stackLimit ?? 100,
+          quantity: item.quantity,
+          updatedAt: item.updated_at
+        };
+      }),
+      products: products.map((product) => {
+        const definition = findInventoryItem(product.item_id);
+        return {
+          itemId: product.item_id,
+          name: definition?.name ?? product.item_id,
+          category: definition?.category ?? "material",
+          icon: definition?.icon ?? "▦",
+          description: definition?.description ?? "",
+          stackLimit: definition?.stackLimit ?? 100,
+          stock: product.stock,
+          unitPriceCents: product.unit_price_cents,
+          listed: Boolean(product.is_listed),
+          updatedAt: product.updated_at
+        };
+      }),
       members: canManageStaff ? members.map((member) => ({
         characterId: member.character_id,
         displayName: member.display_name,
