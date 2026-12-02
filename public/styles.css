@@ -1418,6 +1418,27 @@ input:focus, select:focus { border-color: var(--mint); }
   cursor: pointer;
 }
 .job-task-action:disabled { border-color: var(--line); background: #101b28; color: #75899c; cursor: not-allowed; }
+.preventive-maintenance-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-top: 12px;
+  padding: 15px;
+  border: 1px solid rgba(120,223,189,.2);
+  border-radius: 12px;
+  background: linear-gradient(130deg, rgba(24,62,54,.38), rgba(15,29,43,.9));
+}
+.preventive-maintenance-copy { min-width: 0; }
+.preventive-maintenance-copy .eyebrow { margin-bottom: 5px; color: var(--mint); font-size: 8px; }
+.preventive-maintenance-copy h3 { margin: 0 0 5px; color: #e2eee8; font-size: 13px; }
+.preventive-maintenance-copy p { margin: 0 0 5px; color: #9eb2c1; font-size: 9px; line-height: 1.5; }
+.preventive-maintenance-copy small { color: #9ac6b6; font-size: 9px; line-height: 1.5; }
+#preventive-maintenance-button { max-width: 170px; }
+@media (max-width: 520px) {
+  .preventive-maintenance-panel { align-items: stretch; flex-direction: column; }
+  #preventive-maintenance-button { max-width: none; width: 100%; }
+}
 @media (max-width: 760px) {
   .job-task-list { grid-template-columns: 1fr; }
 }
