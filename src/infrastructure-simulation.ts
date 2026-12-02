@@ -83,6 +83,18 @@ function ensureProvinceTopologyRows(provinceId: string, timestamp: string) {
     VALUES (?, ?, 480, 720, ?)`)
     .run(province.id, "Depósito energético provincial · " + province.name, timestamp);
 
+  if (province.id === "matanzas") {
+    const terminalLocality = province.localities.find((item) => item.id === "matanzas-ciudad")
+      ?? province.localities[0];
+    if (terminalLocality) {
+      db.prepare(`INSERT OR IGNORE INTO national_fuel_terminals
+        (id, province_id, locality_id, terminal_name, stock_hours, capacity_hours, updated_at)
+        VALUES ('terminal-importacion-matanzas', ?, ?, ?, 6000, 12000, ?)`)
+        .run(province.id, terminalLocality.id,
+          "Terminal nacional de importación de combustible · Matanzas", timestamp);
+    }
+  }
+
   const telecom = createProvinceTelecomProfile(province.id, province.name, province.localities.length);
   db.prepare(`INSERT OR IGNORE INTO province_telecom_networks
     (province_id, provider_name, backbone_name, capacity_gbps, latency_floor_ms,
