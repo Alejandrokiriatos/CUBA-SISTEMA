@@ -401,6 +401,12 @@ test("two accounts share server-managed presence, travel and phone charging rule
     idempotencyKey: "alice-market-offline-0001"
   });
   assert.equal(blockedMarketPurchase.statusCode, 503);
+  const blockedAtmOperation = await request("POST", "/api/atm/operate", alice.cookie, {
+    operation: "deposit",
+    amountCents: 1000,
+    idempotencyKey: "alice-atm-offline-0001"
+  });
+  assert.equal(blockedAtmOperation.statusCode, 503);
 
   const restoreMarketNetwork = await app.inject({
     method: "POST",
@@ -449,6 +455,64 @@ test("two accounts share server-managed presence, travel and phone charging rule
     .find((item: { id: string }) => item.id === "agua-embotellada");
   assert.equal(restockedWater.stock, 128);
   assert.equal(restockedWater.unitPriceCents, 1500);
+
+  // ATM cash/bank conversions are atomic, location-aware and idempotent.
+  db.prepare("UPDATE player_wallets SET cash_cents = 5000 WHERE character_id = ?").run(aliceId);
+  const atmStatus = await request("GET", "/api/atm", alice.cookie);
+  assert.equal(atmStatus.statusCode, 200);
+  assert.equal(atmStatus.json().available, true);
+  assert.match(atmStatus.json().atm.name, /Centro Habana/);
+
+  const depositPayload = {
+    operation: "deposit",
+    amountCents: 2000,
+    idempotencyKey: "alice-atm-deposit-0001"
+  };
+  const deposit = await request("POST", "/api/atm/operate", alice.cookie, depositPayload);
+  assert.equal(deposit.statusCode, 201, deposit.body);
+  assert.equal(deposit.json().cashCents, 3000);
+  assert.equal(deposit.json().bankCents, 7100);
+
+  const depositAgain = await request("POST", "/api/atm/operate", alice.cookie, depositPayload);
+  assert.equal(depositAgain.statusCode, 200);
+  assert.equal(depositAgain.json().replayed, true);
+  assert.equal(depositAgain.json().cashCents, 3000);
+  assert.equal(depositAgain.json().bankCents, 7100);
+
+  const withdrawPayload = {
+    operation: "withdraw",
+    amountCents: 1000,
+    idempotencyKey: "alice-atm-withdraw-0001"
+  };
+  const withdraw = await request("POST", "/api/atm/operate", alice.cookie, withdrawPayload);
+  assert.equal(withdraw.statusCode, 201, withdraw.body);
+  assert.equal(withdraw.json().cashCents, 4000);
+  assert.equal(withdraw.json().bankCents, 6100);
+
+  const withdrawAgain = await request("POST", "/api/atm/operate", alice.cookie, withdrawPayload);
+  assert.equal(withdrawAgain.statusCode, 200);
+  assert.equal(withdrawAgain.json().replayed, true);
+  assert.equal(withdrawAgain.json().bankCents, 6100);
+
+  const insufficientCashDeposit = await request("POST", "/api/atm/operate", alice.cookie, {
+    operation: "deposit",
+    amountCents: 5000,
+    idempotencyKey: "alice-atm-insufficient-cash-0001"
+  });
+  assert.equal(insufficientCashDeposit.statusCode, 409);
+
+  const insufficientBankWithdraw = await request("POST", "/api/atm/operate", alice.cookie, {
+    operation: "withdraw",
+    amountCents: 7000,
+    idempotencyKey: "alice-atm-insufficient-bank-0001"
+  });
+  assert.equal(insufficientBankWithdraw.statusCode, 409);
+
+  const atmLedger = await request("GET", "/api/economy", alice.cookie);
+  assert.equal(atmLedger.json().cashCents, 4000);
+  assert.equal(atmLedger.json().bankCents, 6100);
+  assert.equal(atmLedger.json().transactions.filter((item: { kind: string }) => item.kind === "deposit").length, 1);
+  assert.equal(atmLedger.json().transactions.filter((item: { kind: string }) => item.kind === "withdraw").length, 1);
 
   // Job applications are stored and only the protected employer review can activate a position.
   const aliceJobApplication = await request("POST", "/api/jobs/apply", alice.cookie, {
@@ -545,7 +609,7 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const repeatShiftEnd = await request("POST", "/api/jobs/shift/end", alice.cookie);
   assert.equal(repeatShiftEnd.statusCode, 409);
   const walletAfterPayroll = await request("GET", "/api/economy", alice.cookie);
-  assert.equal(walletAfterPayroll.json().bankCents, 10_350);
+  assert.equal(walletAfterPayroll.json().bankCents, 11_350);
   const jobsAfterShift = await request("GET", "/api/jobs", alice.cookie);
   assert.equal(jobsAfterShift.json().activeShift, null);
 
