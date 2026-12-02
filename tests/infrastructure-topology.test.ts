@@ -157,3 +157,40 @@ test("fuel depot restocking respects shipment limits and storage capacity", () =
   assert.equal(full.addedHours, 0);
   assert.equal(full.stockAfterHours, 720);
 });
+
+
+test("national terminal loading is bounded by available stock and truck capacity", () => {
+  const fullLoad = calculateTerminalFuelLoad(24, 500);
+  assert.deepEqual(fullLoad, {
+    movedHours: 24,
+    sourceRemainingHours: 476,
+    destinationStockHours: 24
+  });
+
+  const shortage = calculateTerminalFuelLoad(24, 7);
+  assert.equal(shortage.movedHours, 7);
+  assert.equal(shortage.sourceRemainingHours, 0);
+
+  const alreadyLoaded = calculateTerminalFuelLoad(20, 100, 18, 24);
+  assert.equal(alreadyLoaded.movedHours, 6);
+  assert.equal(alreadyLoaded.destinationStockHours, 24);
+
+  const emptyTerminal = calculateTerminalFuelLoad(24, 0);
+  assert.equal(emptyTerminal.movedHours, 0);
+});
+
+test("truck cargo unload is bounded by the provincial depot's available storage", () => {
+  const normal = calculateDepotFuelUnload(24, 300, 720);
+  assert.equal(normal.movedHours, 24);
+  assert.equal(normal.sourceRemainingHours, 0);
+  assert.equal(normal.destinationStockHours, 324);
+
+  const nearlyFull = calculateDepotFuelUnload(24, 715, 720);
+  assert.equal(nearlyFull.movedHours, 5);
+  assert.equal(nearlyFull.sourceRemainingHours, 19);
+  assert.equal(nearlyFull.destinationStockHours, 720);
+
+  const fullDepot = calculateDepotFuelUnload(24, 720, 720);
+  assert.equal(fullDepot.movedHours, 0);
+  assert.equal(fullDepot.sourceRemainingHours, 24);
+});
