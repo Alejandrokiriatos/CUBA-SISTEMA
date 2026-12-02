@@ -24,6 +24,18 @@ npm start
 
 La base SQLite local se crea en `data/cuba-sistema.sqlite`. Se puede cambiar mediante la variable de entorno `DATABASE_PATH`.
 
+### Variables de entorno administrativas
+
+Consulta `.env.example`. El servidor no carga ese archivo automáticamente: configura las variables en tu terminal o plataforma de despliegue.
+
+Para activar las operaciones protegidas de administración, genera un secreto aleatorio y define `WORLD_ADMIN_TOKEN`. En PowerShell:
+```powershell
+$env:WORLD_ADMIN_TOKEN = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+npm run dev
+```
+
+No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las rutas administrativas permanecen desactivadas.
+
 ## Funciones conectadas actualmente
 
 - Registro, inicio y cierre de sesión.
