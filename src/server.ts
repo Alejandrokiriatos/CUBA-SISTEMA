@@ -749,8 +749,11 @@ app.get("/api/jobs/tasks", async (request, reply) => {
 
   const employment = db.prepare("SELECT company_id, job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
     .get(session.character.id) as { company_id: string; job_id: string } | undefined;
-  const shift = db.prepare("SELECT id, job_id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
-    .get(session.character.id) as { id: string; job_id: string } | undefined;
+  const shift = db.prepare("SELECT id, job_id, started_at FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { id: string; job_id: string; started_at: string } | undefined;
+  const shiftElapsedSeconds = shift
+    ? Math.max(0, Math.floor((Date.now() - new Date(shift.started_at).getTime()) / 1000))
+    : 0;
 
   const rows = db.prepare(`SELECT id, province_id, locality_id, service_type, title, description,
       required_work, completed_work, status, created_at
@@ -776,7 +779,8 @@ app.get("/api/jobs/tasks", async (request, reply) => {
         ? Boolean(db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?")
             .get(shift.id))
         : false;
-      const canContribute = Boolean(shift) && matchingJob && !contributed && travel.status !== "in_transit";
+      const canContribute = Boolean(shift) && matchingJob && !contributed
+        && shiftElapsedSeconds >= 60 && travel.status !== "in_transit";
       const reason = travel.status === "in_transit"
         ? "No puedes trabajar mientras viajas."
         : !employment
@@ -787,7 +791,9 @@ app.get("/api/jobs/tasks", async (request, reply) => {
               ? "Comienza un turno para aportar trabajo."
               : contributed
                 ? "Ya has contribuido durante este turno."
-                : "Puedes aportar un punto de trabajo.";
+                : shiftElapsedSeconds < 60
+                  ? "Completa al menos un minuto de turno para aportar."
+                  : "Puedes aportar un punto de trabajo.";
       return {
         id: incident.id,
         serviceType: incident.service_type,
