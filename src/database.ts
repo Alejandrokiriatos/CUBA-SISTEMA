@@ -137,3 +137,31 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_messages_inbox
     ON player_messages(recipient_character_id, read_at, sent_at);
 `);
+
+
+// Privacy, anti-abuse and moderation foundations for player-to-player communication.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_blocks (
+    blocker_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    blocked_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (blocker_character_id, blocked_character_id),
+    CHECK (blocker_character_id <> blocked_character_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_player_blocks_target
+    ON player_blocks(blocked_character_id);
+
+  CREATE TABLE IF NOT EXISTS player_reports (
+    id TEXT PRIMARY KEY,
+    reporter_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    reported_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    reason TEXT NOT NULL CHECK (reason IN ('spam', 'harassment', 'impersonation', 'cheating', 'other')),
+    description TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending', 'reviewing', 'resolved', 'dismissed')),
+    CHECK (reporter_character_id <> reported_character_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_player_reports_status_created
+    ON player_reports(status, created_at);
+`);
