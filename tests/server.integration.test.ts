@@ -885,6 +885,10 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const businessAfterPosSale = await request("GET", "/api/businesses", alice.cookie);
   assert.equal(businessAfterPosSale.json().businesses[0].balanceCents, 6200);
   assert.equal(businessAfterPosSale.json().businesses[0].transactions.filter((item: { kind: string }) => item.kind === "sale").length, 1);
+  const cashierSalesHistory = await request("GET", "/api/businesses", bob.cookie);
+  assert.equal(cashierSalesHistory.json().businesses[0].role, "cashier");
+  assert.equal(cashierSalesHistory.json().businesses[0].transactions.length, 1);
+  assert.equal(cashierSalesHistory.json().businesses[0].transactions[0].kind, "sale");
 
   const cashierCannotBuyOwnBusinessStock = await request(
     "POST",
