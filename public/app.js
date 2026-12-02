@@ -3400,6 +3400,20 @@ function startPresenceStream() {
     renderPresence({ scope: "locality", onlineCount: 0, players: [] });
     $("#presence-state").textContent = "Sin internet";
     $("#presence-note").textContent = presenceStreamReason;
+    if (!$("#screen-services").classList.contains("hidden")) loadInfrastructureDetails();
+    else loadServices();
+  });
+
+  stream.addEventListener("services", () => {
+    if (presenceEventSource !== stream || gamePanel.classList.contains("hidden")) return;
+    if (!$("#screen-services").classList.contains("hidden")) loadInfrastructureDetails();
+    else loadServices();
+  });
+
+  stream.addEventListener("alerts", () => {
+    if (presenceEventSource !== stream || gamePanel.classList.contains("hidden")) return;
+    if (!$("#screen-services").classList.contains("hidden")) loadServiceAlerts();
+    if (!$("#screen-jobs").classList.contains("hidden")) loadJobs();
   });
 
   stream.onopen = () => {
