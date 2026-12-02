@@ -2374,3 +2374,72 @@ input:focus, select:focus { border-color: var(--mint); }
   .national-province-card summary { align-items: flex-start; }
   .national-province-counts { max-width: 48%; }
 }
+
+
+.fuel-logistics-panel {
+  margin-top: 16px;
+  padding: 17px;
+  border: 1px solid rgba(120,223,189,.2);
+  border-radius: 14px;
+  background: linear-gradient(140deg, rgba(22,54,51,.34), rgba(13,24,37,.9));
+}
+.fuel-logistics-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  gap: 8px;
+  margin: 13px 0;
+}
+.fuel-logistics-stats article {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid rgba(120,223,189,.12);
+  border-radius: 10px;
+  background: rgba(8,19,29,.46);
+}
+.fuel-logistics-stats span {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.4;
+}
+.fuel-logistics-stats strong { color: #d7eee4; font-size: 16px; }
+.fuel-delivery-form { display: grid; gap: 8px; }
+.fuel-delivery-form label { color: #c3d2e0; font-size: 10px; font-weight: 700; }
+.fuel-delivery-controls {
+  display: grid;
+  grid-template-columns: minmax(90px,130px) minmax(0,1fr);
+  align-items: stretch;
+  gap: 9px;
+}
+.fuel-delivery-controls input {
+  width: 100%;
+  min-width: 0;
+  min-height: 45px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0c1724;
+  color: var(--text);
+  font: inherit;
+}
+.fuel-delivery-controls .primary-button {
+  min-height: 45px;
+  margin: 0;
+}
+.fuel-delivery-controls .primary-button:disabled {
+  opacity: .48;
+  cursor: not-allowed;
+}
+.fuel-logistics-reason {
+  margin: 10px 0 0;
+  color: #a9bacb;
+  font-size: 10px;
+  line-height: 1.55;
+}
+#fuel-logistics-feedback { min-height: 16px; margin: 7px 0 0; }
+@media (max-width: 520px) {
+  .fuel-logistics-stats { grid-template-columns: 1fr; }
+  .fuel-delivery-controls { grid-template-columns: 90px minmax(0,1fr); }
+  .fuel-delivery-controls .primary-button { justify-content: center; padding-inline: 8px; font-size: 10px; }
+}
