@@ -64,7 +64,7 @@ async function checkServer() {
 }
 
 function setScreen(name) {
-  const available = ["home", "phone", "map", "chat", "inventory", "profile"];
+  const available = ["home", "phone", "map", "jobs", "chat", "inventory", "profile"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
   $(".nav-button[data-screen]").forEach((button) => {
@@ -74,6 +74,7 @@ function setScreen(name) {
     else button.removeAttribute("aria-current");
   });
   if (name === "chat") loadContacts();
+  if (name === "jobs") loadJobs();
   if (name === "inventory") {
     loadContacts();
     loadEconomy();
@@ -102,7 +103,7 @@ async function enterGame(session) {
   gamePanel.classList.remove("hidden");
   setScreen("home");
   updateCitizen(session);
-  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts(), loadEconomy(), loadInventory()]);
+  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts(), loadEconomy(), loadInventory(), loadJobs()]);
 }
 
 function setAuthMode(mode) {
@@ -1058,6 +1059,12 @@ const phoneApps = {
     description: "Consulta tu dinero y realiza transferencias seguras.",
     info: "El saldo y los movimientos se guardan en el servidor. Puedes transferir a los ciudadanos de tu agenda; cada operación se procesa una sola vez."
   },
+  jobs: {
+    title: "Empleo",
+    symbol: "▣",
+    description: "Busca vacantes y consulta tus solicitudes en las empresas públicas.",
+    info: "Las solicitudes se guardan en el servidor. La aprobación y la incorporación al puesto se reflejan en tu perfil laboral."
+  },
   settings: {
     title: "Ajustes",
     symbol: "⚙",
@@ -1075,10 +1082,11 @@ function renderPhoneApp(name) {
   $("#phone-app-info").textContent = name === "settings"
     ? "Modelo: " + phoneState.model.name + "\nBatería: " + Math.round(phoneState.batteryPercent) + "%\nEstado: " + (phoneState.poweredOn ? "encendido" : "apagado") + "\nLa energía y la cobertura serán sistemas independientes."
     : app.info;
-  $("#phone-app-launch-chat").classList.toggle("hidden", !["contacts", "messages", "bank"].includes(name));
+  $("#phone-app-launch-chat").classList.toggle("hidden", !["contacts", "messages", "bank", "jobs"].includes(name));
   $("#phone-app-launch-chat").textContent = name === "contacts"
     ? "Abrir agenda de contactos"
-    : name === "bank" ? "Abrir banco" : "Abrir mensajes";
+    : name === "bank" ? "Abrir banco"
+      : name === "jobs" ? "Abrir empleo" : "Abrir mensajes";
   $("#phone-app-power").classList.toggle("hidden", name !== "settings");
   $("#phone-app-power").textContent = phoneState.poweredOn ? "Apagar teléfono" : "Encender teléfono";
   $("#phone-app-screen").classList.remove("hidden");
@@ -1107,7 +1115,8 @@ $("#phone-app-back").addEventListener("click", () => {
 });
 
 $("#phone-app-launch-chat").addEventListener("click", () => {
-  const targetScreen = activePhoneApp === "bank" ? "inventory" : "chat";
+  const targetScreen = activePhoneApp === "bank" ? "inventory"
+    : activePhoneApp === "jobs" ? "jobs" : "chat";
   activePhoneApp = null;
   renderPhone();
   setScreen(targetScreen);
