@@ -159,6 +159,10 @@ test("fuel depot restocking respects shipment limits and storage capacity", () =
   const full = calculateFuelDepotRestock(24, 720, 720);
   assert.equal(full.addedHours, 0);
   assert.equal(full.stockAfterHours, 720);
+
+  const nationalImport = calculateFuelDepotRestock(2400, 6000, 12000);
+  assert.equal(nationalImport.addedHours, 2400);
+  assert.equal(nationalImport.stockAfterHours, 8400);
 });
 
 
