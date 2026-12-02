@@ -328,11 +328,22 @@ function getLocalityInfrastructure(provinceId: string, localityId: string): Loca
 }
 
 const LOCAL_ATM_LOCATIONS = [
-  {
-    provinceId: "la-habana",
-    localityId: "centro-habana",
-    name: "Cajero Banco Metropolitano · Centro Habana"
-  }
+  { provinceId: "pinar-del-rio", localityId: "pinar-del-rio-ciudad", name: "Cajero Provincial · Pinar del Río" },
+  { provinceId: "artemisa", localityId: "artemisa-ciudad", name: "Cajero Provincial · Artemisa" },
+  { provinceId: "la-habana", localityId: "centro-habana", name: "Cajero Banco Metropolitano · Centro Habana" },
+  { provinceId: "mayabeque", localityId: "san-jose-lajas", name: "Cajero Provincial · San José de las Lajas" },
+  { provinceId: "matanzas", localityId: "matanzas-ciudad", name: "Cajero Provincial · Matanzas" },
+  { provinceId: "cienfuegos", localityId: "cienfuegos-ciudad", name: "Cajero Provincial · Cienfuegos" },
+  { provinceId: "villa-clara", localityId: "santa-clara", name: "Cajero Provincial · Santa Clara" },
+  { provinceId: "sancti-spiritus", localityId: "sancti-spiritus-ciudad", name: "Cajero Provincial · Sancti Spíritus" },
+  { provinceId: "ciego-de-avila", localityId: "ciego-avila-ciudad", name: "Cajero Provincial · Ciego de Ávila" },
+  { provinceId: "camaguey", localityId: "camaguey-ciudad", name: "Cajero Provincial · Camagüey" },
+  { provinceId: "las-tunas", localityId: "las-tunas-ciudad", name: "Cajero Provincial · Las Tunas" },
+  { provinceId: "holguin", localityId: "holguin-ciudad", name: "Cajero Provincial · Holguín" },
+  { provinceId: "granma", localityId: "bayamo", name: "Cajero Provincial · Bayamo" },
+  { provinceId: "santiago-de-cuba", localityId: "santiago-ciudad", name: "Cajero Provincial · Santiago de Cuba" },
+  { provinceId: "guantanamo", localityId: "guantanamo-ciudad", name: "Cajero Provincial · Guantánamo" },
+  { provinceId: "isla-de-la-juventud", localityId: "nueva-gerona", name: "Cajero Municipal · Nueva Gerona" }
 ];
 
 function findLocalAtm(provinceId: string, localityId: string) {
