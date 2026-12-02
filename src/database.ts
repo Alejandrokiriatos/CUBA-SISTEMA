@@ -93,3 +93,18 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 `);
+
+
+// Shared locality services are the first authoritative layer for electricity
+// and mobile-network outages. Missing records start with both services online.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS locality_infrastructure (
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    electricity_available INTEGER NOT NULL DEFAULT 1,
+    mobile_network_available INTEGER NOT NULL DEFAULT 1,
+    outage_reason TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (province_id, locality_id)
+  );
+`);
