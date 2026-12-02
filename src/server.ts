@@ -362,6 +362,7 @@ app.get("/api/world/infrastructure-overview", async (request, reply) => {
         electricityAvailable: Boolean(services.electricity_available),
         electricityStabilityPercent: services.electricity_stability_percent,
         gridHealthPercent: services.grid_health_percent,
+        mobileNetworkAvailable: Boolean(services.mobile_network_available),
         internetAvailable: Boolean(services.internet_available),
         internetQualityPercent: services.internet_quality_percent,
         networkMode: services.network_mode,
