@@ -77,13 +77,16 @@ La ruta administrativa `POST /api/admin/locality-services` solo se habilita cuan
 La aplicación tiene:
 - Acceso y creación de cuenta.
 - Panel de inicio con ubicación, dispositivo, servidor, electricidad y red móvil.
-- Navegación inferior: Inicio, Teléfono, Chat, Mapa, Inventario y Perfil.
-- Teléfono virtual con bloqueo, inicio, Ajustes, estado de batería y control del cargador.
+- Navegación principal: Inicio, Teléfono, Chat, Mapa, Mercado, Empleo, Economía y Perfil.
+- Teléfono virtual con bloqueo, inicio, Ajustes, batería, cargador y accesos a comunicaciones, tienda y empleo.
 - Explorador de regiones/provincias, selección de localidades y estado del viaje.
 - Panel de presencia de ciudadanos por localidad.
+- Mercado local con búsqueda, filtros por tienda, existencias compartidas y recibos.
+- Panel de empleo con vacantes, solicitudes, turnos y tareas de reparación.
+- Economía con saldos, transferencias, inventario y entregas de objetos.
 - Perfil con cambio de nombre y cierre de sesión.
 
-Chat e Inventario muestran su estado de preparación; el inventario físico de objetos aún no tiene operaciones reales.
+Chat, mercado, empleo, banco e inventario ya tienen operaciones conectadas al servidor, aunque cada módulo sigue siendo parcial.
 
 ### Mensajería directa — etapa 5, parcial
 - Agenda de contactos persistente entre cuentas.
@@ -147,6 +150,20 @@ Chat e Inventario muestran su estado de preparación; el inventario físico de o
 
 **Pendiente:** tareas laborales con variedad de objetivos, formación/certificados, ascensos, turnos de NPC y efectos del trabajo sobre comercios y transporte. La duración acelerada, los tres puntos de reparación y el salario mensual son reglas provisionales del prototipo y deberán balancearse.
 
+### Mercado local y abastecimiento — etapa 8, parcial
+- Catálogo inicial de tiendas de barrio, farmacia comunitaria y ferretería.
+- Productos disponibles: agua, pan, botiquín, kit de herramientas y material de reparación.
+- Existencias iniciales guardadas por provincia y localidad; todos los ciudadanos de la misma localidad consultan el mismo stock.
+- Precios por unidad expresados en centavos CUP y guardados junto al stock local.
+- Búsqueda de productos, filtro por tienda, cantidades disponibles y recibos recientes.
+- Compra desde la cuenta bancaria: el servidor verifica que el jugador no esté viajando, que tenga el teléfono encendido, batería y red móvil.
+- En una sola transacción el servidor descuenta el saldo, reduce el stock y añade los objetos al inventario.
+- Claves de idempotencia para evitar cobros o entregas duplicadas al repetir una compra.
+- Límite inicial de diez compras por minuto y validación de pila disponible del inventario.
+- Reposición de existencias y ajuste de precios mediante una ruta administrativa protegida por `WORLD_ADMIN_TOKEN`.
+
+**Pendiente:** proveedores y almacenes centrales, reposición automática, entregas entre localidades, ventas de jugadores, negocios privados que administren tiendas y pago en efectivo. Las existencias iniciales y los precios actuales son datos de prototipo, todavía no simulan una cadena de abastecimiento nacional.
+
 ## Pruebas y verificación
 
 El flujo de CI de GitHub ejecuta:
@@ -172,9 +189,9 @@ No es todavía un servidor público escalable. No se ha migrado a PostgreSQL ni 
 ## Próximos bloques recomendados
 
 1. Completar economía personal: efectivo, cajeros, pagos y protecciones adicionales de transacciones.
-2. Construir el inventario físico y conectarlo a las compras/ventas.
+2. Completar inventario: uso de consumibles, efectivo, depósitos/retiros y pagos en comercios.
 3. Construir el mapa geográfico real con límites y destinos validados.
 4. Incorporar WebSocket para mensajería/presencia y después posición/movimiento compartido.
-5. Continuar con empleo, salarios, empresas y economía provincial compartida.
+5. Iniciar etapa 9: negocios privados, permisos, empleados, roles, presupuestos y caja empresarial.
 
 **Regla de avance:** cada función nueva debe conectar interfaz → API → validación del servidor → persistencia → actualización visible, y tener una prueba que cubra su comportamiento principal.
