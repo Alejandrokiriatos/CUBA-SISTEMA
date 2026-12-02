@@ -124,11 +124,24 @@ Chat e Inventario muestran su estado de preparación; el inventario físico de o
 
 **Pendiente:** efectivo utilizable, depósitos/retiros, cajeros, pagos en comercios, uso real de consumibles, equipamiento de herramientas, almacenamiento/cajas, mercado y compras a NPC/jugadores. El saldo y los objetos iniciales se asignan desde las herramientas administrativas; aún no existe un sistema jugable de salarios o recompensas.
 
+### Reclutamiento y empleo público — etapa 7, parcial
+- Catálogo inicial de cuatro empresas públicas ficticias: electricidad, telecomunicaciones, comercio/abastecimiento y transporte.
+- Una vacante inicial por empresa, con salario mensual de referencia, horario, descripción y requisitos.
+- Solicitud de empleo persistente por personaje.
+- Una solicitud pendiente como máximo por ciudadano y un solo empleo activo.
+- Revisión administrativa protegida por `WORLD_ADMIN_TOKEN`: aprobar o rechazar solicitudes.
+- Aprobación crea la relación laboral activa; rechazo queda en el historial.
+- Renuncia voluntaria desde la interfaz.
+- La interfaz muestra situación laboral, vacantes, plazas, solicitudes y resultado de revisión.
+- Acceso a Empleo desde el menú principal, accesos rápidos y aplicación del teléfono.
+
+**Pendiente:** turnos y fichaje, tareas laborales, cursos/certificados, nómina real, ascensos y efectos efectivos del trabajo sobre electricidad, telecomunicaciones, comercios y transporte. Los salarios mostrados son referencias; todavía no se pagan automáticamente.
+
 ## Pruebas y verificación
 
 El flujo de CI de GitHub ejecuta:
 1. Pruebas unitarias de catálogo geográfico, búsqueda de localidades, duración de viaje y reglas de batería/carga.
-2. Prueba de integración con dos cuentas: presencia, viajes, batería/carga, apagones, contactos, mensajes, bloqueos/reportes, saldos, transferencias bancarias, inventario y entrega local de objetos.
+2. Prueba de integración con dos cuentas: presencia, viajes, batería/carga, apagones, contactos, mensajes, bloqueos/reportes, saldos, transferencias bancarias, inventario, entrega local de objetos y ciclo de solicitudes de empleo.
 3. Comprobación de sintaxis de `public/app.js` y `public/sw.js`.
 4. Lectura del manifest como JSON válido.
 5. Typecheck de TypeScript.
