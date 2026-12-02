@@ -3,6 +3,7 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 
 let authMode = "login";
 let worldCatalog = [];
+let activeRegion = "occidente";
 let phoneState = null;
 let phoneUnlocked = false;
 let activePhoneApp = null;
@@ -144,7 +145,9 @@ async function loadWorld() {
   provinceSelect.value = worldCatalog.some((item) => item.id === location.province.id)
     ? location.province.id
     : (previousProvince || worldCatalog[0]?.id || "");
+  activeRegion = worldCatalog.find((item) => item.id === provinceSelect.value)?.region || "occidente";
   renderLocalities(location.locality.id);
+  renderProvinceNavigator();
   const label = location.locality.name + " · " + location.province.name;
   $("#current-location").textContent = label;
   $("#top-player-location").textContent = label;
@@ -170,7 +173,61 @@ function renderLocalities(selected = "") {
   if (selected && province.localities.some((item) => item.id === selected)) select.value = selected;
 }
 
-$("#province-select").addEventListener("change", () => renderLocalities());
+const REGION_NAMES = {
+  occidente: "Occidente",
+  centro: "Centro",
+  oriente: "Oriente"
+};
+
+function renderProvinceNavigator() {
+  const regions = ["occidente", "centro", "oriente"];
+  const regionTabs = $("#region-tabs");
+  regionTabs.replaceChildren();
+
+  for (const region of regions) {
+    const provinces = worldCatalog.filter((item) => item.region === region);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "region-tab" + (activeRegion === region ? " active" : "");
+    button.setAttribute("aria-pressed", String(activeRegion === region));
+    button.textContent = REGION_NAMES[region] + " · " + provinces.length;
+    button.addEventListener("click", () => {
+      activeRegion = region;
+      renderProvinceNavigator();
+    });
+    regionTabs.append(button);
+  }
+
+  $("#province-count").textContent = worldCatalog.length + " territorios";
+  const list = $("#province-list");
+  list.replaceChildren();
+  const provinces = worldCatalog.filter((item) => item.region === activeRegion);
+
+  for (const province of provinces) {
+    const airportCount = province.localities.filter((item) => item.airport).length;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "province-card" + ($("#province-select").value === province.id ? " selected" : "");
+    button.setAttribute("aria-pressed", String($("#province-select").value === province.id));
+    const name = document.createElement("strong");
+    name.textContent = province.name;
+    const detail = document.createElement("small");
+    detail.textContent = province.localities.length + " destinos" + (airportCount ? " · " + airportCount + " aeropuerto(s)" : "");
+    button.append(name, detail);
+    button.addEventListener("click", () => {
+      $("#province-select").value = province.id;
+      renderLocalities();
+      renderProvinceNavigator();
+    });
+    list.append(button);
+  }
+}
+
+$("#province-select").addEventListener("change", () => {
+  activeRegion = worldCatalog.find((item) => item.id === $("#province-select").value)?.region || activeRegion;
+  renderLocalities();
+  renderProvinceNavigator();
+});
 
 $("#start-travel").addEventListener("click", async () => {
   const button = $("#start-travel");
