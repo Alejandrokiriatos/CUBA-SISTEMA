@@ -385,7 +385,7 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 - El panel muestra incidencias activas y reparaciones recientes de la localidad, con progreso y estado restaurado/en curso/pendiente.
 - El panel de logística energética muestra las últimas entregas de combustible realizadas por transportistas de esa provincia, con nombre del ciudadano, cantidad y hora.
 - Cada incidencia abierta permite saltar a Empleo para consultar las tareas; la autorización real para reparar sigue validándose en el servidor.
-- La caché PWA se actualiza al cambiar la interfaz; esta rama usa la versión v15 tras incorporar el consumo eléctrico de la actividad económica.
+- La caché PWA se actualiza al cambiar la interfaz; esta rama usa la versión v16 tras conectar negocios y jugadores también al consumo de datos.
 
 
 
@@ -468,3 +468,14 @@ La demanda eléctrica provincial ya no depende únicamente de una carga base y d
 - Cerrar un negocio o perder presencia online reduce ese componente cuando la simulación vuelve a calcular la demanda.
 
 Se añadieron pruebas unitarias para el cálculo y los límites de esta carga económica. Las pruebas están escritas; aún no se han ejecutado mediante `npm test` ni CI.
+
+
+## Actualización 2 de diciembre de 2026 — consumo de internet ligado a la economía
+
+- El tráfico provincial ya no se calcula solo con presencia de jugadores: incorpora los negocios físicos activos, los negocios digitales y las tiendas públicas con stock.
+- Los negocios digitales consumen más capacidad estimada que un comercio físico; cada jugador conectado y cada tienda pública agregan tráfico adicional.
+- La carga resultante se compara con la capacidad Gbps del operador provincial. Cuando supera el umbral seguro, baja la calidad estimada y aumenta la latencia.
+- El panel Servicios muestra cuántos negocios, jugadores y tiendas contribuyen al tráfico de la provincia.
+- La carga es una estimación de simulación y todavía no limita los bytes reales enviados por HTTP.
+
+Se añadieron pruebas unitarias para el cálculo y los límites del tráfico económico. Están escritas, pero no se han ejecutado.
