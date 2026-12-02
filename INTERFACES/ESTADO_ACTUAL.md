@@ -438,3 +438,20 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 
 ### Verificación
 Se añadieron pruebas unitarias para los límites del beneficio de mantenimiento. La ruta, el registro y la interfaz se comprobaron estáticamente; no se han ejecutado aún `npm test`, typecheck, compilación ni pruebas de integración.
+
+
+---
+
+## Actualización 2 de diciembre de 2026 — transporte de combustible desde el terminal nacional
+
+Se completó el tramo previo al abastecimiento de las centrales:
+- Terminal nacional de importación persistente en Matanzas, con stock y capacidad de almacenamiento.
+- El transportista inicia turno en Matanzas y carga hasta 24 horas de combustible en el camión; el servidor descuenta el terminal y registra la operación de forma atómica e idempotente.
+- El conductor termina el turno, viaja al destino y el camión conserva su carga durante el desplazamiento.
+- En la capital de la provincia de destino inicia otro turno y descarga en el depósito local. Si el depósito no tiene espacio para toda la carga, el sobrante permanece en el camión.
+- Desde el depósito abastece la central generadora con la ruta de entrega que ya existía.
+- El panel Servicios muestra existencias del terminal nacional, carga del camión, stock del depósito, reserva de la central y controles contextuales de carga/descarga/abastecimiento.
+- El administrador puede simular nuevas importaciones al terminal mediante POST /api/admin/national-fuel/import; el ciclo de transporte y descarga ya utiliza rutas de jugador.
+- Las tablas conservan carga a bordo, cargas desde el terminal y descargas a depósitos con claves idempotentes y restricción de una operación de cada tipo por turno.
+
+Las pruebas de reglas puras para límites de carga y descarga se han añadido, pero todavía no se han ejecutado. Tampoco se ha hecho typecheck, compilación ni prueba de integración contra SQLite real.
