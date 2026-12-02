@@ -627,7 +627,14 @@ app.get("/api/contacts", async (request, reply) => {
     WHERE pc.owner_character_id = ?
     ORDER BY c.display_name COLLATE NOCASE`)
     .all(cutoff, session.character.id) as
-    { id: string; display_name: string; last_seen: string | null; unread_count: number }[];
+    {
+      id: string;
+      display_name: string;
+      last_seen: string | null;
+      unread_count: number;
+      blocked_by_you: number;
+      blocked_you: number;
+    }[];
 
   return {
     contacts: contacts.map((contact) => ({
