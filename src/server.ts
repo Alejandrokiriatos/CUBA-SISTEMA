@@ -197,15 +197,42 @@ function updatePhoneBattery(characterId: string) {
     phone = db.prepare("SELECT * FROM player_phones WHERE character_id = ?").get(characterId) as typeof phone;
   }
   if (!phone) throw new Error("No se pudo inicializar el teléfono.");
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(characterId) as { province_id: string; locality_id: string } | undefined;
+  const atStarterHome = character?.province_id === "la-habana" && character.locality_id === "centro-habana";
+  const charger = db.prepare("SELECT is_charging FROM player_phone_charging WHERE character_id = ?")
+    .get(characterId) as { is_charging: number } | undefined;
+  let charging = Boolean(charger?.is_charging) && Boolean(atStarterHome);
+
+  if (charger?.is_charging && !atStarterHome) {
+    db.prepare("UPDATE player_phone_charging SET is_charging = 0, updated_at = ? WHERE character_id = ?")
+      .run(now(), characterId);
+    charging = false;
+  }
+
   const lastUpdate = new Date(phone.last_battery_update).getTime();
   const elapsedMinutes = Number.isFinite(lastUpdate)
     ? Math.max(0, (Date.now() - lastUpdate) / 60_000)
     : 0;
-  const remaining = calculateBatteryPercent(phone.battery_percent, elapsedMinutes, Boolean(phone.is_powered_on));
+  const remaining = calculateBatteryPercent(phone.battery_percent, elapsedMinutes, Boolean(phone.is_powered_on), charging);
   const powered = remaining > 0 && phone.is_powered_on ? 1 : 0;
+
   db.prepare("UPDATE player_phones SET battery_percent = ?, last_battery_update = ?, is_powered_on = ? WHERE character_id = ?")
     .run(remaining, now(), powered, characterId);
-  return { ...phone, battery_percent: remaining, is_powered_on: powered };
+
+  return {
+    ...phone,
+    battery_percent: remaining,
+    is_powered_on: powered,
+    is_charging: charging ? 1 : 0,
+    can_charge: Boolean(atStarterHome) && remaining < 100,
+    charge_reason: !atStarterHome
+      ? "Por ahora solo puedes cargar en tu vivienda inicial de Centro Habana."
+      : remaining >= 100
+        ? "La batería ya está al máximo."
+        : "Cargador doméstico disponible."
+  };
 }
 
 function refreshTravel(characterId: string) {
@@ -229,8 +256,44 @@ app.get("/api/phone", async (request, reply) => {
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
   const phone = updatePhoneBattery(session.character.id);
   const model = PHONE_MODELS.find(item => item.id === phone.model_id) ?? PHONE_MODELS[0];
-  return { model, batteryPercent: Math.round(phone.battery_percent * 10) / 10, poweredOn: Boolean(phone.is_powered_on),
-    apps: model.apps, charging: false, note: phone.battery_percent <= 0 ? "Sin batería. Busca un punto de electricidad." : "Batería simulada en tiempo real." };
+  return {
+    model,
+    batteryPercent: Math.round(phone.battery_percent * 10) / 10,
+    poweredOn: Boolean(phone.is_powered_on),
+    apps: model.apps,
+    charging: Boolean(phone.is_charging),
+    canCharge: Boolean(phone.can_charge) || Boolean(phone.is_charging),
+    chargeReason: phone.charge_reason,
+    chargeSource: phone.is_charging ? "Cargador de la vivienda inicial" : null,
+    note: phone.is_charging
+      ? "Cargando: +5% por minuto apagado o +3% encendido."
+      : phone.battery_percent <= 0
+        ? "Sin batería. Conecta el cargador en tu vivienda inicial."
+        : "La batería se consume con el paso del tiempo mientras el dispositivo está encendido."
+  };
+});
+
+app.post<{ Body: { charging?: boolean } }>("/api/phone/charging", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const current = updatePhoneBattery(session.character.id);
+  const enabled = Boolean(request.body?.charging);
+  if (enabled && !current.can_charge && !current.is_charging) {
+    return reply.code(409).send({ error: current.charge_reason });
+  }
+
+  db.prepare(`INSERT INTO player_phone_charging (character_id, is_charging, source_id, updated_at)
+    VALUES (?, ?, 'starter-home', ?)
+    ON CONFLICT(character_id) DO UPDATE SET
+      is_charging = excluded.is_charging,
+      source_id = excluded.source_id,
+      updated_at = excluded.updated_at`)
+    .run(session.character.id, enabled ? 1 : 0, now());
+
+  audit(session.account.id, enabled ? "phone.charging_started" : "phone.charging_stopped");
+  const updated = updatePhoneBattery(session.character.id);
+  return { ok: true, charging: Boolean(updated.is_charging), batteryPercent: Math.round(updated.battery_percent * 10) / 10 };
 });
 
 app.post<{ Body: { poweredOn?: boolean } }>("/api/phone/power", async (request, reply) => {
