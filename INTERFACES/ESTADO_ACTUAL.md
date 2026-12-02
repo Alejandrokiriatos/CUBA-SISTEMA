@@ -392,3 +392,19 @@ Se añadieron pruebas unitarias para despacho, reserva de combustible, desgaste 
 - Filtros para Occidente, Centro y Oriente, con disponibilidad de electricidad e internet por localidad.
 - Cada provincia muestra su central, reserva de combustible, operador y salud de fibra; al desplegarla se ven las localidades con sus estados y motivos de interrupción.
 - El resumen se obtiene desde `GET /api/world/infrastructure-overview`, calculado por el servidor con el estado compartido de las localidades.
+
+
+---
+
+## Actualización 2 de diciembre de 2026 — logística de combustible operada por jugadores
+
+- Se añadió la empresa pública ficticia Logística Energética Provincial y el puesto Transportista de combustible.
+- Cada provincia tiene un depósito con existencias persistentes y una central con reserva/capacidad propias.
+- El transportista debe viajar a la capital de su provincia, iniciar turno, completar al menos un minuto y entregar una carga de hasta 24 horas de reserva.
+- Cada turno permite una sola entrega. La transacción descuenta existencias del depósito y suma combustible a la central en una única operación; las claves de idempotencia y una restricción por turno impiden duplicados.
+- La carga se limita automáticamente por el combustible disponible y por el espacio restante de la central.
+- Cuando no queda combustible, los operarios eléctricos no pueden cerrar averías de suministro hasta que se complete una entrega.
+- La pantalla Servicios muestra stock del depósito, reserva de la central, capacidad de carga y el formulario de entrega. El servidor valida empleo, turno, tiempo mínimo, ubicación y capacidad.
+- La reposición administrativa sigue disponible como herramienta de pruebas; la ruta normal de juego ya permite abastecimiento por jugadores.
+- Se añadieron pruebas unitarias de cálculo de entrega, stock y límite de capacidad. No se han ejecutado aún; tampoco typecheck, compilación ni pruebas de integración.
+
