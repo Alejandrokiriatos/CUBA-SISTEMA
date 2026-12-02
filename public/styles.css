@@ -872,3 +872,26 @@ input:focus, select:focus { border-color: var(--mint); }
   .chat-compose .primary-button { justify-content: center; }
   .chat-compose .primary-button span { display: none; }
 }
+
+
+.game-nav .nav-button { position: relative; }
+.nav-badge {
+  position: absolute;
+  top: 4px;
+  right: max(4px, calc(50% - 24px));
+  min-width: 17px;
+  min-height: 17px;
+  display: grid;
+  place-items: center;
+  padding: 1px 4px;
+  border: 2px solid #0e1927;
+  border-radius: 999px;
+  background: #e58b77;
+  color: #1b1010;
+  font-size: 8px;
+  font-weight: 900;
+  line-height: 1;
+}
+@media (max-width: 520px) {
+  .nav-badge { top: 1px; right: 9px; min-width: 15px; min-height: 15px; font-size: 7px; }
+}
