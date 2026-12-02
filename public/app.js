@@ -311,6 +311,35 @@ async function loadFuelLogistics() {
     setInfrastructureText("fuel-delivery-capacity",
       Math.max(0, Math.floor(data.maxDeliveryHours ?? 0)) + " h por entrega");
 
+    const history = $("#fuel-delivery-history");
+    if (history) {
+      history.replaceChildren();
+      const deliveries = Array.isArray(data.recentDeliveries) ? data.recentDeliveries : [];
+      if (!deliveries.length) {
+        const empty = document.createElement("p");
+        empty.className = "presence-empty";
+        empty.textContent = "Todavía no hay entregas registradas en esta provincia.";
+        history.append(empty);
+      } else {
+        deliveries.forEach((delivery) => {
+          const row = document.createElement("div");
+          row.className = "fuel-delivery-history-item";
+          const identity = document.createElement("span");
+          identity.className = "fuel-delivery-history-name";
+          identity.textContent = delivery.characterName || "Transportista";
+          const detail = document.createElement("span");
+          detail.className = "fuel-delivery-history-detail";
+          const date = new Date(delivery.deliveredAt);
+          const dateText = Number.isFinite(date.getTime())
+            ? date.toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+            : "Fecha no disponible";
+          detail.textContent = "+" + (delivery.fuelHours ?? 0) + " h · " + dateText;
+          row.append(identity, detail);
+          history.append(row);
+        });
+      }
+    }
+
     const input = $("#fuel-delivery-hours");
     const maximum = Math.max(1, Math.min(24, Math.floor(data.maxDeliveryHours ?? 0)));
     input.max = String(maximum);
