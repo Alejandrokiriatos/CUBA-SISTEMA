@@ -25,7 +25,7 @@ export const PUBLIC_COMPANIES: PublicCompany[] = [
     sector: "Energía",
     description: "Operación y mantenimiento de la red eléctrica provincial.",
     serviceImpact: "El trabajo contribuye al mantenimiento del suministro eléctrico.",
-    location: "Centro Habana · La Habana",
+    location: "Brigadas provinciales · todas las localidades",
     jobs: [
       {
         id: "operario-electrico",
