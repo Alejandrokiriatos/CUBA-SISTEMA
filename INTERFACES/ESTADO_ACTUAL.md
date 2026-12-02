@@ -138,7 +138,7 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Las entregas se registran en un historial interno y usan claves de idempotencia para evitar duplicaciones por reintentos.
 - Asignación administrativa de objetos protegida mediante `WORLD_ADMIN_TOKEN`.
 
-**Pendiente:** pagos presenciales en comercios, uso real de consumibles, equipamiento de herramientas, almacenamiento/cajas, ventas de jugadores y compras de NPC. El saldo y los objetos iniciales todavía pueden asignarse mediante herramientas administrativas; los salarios de empleo ya acreditan saldo mediante la nómina.
+**Pendiente:** uso real de consumibles, equipamiento de herramientas, almacenamiento/cajas, ventas de jugadores y compras de NPC. El saldo y los objetos iniciales todavía pueden asignarse mediante herramientas administrativas; los salarios de empleo ya acreditan saldo mediante la nómina.
 
 ### Reclutamiento y empleo público — etapa 7, parcial
 - Catálogo inicial de cuatro empresas públicas ficticias: electricidad, telecomunicaciones, comercio/abastecimiento y transporte.
@@ -169,13 +169,16 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Existencias iniciales guardadas por provincia y localidad; todos los ciudadanos de la misma localidad consultan el mismo stock.
 - Precios por unidad expresados en centavos CUP y guardados junto al stock local.
 - Búsqueda de productos, filtro por tienda, cantidades disponibles y recibos recientes.
-- Compra desde la cuenta bancaria: el servidor verifica que el jugador no esté viajando, que tenga el teléfono encendido, batería y red móvil.
+- Compra con efectivo o saldo bancario mediante selector de pago en el mercado.
+- El servidor verifica que el jugador no esté viajando, que tenga el teléfono encendido, batería y red móvil.
+- Las compras en efectivo se descuentan del efectivo disponible; las compras bancarias se descuentan de la cuenta bancaria.
+- Los recibos indican el método de pago y la cabecera del mercado muestra los dos saldos actuales.
 - En una sola transacción el servidor descuenta el saldo, reduce el stock y añade los objetos al inventario.
 - Claves de idempotencia para evitar cobros o entregas duplicadas al repetir una compra.
 - Límite inicial de diez compras por minuto y validación de pila disponible del inventario.
 - Reposición de existencias y ajuste de precios mediante una ruta administrativa protegida por `WORLD_ADMIN_TOKEN`.
 
-**Pendiente:** proveedores y almacenes centrales, reposición automática, entregas entre localidades, ventas de jugadores, negocios privados que administren tiendas y pago en efectivo. Las existencias iniciales y los precios actuales son datos de prototipo, todavía no simulan una cadena de abastecimiento nacional.
+**Pendiente:** proveedores y almacenes centrales, reposición automática, entregas entre localidades, ventas de jugadores y negocios privados que administren tiendas. Las existencias iniciales y los precios actuales son datos de prototipo, todavía no simulan una cadena de abastecimiento nacional.
 
 ### Negocios privados — etapa 9, primera base parcial
 - Formulario para solicitar una licencia de negocio digital o local.
@@ -218,7 +221,7 @@ No es todavía un servidor público escalable. No se ha migrado a PostgreSQL ni 
 
 ## Próximos bloques recomendados
 
-1. Ampliar la red de cajeros a otras provincias y añadir pagos presenciales desde el mercado.
+1. Extender los cajeros a municipios secundarios y añadir límites, comisiones configurables y horarios.
 2. Completar empresas privadas: operaciones de venta, gastos, inventario empresarial, permisos por rol y nóminas privadas.
 3. Vincular negocios con el mercado local y sus proveedores, sin perder el stock compartido por localidad.
 4. Dar uso jugable a los consumibles y herramientas del inventario.
