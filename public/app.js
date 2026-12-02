@@ -1634,8 +1634,33 @@ function renderBusinessMembers(business) {
     role.className = "business-role-tag";
     role.textContent = BUSINESS_ROLE_LABELS[member.role] || member.role;
     row.append(info, role);
+    if (member.role !== "owner") {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "business-remove-button";
+      remove.textContent = "Retirar";
+      remove.addEventListener("click", () => removeBusinessMember(business.id, member.characterId, remove));
+      row.append(remove);
+    }
     list.append(row);
   });
+}
+
+async function removeBusinessMember(businessId, memberId, button) {
+  if (!window.confirm("¿Retirar a este ciudadano del equipo?")) return;
+  button.disabled = true;
+  try {
+    await api("/api/businesses/" + encodeURIComponent(businessId) + "/members/" + encodeURIComponent(memberId), {
+      method: "DELETE"
+    });
+    $("#business-feedback").style.color = "var(--mint)";
+    $("#business-feedback").textContent = "El integrante fue retirado del negocio.";
+    await loadBusinesses();
+  } catch (error) {
+    $("#business-feedback").style.color = "var(--danger)";
+    $("#business-feedback").textContent = error.message || "No se pudo retirar al integrante.";
+    button.disabled = false;
+  }
 }
 
 function renderBusinessLedger(business) {
