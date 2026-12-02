@@ -433,7 +433,7 @@ function renderNationalInfrastructure() {
       internetStatus.className = "national-status-pill " + (locality.internetAvailable ? "online" : "offline");
       internetStatus.textContent = locality.internetAvailable
         ? locality.networkMode || "Internet"
-        : "Sin internet";
+        : locality.mobileNetworkAvailable ? "Señal sin datos" : "Sin señal";
       statuses.append(powerStatus, internetStatus);
       row.append(name, statuses);
 
