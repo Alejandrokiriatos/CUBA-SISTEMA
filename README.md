@@ -99,6 +99,7 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 - `POST /api/admin/locality-services` — control administrativo de servicios (requiere `WORLD_ADMIN_TOKEN`).
 - `POST /api/admin/locality-weather` — forzar clima de prueba (`clear`, `cloudy`, `rain`, `storm`, `heatwave`) durante 1-24 horas simuladas (4 por defecto), protegido por `WORLD_ADMIN_TOKEN`.
 - `POST /api/admin/province-power/refuel` — añadir de 1 a 240 horas de reserva de combustible a la central provincial: `{ "provinceId": "la-habana", "fuelHours": 48 }`; protegido por `WORLD_ADMIN_TOKEN`.
+- `POST /api/admin/province-fuel-depot/restock` — reponer entre 1 y 240 horas de combustible en el depósito provincial, sin superar su capacidad: `{ "provinceId": "la-habana", "fuelHours": 120 }`; protegido por `WORLD_ADMIN_TOKEN`.
 - `GET /api/world/provinces` — catálogo de provincias y localidades.
 - `GET /api/world/location` — ubicación actual del personaje.
 - `POST /api/travel` — iniciar viaje a un destino válido.
