@@ -344,3 +344,20 @@ export function calculateDepotFuelUnload(
     destinationStockHours: stock + movedHours
   };
 }
+
+
+export type PreventiveMaintenanceImpact = {
+  workPoints: number;
+  localBoostPercent: number;
+  regionalBoostPercent: number;
+};
+
+/** Limits the benefit of one preventive-maintenance action to a meaningful, bounded amount. */
+export function calculatePreventiveMaintenanceImpact(workPoints: number): PreventiveMaintenanceImpact {
+  const points = Math.max(1, Math.min(3, Math.floor(Number.isFinite(workPoints) ? workPoints : 1)));
+  return {
+    workPoints: points,
+    localBoostPercent: points * 2.5,
+    regionalBoostPercent: points * 0.75
+  };
+}
