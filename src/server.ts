@@ -1943,7 +1943,7 @@ app.get("/api/businesses", async (request, reply) => {
           WHERE business_id = ? AND actor_character_id = ? AND kind = 'sale'
           ORDER BY created_at DESC
           LIMIT 20`)
-          .all(business.id, session.character.id);
+          .all(business.id, session.character!.id);
     const transactions = transactionQuery as {
       id: string; kind: string; amount_cents: number; note: string; created_at: string;
     }[];
