@@ -31,7 +31,8 @@ La base SQLite local se crea en `data/cuba-sistema.sqlite`. Se puede cambiar med
 - Cambio de nombre del personaje.
 - Catálogo inicial de 16 territorios (15 provincias y la Isla de la Juventud).
 - Selección de localidad y viajes con tiempo controlado por el servidor.
-- Teléfono básico con encendido/apagado y batería persistente.
+- Teléfono básico con encendido/apagado, batería persistente y carga en la vivienda inicial.
+- Servicios compartidos de electricidad y red móvil por localidad; los apagones desconectan la carga.
 - Presencia inicial de jugadores por localidad mediante señales periódicas.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
@@ -49,6 +50,8 @@ La interfaz muestra también las próximas secciones. Chat, llamadas, SMS e inve
 
 ### Mundo y viajes
 - `GET /api/world/summary` — resumen y presencia provincial.
+- `GET /api/world/services` — electricidad y red móvil de la localidad actual.
+- `POST /api/admin/locality-services` — control administrativo de servicios (requiere `WORLD_ADMIN_TOKEN`).
 - `GET /api/world/provinces` — catálogo de provincias y localidades.
 - `GET /api/world/location` — ubicación actual del personaje.
 - `POST /api/travel` — iniciar viaje a un destino válido.
@@ -57,6 +60,7 @@ La interfaz muestra también las próximas secciones. Chat, llamadas, SMS e inve
 ### Teléfono y presencia
 - `GET /api/phone` — modelo, batería y aplicaciones disponibles.
 - `POST /api/phone/power` — encender/apagar: `{ "poweredOn": true }`.
+- `POST /api/phone/charging` — conectar/desconectar cargador: `{ "charging": true }`.
 - `POST /api/presence/heartbeat` — señal de conexión del personaje.
 - `GET /api/presence/locality` — ciudadanos activos de la misma localidad.
 
