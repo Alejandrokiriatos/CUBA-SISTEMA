@@ -53,11 +53,11 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Catálogo inicial de empresas públicas, solicitudes de empleo, aprobación administrativa, turnos y pagos de nómina.
 - Incidencias eléctricas y de red móvil por localidad que empleados cualificados pueden reparar con aportaciones registradas durante turnos.
 - Mercado local con inventario de tiendas compartido por localidad, pagos desde banco o efectivo y actualización transaccional del stock/inventario.
-- Negocios privados con solicitud de licencia, revisión administrativa, invitaciones de personal y aportes de capital a una caja empresarial.
+- Negocios privados con solicitud de licencia, revisión administrativa, invitaciones de personal, aportes de capital y gastos registrados en una caja empresarial separada.
 - Interfaz de Mercado accesible desde la navegación principal y desde la aplicación Mercado del teléfono.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
-La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas todavía no venden ni registran gastos; los roles de empleados son informativos por ahora. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
+La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas pueden registrar gastos desde su caja, pero todavía no venden productos ni servicios; los roles de empleados son informativos por ahora. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
 
 ## API
 
@@ -111,6 +111,8 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 - `POST /api/business-invitations/:invitationId/respond` — aceptar/rechazar: `{ "decision": "accept" }`.
 - `POST /api/businesses/:businessId/capital` — aportar capital desde el banco personal:
   `{ "amountCents": 1500, "note": "Capital inicial", "idempotencyKey": "capital-unico-0001" }`.
+- `POST /api/businesses/:businessId/expenses` — registrar un gasto desde la caja empresarial:
+  `{ "amountCents": 300, "note": "Compra de suministros", "idempotencyKey": "gasto-unico-0001" }`.
 
 En esta primera versión solo el propietario puede invitar personal y aportar capital. Los empleados todavía no tienen permisos operativos sobre la caja.
 ### Cajero automático
