@@ -511,6 +511,7 @@ async function loadNationalInfrastructure() {
     setInfrastructureText("national-internet-count",
       (summary.internetOnline ?? "—") + " / " + (summary.localityCount ?? "—"));
     setInfrastructureText("national-electricity-outages", summary.electricityOutages ?? "—");
+    setInfrastructureText("national-internet-outages", summary.internetOutages ?? "—");
     setInfrastructureText("national-services-updated",
       "Actualizado " + new Date(data.updatedAt || Date.now()).toLocaleTimeString("es-ES", {
         hour: "2-digit", minute: "2-digit"
