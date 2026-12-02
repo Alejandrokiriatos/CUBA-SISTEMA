@@ -320,11 +320,15 @@ export function setLocalityWeatherCondition(
   provinceId: string,
   localityId: string,
   condition: WeatherCondition,
-  timestamp = iso()
+  timestamp = iso(),
+  durationSimulatedHours = 4
 ) {
   ensureLocalityRows(provinceId, localityId, timestamp);
   const weather = fixedWeather(condition);
-  const forcedUntil = new Date(new Date(timestamp).getTime() + 4 * SIMULATED_HOUR_MS).toISOString();
+  const safeDurationHours = Number.isSafeInteger(durationSimulatedHours)
+    ? Math.max(1, Math.min(24, durationSimulatedHours))
+    : 4;
+  const forcedUntil = new Date(new Date(timestamp).getTime() + safeDurationHours * SIMULATED_HOUR_MS).toISOString();
   db.prepare(`UPDATE locality_environment SET
     condition = ?, temperature_c = ?, humidity_percent = ?, wind_kmh = ?,
     rainfall_mm_per_hour = ?, forced_condition = ?, forced_until = ?, updated_at = ?
@@ -336,7 +340,7 @@ export function setLocalityWeatherCondition(
   db.prepare(`UPDATE locality_utility_metrics SET last_simulated_at = ?, updated_at = ?
     WHERE province_id = ? AND locality_id = ?`)
     .run(timestamp, timestamp, provinceId, localityId);
-  return weather;
+  return { ...weather, forcedUntil, durationSimulatedHours: safeDurationHours };
 }
 
 export function applyInfrastructureRepair(

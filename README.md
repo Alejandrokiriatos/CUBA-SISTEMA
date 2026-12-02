@@ -88,7 +88,7 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 - `GET /api/world/summary` — resumen y presencia provincial.
 - `GET /api/world/services` — clima local, electricidad, señal móvil, calidad de internet, latencia, velocidad y respaldo de antena.
 - `POST /api/admin/locality-services` — control administrativo de servicios (requiere `WORLD_ADMIN_TOKEN`).
-- `POST /api/admin/locality-weather` — forzar clima de prueba (`clear`, `cloudy`, `rain`, `storm`, `heatwave`) durante cuatro horas simuladas, protegido por `WORLD_ADMIN_TOKEN`.
+- `POST /api/admin/locality-weather` — forzar clima de prueba (`clear`, `cloudy`, `rain`, `storm`, `heatwave`) durante 1-24 horas simuladas (4 por defecto), protegido por `WORLD_ADMIN_TOKEN`.
 - `GET /api/world/provinces` — catálogo de provincias y localidades.
 - `GET /api/world/location` — ubicación actual del personaje.
 - `POST /api/travel` — iniciar viaje a un destino válido.

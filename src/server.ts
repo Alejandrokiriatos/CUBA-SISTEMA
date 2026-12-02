@@ -379,6 +379,7 @@ app.post<{ Body: {
   provinceId?: string;
   localityId?: string;
   condition?: string;
+  durationSimulatedHours?: number;
 }>}>("/api/admin/locality-weather", async (request, reply) => {
   if (!process.env.WORLD_ADMIN_TOKEN)
     return reply.code(404).send({ error: "Control ambiental no habilitado." });
@@ -389,15 +390,18 @@ app.post<{ Body: {
   const localityId = String(request.body?.localityId ?? "");
   const condition = String(request.body?.condition ?? "") as
     "clear" | "cloudy" | "rain" | "storm" | "heatwave";
+  const durationSimulatedHours = request.body?.durationSimulatedHours ?? 4;
   const allowedConditions = ["clear", "cloudy", "rain", "storm", "heatwave"];
   if (!provinceId || !localityId || !allowedConditions.includes(condition))
     return reply.code(400).send({ error: "Indica una localidad válida y una condición ambiental admitida." });
+  if (!Number.isSafeInteger(durationSimulatedHours) || Number(durationSimulatedHours) < 1 || Number(durationSimulatedHours) > 24)
+    return reply.code(400).send({ error: "La duración debe ser de 1 a 24 horas simuladas." });
 
   const { findLocality } = await import("./world-data.js");
   if (!findLocality(provinceId, localityId))
     return reply.code(400).send({ error: "La provincia o localidad no existe." });
 
-  const weather = setLocalityWeatherCondition(provinceId, localityId, condition);
+  const weather = setLocalityWeatherCondition(provinceId, localityId, condition, now(), Number(durationSimulatedHours));
   const services = getLocalityInfrastructure(provinceId, localityId);
   audit(null, "locality.environment_forced", {
     provinceId, localityId, condition, temperatureC: weather.temperatureC,
@@ -407,6 +411,8 @@ app.post<{ Body: {
     ok: true,
     provinceId,
     localityId,
+    forcedUntil: weather.forcedUntil,
+    durationSimulatedHours: weather.durationSimulatedHours,
     environment: {
       condition: services.condition,
       label: weatherConditionLabel(services.condition),

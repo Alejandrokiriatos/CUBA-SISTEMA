@@ -330,7 +330,7 @@ Con `WORLD_ADMIN_TOKEN`:
 - `POST /api/admin/locality-weather` permite forzar una condición ambiental de prueba: `clear`, `cloudy`, `rain`, `storm` o `heatwave`.
 - `POST /api/admin/locality-services` conserva la capacidad de forzar una interrupción/restauración de electricidad o red móvil.
 
-La ruta de clima es para pruebas y administración, no para el jugador normal. Una condición forzada dura cuatro horas simuladas (aproximadamente cuatro minutos reales); después vuelve el patrón meteorológico automático.
+La ruta de clima es para pruebas y administración, no para el jugador normal. Una condición forzada dura entre una y 24 horas simuladas (cuatro por defecto); después vuelve el patrón meteorológico automático.
 
 ### Verificación de esta entrega
 Se añadieron pruebas unitarias de las reglas ambientales y una interfaz para los indicadores. Se verificó estáticamente la sintaxis de JavaScript y del Service Worker; no se ha ejecutado GitHub Actions, ni se afirma todavía que typecheck, compilación, migración y pruebas de integración hayan pasado. La rama sigue separada de `main` hasta completar esas comprobaciones.
