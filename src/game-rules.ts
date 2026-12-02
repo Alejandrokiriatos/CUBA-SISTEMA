@@ -2,19 +2,27 @@ const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, Number.isFinite(value) ? value : min));
 
 /**
- * Returns the authoritative battery value after elapsed real-time minutes.
- * Prototype balance: one percentage point is consumed every six minutes
- * while the phone is powered on.
+ * Calculate battery state after elapsed real-time minutes.
+ * Prototype balance:
+ * - idle powered-on phone: one percentage point every six minutes;
+ * - charging while switched off: +5 percentage points per minute;
+ * - charging while switched on: +3 percentage points per minute.
  */
 export function calculateBatteryPercent(
   currentPercent: number,
   elapsedMinutes: number,
-  poweredOn: boolean
+  poweredOn: boolean,
+  charging = false
 ): number {
   const current = clamp(currentPercent, 0, 100);
-  if (!poweredOn) return current;
-
   const elapsed = Math.max(0, Number.isFinite(elapsedMinutes) ? elapsedMinutes : 0);
+
+  if (charging) {
+    const chargeRate = poweredOn ? 3 : 5;
+    return clamp(current + elapsed * chargeRate, 0, 100);
+  }
+
+  if (!poweredOn) return current;
   return clamp(current - elapsed / 6, 0, 100);
 }
 
