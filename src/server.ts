@@ -7,6 +7,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { db, audit } from "./database.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 import { findInventoryItem } from "./inventory-data.js";
+import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 
 const app = Fastify({ logger: true, bodyLimit: 16_384 });
 const PORT = Number(process.env.PORT ?? 3000);
@@ -620,6 +621,192 @@ app.delete<{ Params: { targetId: string } }>("/api/blocks/:targetId", async (req
     .run(session.character.id, targetId);
   audit(session.account.id, "player.unblocked", { targetCharacterId: targetId });
   return { ok: true, blocked: false };
+});
+
+app.get("/api/jobs", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const employment = db.prepare(`SELECT company_id, job_id, status, hired_at
+    FROM player_employments WHERE character_id = ? AND status = 'active'`)
+    .get(session.character.id) as { company_id: string; job_id: string; status: string; hired_at: string } | undefined;
+
+  const applications = db.prepare(`SELECT id, company_id, job_id, message, status, applied_at, reviewed_at, review_note
+    FROM job_applications
+    WHERE character_id = ?
+    ORDER BY applied_at DESC
+    LIMIT 10`)
+    .all(session.character.id) as {
+      id: string; company_id: string; job_id: string; message: string; status: string;
+      applied_at: string; reviewed_at: string | null; review_note: string;
+    }[];
+
+  const currentOffer = employment ? findJobOffer(employment.job_id) : null;
+  return {
+    companies: PUBLIC_COMPANIES.map((company) => ({
+      ...company,
+      jobs: company.jobs.map((job) => {
+        const active = db.prepare("SELECT COUNT(*) AS count FROM player_employments WHERE company_id = ? AND job_id = ? AND status = 'active'")
+          .get(company.id, job.id) as { count: number };
+        const pending = db.prepare("SELECT COUNT(*) AS count FROM job_applications WHERE company_id = ? AND job_id = ? AND status = 'pending'")
+          .get(company.id, job.id) as { count: number };
+        return {
+          ...job,
+          occupiedSlots: active.count,
+          pendingApplications: pending.count,
+          availableSlots: Math.max(0, job.slots - active.count - pending.count)
+        };
+      })
+    })),
+    employment: employment && currentOffer ? {
+      companyId: employment.company_id,
+      companyName: currentOffer.company.name,
+      jobId: employment.job_id,
+      jobTitle: currentOffer.job.title,
+      hiredAt: employment.hired_at,
+      status: employment.status
+    } : null,
+    applications: applications.map((application) => {
+      const offer = findJobOffer(application.job_id);
+      return {
+        id: application.id,
+        companyId: application.company_id,
+        companyName: offer?.company.name ?? application.company_id,
+        jobId: application.job_id,
+        jobTitle: offer?.job.title ?? application.job_id,
+        message: application.message,
+        status: application.status,
+        appliedAt: application.applied_at,
+        reviewedAt: application.reviewed_at,
+        reviewNote: application.review_note
+      };
+    })
+  };
+});
+
+app.post<{ Body: { jobId?: string; message?: string } }>("/api/jobs/apply", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const jobId = String(request.body?.jobId ?? "").trim();
+  const message = typeof request.body?.message === "string" ? request.body.message.trim() : "";
+  const offer = findJobOffer(jobId);
+  if (!offer) return reply.code(404).send({ error: "La oferta de empleo no existe." });
+  if (message.length > 300)
+    return reply.code(400).send({ error: "La presentación no puede superar 300 caracteres." });
+
+  const employed = db.prepare("SELECT 1 FROM player_employments WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id);
+  if (employed) return reply.code(409).send({ error: "Ya tienes un empleo activo. Renuncia antes de solicitar otro." });
+
+  const pendingApplication = db.prepare("SELECT 1 FROM job_applications WHERE character_id = ? AND status = 'pending'")
+    .get(session.character.id);
+  if (pendingApplication)
+    return reply.code(409).send({ error: "Ya tienes una solicitud pendiente de revisión." });
+
+  const active = db.prepare("SELECT COUNT(*) AS count FROM player_employments WHERE company_id = ? AND job_id = ? AND status = 'active'")
+    .get(offer.company.id, jobId) as { count: number };
+  const pending = db.prepare("SELECT COUNT(*) AS count FROM job_applications WHERE company_id = ? AND job_id = ? AND status = 'pending'")
+    .get(offer.company.id, jobId) as { count: number };
+  if (active.count + pending.count >= offer.job.slots)
+    return reply.code(409).send({ error: "Esta oferta ya no tiene plazas disponibles." });
+
+  const applicationId = randomUUID();
+  const appliedAt = now();
+  db.prepare(`INSERT INTO job_applications
+    (id, character_id, company_id, job_id, message, status, applied_at)
+    VALUES (?, ?, ?, ?, ?, 'pending', ?)`)
+    .run(applicationId, session.character.id, offer.company.id, jobId, message, appliedAt);
+
+  audit(session.account.id, "job.application_submitted", { applicationId, companyId: offer.company.id, jobId });
+  return reply.code(201).send({
+    ok: true, applicationId, status: "pending",
+    company: offer.company.name, job: offer.job.title, appliedAt
+  });
+});
+
+app.post<{ Body: { applicationId?: string; decision?: string; note?: string } }>("/api/admin/jobs/review", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Revisión administrativa de empleos no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const applicationId = String(request.body?.applicationId ?? "").trim();
+  const decision = String(request.body?.decision ?? "");
+  const note = typeof request.body?.note === "string" ? request.body.note.trim() : "";
+  if (!applicationId) return reply.code(400).send({ error: "Debes indicar la solicitud." });
+  if (decision !== "approve" && decision !== "reject")
+    return reply.code(400).send({ error: "La decisión debe ser approve o reject." });
+  if (note.length > 200) return reply.code(400).send({ error: "La nota no puede superar 200 caracteres." });
+
+  const application = db.prepare("SELECT * FROM job_applications WHERE id = ?")
+    .get(applicationId) as {
+      id: string; character_id: string; company_id: string; job_id: string; status: string;
+    } | undefined;
+  if (!application) return reply.code(404).send({ error: "La solicitud no existe." });
+  if (application.status !== "pending")
+    return reply.code(409).send({ error: "Esta solicitud ya fue revisada." });
+
+  const offer = findJobOffer(application.job_id);
+  if (!offer) return reply.code(409).send({ error: "La oferta asociada ya no está disponible." });
+
+  const reviewedAt = now();
+  try {
+    const review = db.transaction(() => {
+      const current = db.prepare("SELECT status FROM job_applications WHERE id = ?")
+        .get(applicationId) as { status: string } | undefined;
+      if (!current || current.status !== "pending") throw new Error("APPLICATION_ALREADY_REVIEWED");
+
+      if (decision === "approve") {
+        const existingJob = db.prepare("SELECT 1 FROM player_employments WHERE character_id = ? AND status = 'active'")
+          .get(application.character_id);
+        if (existingJob) throw new Error("CHARACTER_ALREADY_EMPLOYED");
+
+        const active = db.prepare("SELECT COUNT(*) AS count FROM player_employments WHERE company_id = ? AND job_id = ? AND status = 'active'")
+          .get(application.company_id, application.job_id) as { count: number };
+        if (active.count >= offer.job.slots) throw new Error("NO_JOB_SLOTS");
+
+        db.prepare(`INSERT INTO player_employments (character_id, company_id, job_id, status, hired_at)
+          VALUES (?, ?, ?, 'active', ?)
+          ON CONFLICT(character_id) DO UPDATE SET
+            company_id = excluded.company_id,
+            job_id = excluded.job_id,
+            status = 'active',
+            hired_at = excluded.hired_at,
+            terminated_at = NULL`)
+          .run(application.character_id, application.company_id, application.job_id, reviewedAt);
+      }
+
+      db.prepare("UPDATE job_applications SET status = ?, reviewed_at = ?, review_note = ? WHERE id = ?")
+        .run(decision === "approve" ? "approved" : "rejected", reviewedAt, note, applicationId);
+    });
+    review();
+  } catch (error) {
+    if (error instanceof Error && error.message === "APPLICATION_ALREADY_REVIEWED")
+      return reply.code(409).send({ error: "Esta solicitud ya fue revisada." });
+    if (error instanceof Error && error.message === "CHARACTER_ALREADY_EMPLOYED")
+      return reply.code(409).send({ error: "El ciudadano ya tiene un empleo activo." });
+    if (error instanceof Error && error.message === "NO_JOB_SLOTS")
+      return reply.code(409).send({ error: "No quedan plazas para esta oferta." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo revisar la solicitud." });
+  }
+
+  audit(null, "job.application_reviewed", { applicationId, decision, note });
+  return { ok: true, applicationId, status: decision === "approve" ? "approved" : "rejected", reviewedAt };
+});
+
+app.post("/api/jobs/quit", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const result = db.prepare("UPDATE player_employments SET status = 'terminated', terminated_at = ? WHERE character_id = ? AND status = 'active'")
+    .run(now(), session.character.id);
+  if (result.changes !== 1)
+    return reply.code(409).send({ error: "No tienes un empleo activo del que puedas renunciar." });
+
+  audit(session.account.id, "job.employment_terminated");
+  return { ok: true, status: "terminated" };
 });
 
 app.get("/api/inventory", async (request, reply) => {
