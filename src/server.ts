@@ -2762,6 +2762,20 @@ app.get("/api/business-market", async (request, reply) => {
       item_id: string; unit_price_cents: number; quantity: number;
     }[];
 
+  const purchaseRows = db.prepare(`SELECT bs.id, bs.business_id, b.name AS business_name,
+      bs.item_id, bs.quantity, bs.unit_price_cents, bs.total_price_cents,
+      bs.payment_method, bs.created_at
+    FROM business_sales bs
+    JOIN player_businesses b ON b.id = bs.business_id
+    WHERE bs.buyer_character_id = ?
+    ORDER BY bs.created_at DESC
+    LIMIT 20`)
+    .all(session.character.id) as {
+      id: string; business_id: string; business_name: string; item_id: string;
+      quantity: number; unit_price_cents: number; total_price_cents: number;
+      payment_method: "bank" | "cash"; created_at: string;
+    }[];
+
   return {
     locality: { provinceId: character.province_id, localityId: character.locality_id },
     mobileNetworkAvailable: Boolean(services.mobile_network_available),
@@ -2787,7 +2801,19 @@ app.get("/api/business-market", async (request, reply) => {
           };
         })
       };
-    })
+    }),
+    purchases: purchaseRows.map((purchase) => ({
+      id: purchase.id,
+      businessId: purchase.business_id,
+      businessName: purchase.business_name,
+      itemId: purchase.item_id,
+      productName: findInventoryItem(purchase.item_id)?.name ?? purchase.item_id,
+      quantity: purchase.quantity,
+      unitPriceCents: purchase.unit_price_cents,
+      totalPriceCents: purchase.total_price_cents,
+      paymentMethod: purchase.payment_method,
+      createdAt: purchase.created_at
+    }))
   };
 });
 
