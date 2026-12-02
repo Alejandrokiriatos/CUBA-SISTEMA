@@ -248,10 +248,17 @@ async function loadInfrastructureDetails() {
     setInfrastructureText("services-power-condition",
       Math.round(power.conditionPercent ?? 0) + "% · suministro " + Math.round(power.supplyPercent ?? 0) + "%");
     setInfrastructureBar("services-power-bar", power.supplyPercent);
+    const community = services.communityEnergyLoad || {};
+    const activityCaption = "Carga adicional local +" + (community.additionalLoadMw ?? 0)
+      + " MW · " + (community.localBusinesses ?? 0) + " negocios locales · "
+      + (community.digitalBusinesses ?? 0) + " digitales · "
+      + (community.activePlayers ?? 0) + " jugadores conectados · "
+      + (community.publicShops ?? 0) + " tiendas públicas.";
     setInfrastructureText("services-power-caption",
-      power.fuelReserveHours <= 24
-        ? "Reserva baja: la central reduce su capacidad disponible."
-        : "La central comparte su generación y combustible con las localidades provinciales.");
+      (power.fuelReserveHours <= 24
+        ? "Reserva baja: la central reduce su capacidad disponible. "
+        : "La central comparte su generación y combustible con las localidades provinciales. ")
+      + activityCaption);
 
     const grid = services.localGrid || {};
     setInfrastructureText("services-grid-name", "Red de " + locationLabel);
