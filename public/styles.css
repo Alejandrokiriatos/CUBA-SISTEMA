@@ -1409,7 +1409,7 @@ input:focus, select:focus { border-color: var(--mint); }
 .market-location-panel small { color: #a4b8c6; font-size: 10px; }
 .market-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(180px, .42fr);
+  grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(160px, .7fr));
   gap: 12px;
   margin: 15px 0;
   padding: 14px;
