@@ -1136,7 +1136,19 @@ app.get("/api/jobs", async (request, reply) => {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   const activeShift = db.prepare("SELECT id, started_at, job_id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
     .get(session.character.id) as { id: string; started_at: string; job_id: string } | undefined;
-  const atWorkplace = position?.province_id === "la-habana" && position.locality_id === "centro-habana";
+  const { PROVINCES } = await import("./world-data.js");
+  const depotProvince = position
+    ? PROVINCES.find((province) => province.id === position.province_id)
+    : undefined;
+  const workLocalityId = employment?.job_id === "transportista-combustible"
+    ? depotProvince?.localities[0]?.id
+    : "centro-habana";
+  const atWorkplace = employment?.job_id === "transportista-combustible"
+    ? Boolean(position && workLocalityId && position.locality_id === workLocalityId)
+    : position?.province_id === "la-habana" && position.locality_id === "centro-habana";
+  const workplaceReason = employment?.job_id === "transportista-combustible"
+    ? "Debes acudir al depósito energético de la capital de tu provincia."
+    : "Debes acudir al centro de trabajo en Centro Habana.";
   const elapsedShiftSeconds = activeShift
     ? Math.max(0, Math.floor((Date.now() - new Date(activeShift.started_at).getTime()) / 1000))
     : 0;
@@ -1147,7 +1159,7 @@ app.get("/api/jobs", async (request, reply) => {
       : travelStatus.status === "in_transit"
         ? "No puedes comenzar un turno mientras viajas."
         : !atWorkplace
-          ? "Debes acudir al centro de trabajo en Centro Habana."
+          ? workplaceReason
           : "Puedes comenzar tu turno.";
 
   return {
@@ -1754,8 +1766,22 @@ app.post("/api/jobs/shift/start", async (request, reply) => {
 
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
-  if (character?.province_id !== "la-habana" || character.locality_id !== "centro-habana")
-    return reply.code(409).send({ error: "Debes acudir al centro de trabajo en Centro Habana." });
+  const { PROVINCES } = await import("./world-data.js");
+  const depotProvince = character
+    ? PROVINCES.find((province) => province.id === character.province_id)
+    : undefined;
+  const expectedLocality = employment.job_id === "transportista-combustible"
+    ? depotProvince?.localities[0]?.id
+    : "centro-habana";
+  const atWorkplace = employment.job_id === "transportista-combustible"
+    ? Boolean(character && expectedLocality && character.locality_id === expectedLocality)
+    : character?.province_id === "la-habana" && character.locality_id === "centro-habana";
+  if (!atWorkplace) {
+    const message = employment.job_id === "transportista-combustible"
+      ? "Debes acudir al depósito energético de la capital de tu provincia."
+      : "Debes acudir al centro de trabajo en Centro Habana.";
+    return reply.code(409).send({ error: message });
+  }
 
   const existing = db.prepare("SELECT id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
     .get(session.character.id);
