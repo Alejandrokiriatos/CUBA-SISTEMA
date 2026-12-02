@@ -26,8 +26,19 @@ function renderLocalities(selected=""){
 document.querySelector("#province-select").addEventListener("change",()=>renderLocalities());
 document.querySelector("#change-location").addEventListener("click",async()=>{
  const feedback=document.querySelector("#map-feedback");feedback.textContent="";
- try{const result=await api("/api/world/location",{method:"POST",body:JSON.stringify({provinceId:document.querySelector("#province-select").value,localityId:document.querySelector("#locality-select").value})});document.querySelector("#current-location").textContent=result.locality.name+" · "+result.province.name;feedback.textContent=result.note;}
+ try{const result=await api("/api/travel",{method:"POST",body:JSON.stringify({provinceId:document.querySelector("#province-select").value,localityId:document.querySelector("#locality-select").value})});feedback.textContent="Viaje iniciado hacia "+result.destination+". Llegada estimada en "+result.minutes+" min.";loadTravel();}
  catch(error){feedback.textContent=error.message}
 });
 const originalShowProfile=showProfile;
 showProfile=function(data){originalShowProfile(data);loadMap().catch(error=>{document.querySelector("#map-feedback").textContent=error.message})};
+
+async function loadTravel(){
+ try{const t=await api("/api/travel");const el=document.querySelector("#travel-status");if(t.status==="in_transit"){el.textContent="En camino hacia "+(t.destination?.locality?.name||"tu destino")+". Llegada: "+new Date(t.arrivalAt).toLocaleTimeString();}else if(t.status==="arrived"){el.textContent="Has llegado a tu destino.";const loc=await api("/api/world/location");document.querySelector("#current-location").textContent=loc.locality.name+" · "+loc.province.name;}else{el.textContent="Sin viajes activos.";}}catch(e){}
+}
+async function loadPhone(){
+ try{const p=await api("/api/phone");document.querySelector("#phone-model").textContent=p.model.name;document.querySelector("#battery-value").textContent=Math.round(p.batteryPercent)+"%";document.querySelector("#battery-level").style.width=p.batteryPercent+"%";document.querySelector("#phone-state").textContent=p.poweredOn?"Encendido":"Apagado";document.querySelector("#phone-note").textContent=p.note;document.querySelector("#phone-apps").innerHTML=p.apps.map(a=>'<span class="app-chip">'+a+'</span>').join("");document.querySelector("#phone-power").textContent=p.poweredOn?"Apagar teléfono":"Encender teléfono";document.querySelector("#phone-power").disabled=p.batteryPercent<=0&&!p.poweredOn;}catch(e){}
+}
+document.querySelector("#phone-power").addEventListener("click",async()=>{try{const current=await api("/api/phone");await api("/api/phone/power",{method:"POST",body:JSON.stringify({poweredOn:!current.poweredOn})});loadPhone();}catch(e){document.querySelector("#phone-note").textContent=e.message;}});
+setInterval(()=>{if(!profile.classList.contains("hidden")){loadPhone();loadTravel();}},15000);
+const previousShowProfile=showProfile;
+showProfile=function(data){previousShowProfile(data);loadPhone();loadTravel();};
