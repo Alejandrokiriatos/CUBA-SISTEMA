@@ -218,7 +218,7 @@ input:focus, select:focus { border-color: var(--mint); }
 }
 .game-nav {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 6px;
   margin: 17px 0;
   padding: 7px;
@@ -594,8 +594,8 @@ input:focus, select:focus { border-color: var(--mint); }
   .citizen-avatar { width: 38px; height: 38px; }
   .world-status { gap: 5px; }
   .status-chip { min-height: 26px; padding: 5px 7px; font-size: 9px; }
-  .game-nav { gap: 3px; padding: 5px; }
-  .nav-button { min-height: 53px; flex-direction: column; gap: 3px; font-size: 9px; }
+  .game-nav { display: flex; gap: 3px; padding: 5px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; }
+  .game-nav .nav-button { min-width: 62px; flex: 0 0 62px; min-height: 53px; flex-direction: column; gap: 3px; font-size: 9px; }
   .nav-icon { font-size: 17px; }
   .welcome-banner { min-height: 160px; }
   .welcome-symbol { width: 62px; height: 62px; border-radius: 19px; font-size: 18px; }
@@ -1608,4 +1608,170 @@ input:focus, select:focus { border-color: var(--mint); }
   .atm-form .primary-button { grid-column: auto; }
   .atm-form .feedback { grid-column: auto; }
   .atm-panel-heading { align-items: flex-start; }
+}
+
+
+/* Private business application and owner workspace */
+.app-business { background: linear-gradient(145deg, #d6b77c, #a58c60); }
+.business-applications-panel, .business-dashboard, .business-invitations-section, .business-application-history {
+  margin: 15px 0;
+  padding: clamp(16px, 3vw, 23px);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: linear-gradient(150deg, #152538, #101c2a);
+}
+.business-panel-heading, .business-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.business-panel-heading .eyebrow, .business-section-heading .eyebrow { margin-bottom: 5px; }
+.business-panel-heading h3, .business-section-heading h4 { margin: 0; font-size: 16px; }
+.business-section-heading { margin: 24px 0 12px; }
+.business-section-heading h4 { font-size: 14px; }
+.business-status-pill {
+  padding: 7px 10px;
+  border: 1px solid rgba(134,173,255,.25);
+  border-radius: 99px;
+  background: rgba(40,61,91,.25);
+  color: #a9c5ff;
+  font-size: 9px;
+  font-weight: 800;
+}
+.business-intro { max-width: 650px; margin: 13px 0 19px; color: var(--muted); font-size: 11px; line-height: 1.7; }
+.business-form { max-width: 690px; }
+.business-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.business-form textarea {
+  display: block;
+  width: 100%;
+  min-height: 88px;
+  margin-top: 8px;
+  padding: 11px;
+  resize: vertical;
+  border: 1px solid #34465b;
+  border-radius: 10px;
+  background: #0b1522;
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.business-dashboard { background: linear-gradient(150deg, #172b37, #111e2c); }
+.business-dashboard-header { display: flex; align-items: center; gap: 13px; padding-bottom: 17px; border-bottom: 1px solid var(--line); }
+.business-brand-icon {
+  width: 54px;
+  height: 54px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(216,183,124,.35);
+  border-radius: 16px;
+  background: rgba(165,140,96,.18);
+  color: #e2c58d;
+  font-size: 25px;
+}
+.business-title-copy { min-width: 0; flex: 1; }
+.business-title-copy h3 { margin: 3px 0 4px; font-size: 21px; letter-spacing: -.04em; }
+.business-title-copy .muted { margin: 0; }
+.business-balance-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  margin: 15px 0;
+  padding: 16px;
+  border: 1px solid rgba(120,223,189,.2);
+  border-radius: 13px;
+  background: linear-gradient(110deg, rgba(23,61,56,.48), rgba(17,34,48,.85));
+}
+.business-balance-card > div { display: grid; gap: 6px; }
+.business-balance-card .balance-label { color: #a1b4c3; font-size: 10px; }
+.business-balance-card > div > strong { color: var(--mint); font-size: 24px; letter-spacing: -.04em; }
+.business-balance-card small { color: #899eaf; font-size: 9px; }
+.business-balance-card .balance-icon { width: 43px; height: 43px; display: grid; place-items: center; border-radius: 12px; background: rgba(120,223,189,.12); color: var(--mint); font-size: 21px; }
+.business-owner-tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; margin: 15px 0; }
+.business-tool-card { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #101c2a; }
+.business-tool-card h4 { margin: 0; font-size: 14px; }
+.business-tool-card label { margin: 12px 0; }
+.business-tool-card .primary-button { min-height: 43px; font-size: 11px; }
+.business-member-list, .business-ledger, .business-invitation-list, .business-application-list {
+  display: grid;
+  gap: 8px;
+}
+.business-member-card, .business-invitation-card, .business-application-row, .business-ledger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: #0d1926;
+}
+.business-member-info, .business-invitation-info, .business-application-info, .business-ledger-info {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+}
+.business-member-copy, .business-invitation-copy, .business-application-copy, .business-ledger-copy { min-width: 0; }
+.business-member-copy strong, .business-invitation-copy strong, .business-application-copy strong, .business-ledger-copy strong {
+  display: block;
+  overflow: hidden;
+  color: #e3ebf2;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.business-member-copy small, .business-invitation-copy small, .business-application-copy small, .business-ledger-copy small {
+  display: block;
+  margin-top: 4px;
+  color: #879bae;
+  font-size: 9px;
+  line-height: 1.4;
+}
+.business-role-tag, .business-application-status {
+  padding: 6px 9px;
+  border: 1px solid #394b60;
+  border-radius: 99px;
+  background: rgba(38,57,79,.35);
+  color: #b7c8d8;
+  font-size: 9px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.business-application-status.pending { color: #edcc8f; border-color: rgba(237,204,143,.3); }
+.business-application-status.approved { color: var(--mint); border-color: rgba(120,223,189,.3); }
+.business-application-status.rejected { color: #f0a29b; border-color: rgba(240,162,155,.3); }
+.business-invitation-actions { display: flex; gap: 7px; }
+.business-invitation-actions button {
+  min-height: 32px;
+  padding: 6px 9px;
+  border: 1px solid rgba(120,223,189,.3);
+  border-radius: 8px;
+  background: rgba(23,61,56,.25);
+  color: var(--mint);
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.business-invitation-actions button.decline { border-color: #51424a; color: #e2a9a0; background: rgba(87,42,49,.16); }
+.business-invitation-actions button:disabled { opacity: .5; cursor: wait; }
+.business-ledger-row { background: rgba(10,22,34,.55); }
+.business-ledger-amount { color: var(--mint); font-size: 11px; font-weight: 900; white-space: nowrap; }
+.business-ledger-amount.debit { color: #e9a29a; }
+@media (max-width: 760px) {
+  .business-owner-tools { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .business-form-grid { grid-template-columns: 1fr; gap: 0; }
+  .business-dashboard-header { align-items: flex-start; flex-wrap: wrap; }
+  .business-dashboard-header .stage-tag { margin-left: 67px; }
+  .business-invitation-actions { width: 100%; }
+  .business-invitation-actions button { flex: 1; }
+  .business-balance-card > div > strong { font-size: 20px; }
 }
