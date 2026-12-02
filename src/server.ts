@@ -373,10 +373,6 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
     .get(character.province_id) as {
       plant_name: string; fuel_reserve_hours: number; fuel_capacity_hours: number;
     } | undefined;
-  const { PROVINCES } = await import("./world-data.js");
-  const province = PROVINCES.find((item) => item.id === character.province_id);
-  const depotLocalityId = province?.localities[0]?.id;
-  const atDepot = Boolean(depotLocalityId && character.locality_id === depotLocalityId);
   if (!depot || !plant)
     return reply.code(503).send({ error: "La logística provincial todavía no está inicializada." });
 
@@ -422,7 +418,6 @@ app.get("/api/world/fuel-logistics", async (request, reply) => {
     depotName: depot.depot_name,
     depotStockHours: depot.stock_hours,
     depotCapacityHours: depot.capacity_hours,
-    depotName: depot.depot_name,
     plantName: plant.plant_name,
     plantFuelReserveHours: plant.fuel_reserve_hours,
     plantFuelCapacityHours: plant.fuel_capacity_hours,
@@ -1341,12 +1336,6 @@ app.post<{ Body: {
       deliveredAt: previous.delivered_at
     };
   }
-
-  const { PROVINCES } = await import("./world-data.js");
-  const currentProvince = PROVINCES.find((province) => province.id === character.province_id);
-  const depotLocalityId = currentProvince?.localities[0]?.id;
-  if (!depotLocalityId || character.locality_id !== depotLocalityId)
-    return reply.code(409).send({ error: "Debes acudir al depósito de la capital de tu provincia." });
 
   const employment = db.prepare("SELECT job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
     .get(session.character.id) as { job_id: string } | undefined;
