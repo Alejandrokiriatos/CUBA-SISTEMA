@@ -1,4 +1,4 @@
-const CACHE_NAME = "cuba-sistema-shell-v8";
+const CACHE_NAME = "cuba-sistema-shell-v9";
 const APP_SHELL = [
   "/",
   "/index.html",
