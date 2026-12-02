@@ -539,6 +539,7 @@ export function processLocalityInfrastructure(
       latency_floor_ms: number; backbone_health_percent: number;
     };
   const provinceLoadMw = getProvinceLoadMw(provinceId);
+  const communityEnergyLoad = getLocalityEnergyActivity(provinceId, localityId);
   const powerDispatch = calculatePowerDispatch({
     capacityMw: powerPlant.capacity_mw,
     conditionPercent: powerPlant.condition_percent,
@@ -626,6 +627,15 @@ export function processLocalityInfrastructure(
     power_output_mw: powerDispatch.outputMw,
     power_load_mw: powerDispatch.loadMw,
     power_supply_percent: powerDispatch.supplyPercent,
+    community_energy_load_mw: communityEnergyLoad.totalLoadMw,
+    community_business_load_mw: communityEnergyLoad.businessLoadMw,
+    community_player_load_mw: communityEnergyLoad.playerLoadMw,
+    community_public_shop_load_mw: communityEnergyLoad.publicShopLoadMw,
+    community_local_business_count: communityEnergyLoad.localBusinessCount,
+    community_digital_business_count: communityEnergyLoad.digitalBusinessCount,
+    community_active_player_count: communityEnergyLoad.activePlayerCount,
+    community_public_shop_count: communityEnergyLoad.publicShopCount,
+    base_local_load_mw: communityEnergyLoad.baseLoadMw,
     substation_name: gridTopology.substation_name,
     feeder_name: gridTopology.feeder_name,
     transformer_name: gridTopology.transformer_name,
