@@ -1775,3 +1775,18 @@ input:focus, select:focus { border-color: var(--mint); }
   .business-invitation-actions button { flex: 1; }
   .business-balance-card > div > strong { font-size: 20px; }
 }
+
+
+.business-remove-button {
+  min-height: 31px;
+  padding: 6px 9px;
+  border: 1px solid rgba(240,162,155,.3);
+  border-radius: 8px;
+  background: rgba(87,42,49,.16);
+  color: #e9aaa2;
+  font-size: 9px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.business-remove-button:hover { border-color: rgba(240,162,155,.6); background: rgba(87,42,49,.32); }
+.business-remove-button:disabled { opacity: .5; cursor: wait; }
