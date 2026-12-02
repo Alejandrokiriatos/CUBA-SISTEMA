@@ -358,6 +358,38 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(aliceEmployed.json().employment.jobId, "operario-electrico");
   assert.equal(aliceEmployed.json().applications[0].status, "approved");
 
+  const startShift = await request("POST", "/api/jobs/shift/start", alice.cookie);
+  assert.equal(startShift.statusCode, 201, startShift.body);
+  const shiftState = await request("GET", "/api/jobs", alice.cookie);
+  assert.equal(shiftState.json().activeShift.id, startShift.json().shiftId);
+  assert.equal(shiftState.json().canStartShift, false);
+
+  const duplicateShift = await request("POST", "/api/jobs/shift/start", alice.cookie);
+  assert.equal(duplicateShift.statusCode, 409);
+  const resignDuringShift = await request("POST", "/api/jobs/quit", alice.cookie);
+  assert.equal(resignDuringShift.statusCode, 409);
+
+  const travelDuringShift = await request("POST", "/api/travel", alice.cookie, {
+    provinceId: "la-habana",
+    localityId: "vedado"
+  });
+  assert.equal(travelDuringShift.statusCode, 409);
+
+  // Simulate two in-game work hours without sleeping in the test runner.
+  db.prepare("UPDATE player_work_shifts SET started_at = ? WHERE id = ?")
+    .run(new Date(Date.now() - 120_000).toISOString(), startShift.json().shiftId);
+  const endShift = await request("POST", "/api/jobs/shift/end", alice.cookie);
+  assert.equal(endShift.statusCode, 200, endShift.body);
+  assert.equal(endShift.json().creditedHours, 2);
+  assert.equal(endShift.json().paidCents, 5_250);
+
+  const repeatShiftEnd = await request("POST", "/api/jobs/shift/end", alice.cookie);
+  assert.equal(repeatShiftEnd.statusCode, 409);
+  const walletAfterPayroll = await request("GET", "/api/economy", alice.cookie);
+  assert.equal(walletAfterPayroll.json().bankCents, 12_750);
+  const jobsAfterShift = await request("GET", "/api/jobs", alice.cookie);
+  assert.equal(jobsAfterShift.json().activeShift, null);
+
   const secondJobWhileEmployed = await request("POST", "/api/jobs/apply", alice.cookie, {
     jobId: "dependiente-comercio"
   });
