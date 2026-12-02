@@ -4,7 +4,7 @@
 **Rama:** `main`  
 **Proyecto:** CUBA: SISTEMA
 
-Este documento separa lo que ya está conectado al servidor de lo que solo tiene una pantalla de presentación. No se debe marcar una etapa completa hasta superar sus pruebas funcionales.
+Este documento separa lo que ya está conectado al servidor de lo que solo tiene una pantalla de presentación. Ninguna etapa se considera terminada hasta superar sus pruebas funcionales y de uso.
 
 ## Trabajo implementado
 
@@ -21,13 +21,15 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 ### País, localidades y viajes — etapa 2, parcial
 - Catálogo inicial de 16 territorios: 15 provincias y el municipio especial Isla de la Juventud.
-- Selector de provincia y localidad alimentado por la API.
+- Navegador por regiones (Occidente, Centro y Oriente) y tarjetas de provincia.
+- Selector de localidades alimentado por la API.
 - Ubicación del personaje persistente.
 - Viajes guardados en el servidor.
 - Duración de prueba: 15 segundos dentro de una provincia y 60 segundos entre provincias.
 - Barra de progreso y confirmación de llegada en la interfaz.
+- La presencia local se pausa durante el viaje y se registra de nuevo al llegar.
 
-**Pendiente:** ampliar y auditar destinos, mapa geográfico visual, puntos de interés validados, rutas y tarifas, cancelación y pruebas de concurrencia de viajes.
+**Pendiente:** mapa geográfico visual validado, completar y auditar destinos municipales, puntos de interés, rutas, tarifas, cancelación y pruebas de concurrencia de viajes.
 
 ### Teléfono virtual — etapa 3, parcial
 - Interfaz de dispositivo con pantalla de bloqueo, hora, pantalla de inicio y navegación entre aplicaciones.
@@ -35,16 +37,24 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - Modelo básico inicial.
 - Aplicación Ajustes con control de encendido/apagado.
 - Aplicaciones de llamadas, contactos y SMS visibles como módulos en preparación, sin simular que ya envían comunicaciones.
+- Batería persistente y controlada por el servidor.
+- Cargador doméstico inicial disponible en la vivienda de Centro Habana.
+- Carga provisional: +5 puntos porcentuales por minuto con el teléfono apagado y +3 con el teléfono encendido.
+- La carga se desconecta al salir de la vivienda, iniciar un viaje, producirse un apagón o alcanzar el 100 %.
 
-**Pendiente:** catálogo de modelos y fabricantes ficticios, compra/cambio de dispositivo, instalación de aplicaciones y funcionamiento real de llamadas, contactos y mensajes.
+**Pendiente:** puntos públicos de carga, respaldo energético, compra/cambio de dispositivo, catálogo de modelos y fabricantes ficticios, instalación de aplicaciones y funcionamiento real de llamadas, contactos y mensajes.
 
-### Batería y conectividad — etapa 4, parcial
-- Batería persistente en servidor.
-- Regla provisional: consume un punto porcentual cada seis minutos mientras el teléfono está encendido.
-- La batería no baja cuando el teléfono está apagado.
-- El teléfono no se puede encender con batería agotada.
+### Electricidad y red móvil — etapa 4, parcial
+- Estado persistente de electricidad y red móvil por localidad.
+- Las localidades nuevas empiezan con ambos servicios disponibles.
+- API protegida para consultar los servicios de la localidad actual.
+- Herramienta administrativa protegida para simular una interrupción o restauración de electricidad/red móvil.
+- Un apagón detiene la carga doméstica y la interfaz refleja el estado del servicio.
+- La señal del teléfono distingue conexión con el servidor y disponibilidad de la red móvil simulada.
 
-**Pendiente:** carga, cargadores y puntos eléctricos, apagones, respaldo energético, cobertura móvil e internet como variables independientes, consumo por aplicación y datos locales con fecha de actualización.
+La ruta administrativa `POST /api/admin/locality-services` solo se habilita cuando se define `WORLD_ADMIN_TOKEN` en el entorno del servidor. Exige ese valor en la cabecera `x-world-admin-token`; no se expone el control a cuentas normales.
+
+**Pendiente:** calendario y duración de apagones, generación y plantas eléctricas, baterías de respaldo, mantenimiento, empresas/jugadores proveedores, calidad de cobertura por zonas y consumo de datos.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
@@ -52,6 +62,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - El servidor determina la provincia y localidad desde el personaje; el cliente no puede declarar la ubicación de otro jugador.
 - La interfaz muestra hasta 30 ciudadanos conectados en la misma localidad y el número total registrado.
 - El servidor elimina registros muy antiguos y retira la presencia cuando se cierra la última sesión de una cuenta.
+- La salida de una localidad durante un viaje se gestiona desde el servidor.
 
 **Importante:** esto es presencia por localidad mediante solicitudes HTTP periódicas. Todavía no es sincronización multijugador en tiempo real: no hay posiciones 3D, movimiento compartido, avatares visibles, proximidad por coordenadas ni servidor WebSocket.
 
@@ -65,10 +76,10 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 La aplicación tiene:
 - Acceso y creación de cuenta.
-- Panel de inicio con ubicación, dispositivo y estado del servidor.
+- Panel de inicio con ubicación, dispositivo, servidor, electricidad y red móvil.
 - Navegación inferior: Inicio, Teléfono, Chat, Mapa, Inventario y Perfil.
-- Teléfono virtual con bloqueo, inicio, Ajustes y pantallas informativas de apps pendientes.
-- Mapa de selección de provincia/localidad y estado del viaje.
+- Teléfono virtual con bloqueo, inicio, Ajustes, estado de batería y control del cargador.
+- Explorador de regiones/provincias, selección de localidades y estado del viaje.
 - Panel de presencia de ciudadanos por localidad.
 - Perfil con cambio de nombre y cierre de sesión.
 
@@ -77,13 +88,14 @@ Chat e Inventario muestran su estado de preparación; no tienen todavía operaci
 ## Pruebas y verificación
 
 El flujo de CI de GitHub ejecuta:
-1. Pruebas unitarias de catálogo geográfico, búsqueda de localidades, duración de viaje y cálculo de batería.
-2. Comprobación de sintaxis de `public/app.js` y `public/sw.js`.
-3. Lectura del manifest como JSON válido.
-4. Typecheck de TypeScript.
-5. Compilación del proyecto.
+1. Pruebas unitarias de catálogo geográfico, búsqueda de localidades, duración de viaje y reglas de batería/carga.
+2. Prueba de integración con dos cuentas: presencia compartida, viaje, llegada, desconexión local, carga y simulación de apagón.
+3. Comprobación de sintaxis de `public/app.js` y `public/sw.js`.
+4. Lectura del manifest como JSON válido.
+5. Typecheck de TypeScript.
+6. Compilación del proyecto.
 
-Las pruebas automatizadas no sustituyen una inspección visual real en móviles ni una prueba de concurrencia. Todavía no se ha validado la experiencia en dispositivos físicos, ni se ha medido el rendimiento con muchos jugadores.
+Las pruebas automatizadas no sustituyen una inspección visual real en móviles ni una prueba de concurrencia a gran escala. Todavía no se ha validado la experiencia en dispositivos físicos ni se ha medido el rendimiento con muchos jugadores.
 
 ## Arquitectura actual y límites
 
@@ -91,16 +103,16 @@ Las pruebas automatizadas no sustituyen una inspección visual real en móviles 
 - Servidor: TypeScript + Fastify.
 - Datos locales de desarrollo: SQLite con claves foráneas y WAL.
 - Autenticación: Argon2id y sesiones con cookie HttpOnly.
-- La lógica sensible de cuenta, ubicación, batería, viaje y presencia se valida en el servidor.
+- La lógica sensible de cuenta, ubicación, viaje, batería, servicios y presencia se valida en el servidor.
 
 No es todavía un servidor público escalable. No se ha migrado a PostgreSQL ni se han desplegado servidores de zona o un coordinador de presencia distribuido.
 
 ## Próximos bloques recomendados
 
-1. Completar la etapa del teléfono: carga real, puntos de carga y disponibilidad eléctrica provincial.
-2. Añadir cobertura y calidad de internet, independientes de la batería.
+1. Ampliar puntos de carga y servicios por localidad; conectar red móvil a llamadas y mensajería.
+2. Construir el mapa geográfico real con límites/destinos validados.
 3. Construir contactos, SMS y chat persistentes.
 4. Incorporar sincronización de presencia en tiempo real y después posición/movimiento compartido.
-5. Añadir las pruebas de API con dos cuentas simultáneas y escenarios de desconexión/reconexión.
+5. Completar inventario, billetera, banco y economía con operaciones validadas por servidor.
 
 **Regla de avance:** cada función nueva debe conectar interfaz → API → validación del servidor → persistencia → actualización visible, y tener una prueba que cubra su comportamiento principal.
