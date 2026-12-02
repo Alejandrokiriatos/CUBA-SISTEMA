@@ -3521,10 +3521,10 @@ $("#fuel-delivery-form")?.addEventListener("submit", async (event) => {
 });
 $("#services-alerts-refresh")?.addEventListener("click", () => loadServiceAlerts());
 
-$("[data-national-region]").forEach((button) => {
+$$("[data-national-region]").forEach((button) => {
   button.addEventListener("click", () => {
     nationalInfrastructureRegion = button.dataset.nationalRegion || "all";
-    $("[data-national-region]").forEach((item) => {
+    $$("[data-national-region]").forEach((item) => {
       const active = item === button;
       item.classList.toggle("active", active);
       item.setAttribute("aria-pressed", String(active));
