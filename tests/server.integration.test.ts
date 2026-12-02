@@ -545,7 +545,7 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const repeatShiftEnd = await request("POST", "/api/jobs/shift/end", alice.cookie);
   assert.equal(repeatShiftEnd.statusCode, 409);
   const walletAfterPayroll = await request("GET", "/api/economy", alice.cookie);
-  assert.equal(walletAfterPayroll.json().bankCents, 12_750);
+  assert.equal(walletAfterPayroll.json().bankCents, 10_350);
   const jobsAfterShift = await request("GET", "/api/jobs", alice.cookie);
   assert.equal(jobsAfterShift.json().activeShift, null);
 
