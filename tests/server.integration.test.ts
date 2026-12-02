@@ -358,6 +358,25 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(aliceEmployed.json().employment.jobId, "operario-electrico");
   assert.equal(aliceEmployed.json().applications[0].status, "approved");
 
+  const repairOutage = await app.inject({
+    method: "POST",
+    url: "/api/admin/locality-services",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "la-habana",
+      localityId: "centro-habana",
+      electricityAvailable: false,
+      reason: "Avería eléctrica para prueba de reparación colectiva"
+    }
+  });
+  assert.equal(repairOutage.statusCode, 200, repairOutage.body);
+  const electricityBeforeRepair = await request("GET", "/api/world/services", alice.cookie);
+  assert.equal(electricityBeforeRepair.json().electricityAvailable, false);
+  const initialRepairTasks = await request("GET", "/api/jobs/tasks", alice.cookie);
+  assert.equal(initialRepairTasks.json().tasks.length, 1);
+  assert.equal(initialRepairTasks.json().tasks[0].completedWork, 0);
+  assert.equal(initialRepairTasks.json().tasks[0].canContribute, false);
+
   const startShift = await request("POST", "/api/jobs/shift/start", alice.cookie);
   assert.equal(startShift.statusCode, 201, startShift.body);
   const shiftState = await request("GET", "/api/jobs", alice.cookie);
@@ -375,9 +394,21 @@ test("two accounts share server-managed presence, travel and phone charging rule
   });
   assert.equal(travelDuringShift.statusCode, 409);
 
-  // Simulate two in-game work hours without sleeping in the test runner.
+  // One minute on an active electrical shift contributes one point to the shared repair.
   db.prepare("UPDATE player_work_shifts SET started_at = ? WHERE id = ?")
     .run(new Date(Date.now() - 120_000).toISOString(), startShift.json().shiftId);
+  const tasksDuringShift = await request("GET", "/api/jobs/tasks", alice.cookie);
+  const electricalTask = tasksDuringShift.json().tasks[0];
+  assert.equal(electricalTask.canContribute, true);
+  const firstRepairContribution = await request(
+    "POST",
+    "/api/jobs/tasks/" + electricalTask.id + "/work",
+    alice.cookie
+  );
+  assert.equal(firstRepairContribution.statusCode, 200, firstRepairContribution.body);
+  assert.equal(firstRepairContribution.json().completedWork, 1);
+  assert.equal(firstRepairContribution.json().resolved, false);
+
   const endShift = await request("POST", "/api/jobs/shift/end", alice.cookie);
   assert.equal(endShift.statusCode, 200, endShift.body);
   assert.equal(endShift.json().creditedHours, 2);
@@ -389,6 +420,30 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(walletAfterPayroll.json().bankCents, 12_750);
   const jobsAfterShift = await request("GET", "/api/jobs", alice.cookie);
   assert.equal(jobsAfterShift.json().activeShift, null);
+
+  // The same worker must complete two more separate shifts to finish the shared repair.
+  for (let contributionNumber = 2; contributionNumber <= 3; contributionNumber += 1) {
+    const nextShift = await request("POST", "/api/jobs/shift/start", alice.cookie);
+    assert.equal(nextShift.statusCode, 201, nextShift.body);
+    db.prepare("UPDATE player_work_shifts SET started_at = ? WHERE id = ?")
+      .run(new Date(Date.now() - 60_000).toISOString(), nextShift.json().shiftId);
+
+    const repairTasks = await request("GET", "/api/jobs/tasks", alice.cookie);
+    const openTask = repairTasks.json().tasks[0];
+    assert.equal(openTask.canContribute, true);
+    const contribution = await request("POST", "/api/jobs/tasks/" + openTask.id + "/work", alice.cookie);
+    assert.equal(contribution.statusCode, 200, contribution.body);
+    assert.equal(contribution.json().completedWork, contributionNumber);
+    assert.equal(contribution.json().resolved, contributionNumber === 3);
+
+    const closeShift = await request("POST", "/api/jobs/shift/end", alice.cookie);
+    assert.equal(closeShift.statusCode, 200, closeShift.body);
+  }
+
+  const electricityAfterRepair = await request("GET", "/api/world/services", alice.cookie);
+  assert.equal(electricityAfterRepair.json().electricityAvailable, true);
+  const noMoreRepairTasks = await request("GET", "/api/jobs/tasks", alice.cookie);
+  assert.equal(noMoreRepairTasks.json().tasks.length, 0);
 
   const secondJobWhileEmployed = await request("POST", "/api/jobs/apply", alice.cookie, {
     jobId: "dependiente-comercio"
