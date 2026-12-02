@@ -10,6 +10,7 @@ import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { weatherConditionLabel } from "./infrastructure-rules.js";
+import { calculateFuelDelivery } from "./infrastructure-topology.js";
 import { applyInfrastructureRepair, initializeAllLocalityInfrastructure, processAllLocalityInfrastructure, processLocalityInfrastructure, setLocalityWeatherCondition } from "./infrastructure-simulation.js";
 import { JOB_TALENT_TREES, calculateJobProgressAward, findJobTalent, jobLevelFromXp } from "./job-talents.js";
 import { configureBusinessAutomation, createManualSupplierOrder, getActiveBusinessTalentRank, getBusinessAutomationSnapshot, hasBusinessTalent, processAllBusinessAutomations, processBusinessAutomation } from "./business-automation.js";
@@ -342,6 +343,76 @@ app.get("/api/world/service-alerts", async (request, reply) => {
       createdAt: incident.created_at,
       resolvedAt: incident.resolved_at
     }))
+  };
+});
+
+app.get("/api/world/fuel-logistics", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character)
+    return reply.code(401).send({ error: "Inicia sesión para consultar la logística." });
+
+  const travel = refreshTravel(session.character.id);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character)
+    return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const depot = db.prepare(`SELECT depot_name, stock_hours, capacity_hours
+    FROM province_fuel_depots WHERE province_id = ?`)
+    .get(character.province_id) as {
+      depot_name: string; stock_hours: number; capacity_hours: number;
+    } | undefined;
+  const plant = db.prepare(`SELECT plant_name, fuel_reserve_hours, fuel_capacity_hours
+    FROM province_power_systems WHERE province_id = ?`)
+    .get(character.province_id) as {
+      plant_name: string; fuel_reserve_hours: number; fuel_capacity_hours: number;
+    } | undefined;
+  if (!depot || !plant)
+    return reply.code(503).send({ error: "La logística provincial todavía no está inicializada." });
+
+  const employment = db.prepare("SELECT job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { job_id: string } | undefined;
+  const shift = db.prepare("SELECT id, job_id, started_at FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { id: string; job_id: string; started_at: string } | undefined;
+  const elapsedSeconds = shift
+    ? Math.max(0, Math.floor((Date.now() - new Date(shift.started_at).getTime()) / 1000))
+    : 0;
+  const alreadyDelivered = shift
+    ? Boolean(db.prepare("SELECT 1 FROM province_fuel_deliveries WHERE shift_id = ?").get(shift.id))
+    : false;
+  const maxDeliveryHours = Math.max(0, Math.min(
+    24, depot.stock_hours, Math.floor(plant.fuel_capacity_hours - plant.fuel_reserve_hours)
+  ));
+  const qualified = employment?.job_id === "transportista-combustible"
+    && shift?.job_id === "transportista-combustible";
+  const canDeliver = Boolean(qualified && elapsedSeconds >= 60 && !alreadyDelivered
+    && travel.status !== "in_transit" && maxDeliveryHours > 0);
+  const reason = travel.status === "in_transit"
+    ? "No puedes entregar combustible mientras estás viajando."
+    : !qualified
+      ? "Necesitas el empleo de transportista de combustible y un turno activo."
+      : alreadyDelivered
+        ? "Ya entregaste combustible durante este turno."
+        : elapsedSeconds < 60
+          ? "Completa al menos un minuto de turno antes de cargar el transporte."
+          : depot.stock_hours <= 0
+            ? "El depósito provincial no tiene combustible disponible."
+            : maxDeliveryHours <= 0
+              ? "La reserva de la central ya está llena."
+              : "Puedes preparar una entrega de hasta " + maxDeliveryHours + " horas de reserva.";
+
+  return {
+    provinceId: character.province_id,
+    localityId: character.locality_id,
+    depotName: depot.depot_name,
+    depotStockHours: depot.stock_hours,
+    depotCapacityHours: depot.capacity_hours,
+    plantName: plant.plant_name,
+    plantFuelReserveHours: plant.fuel_reserve_hours,
+    plantFuelCapacityHours: plant.fuel_capacity_hours,
+    maxDeliveryHours,
+    canDeliver,
+    reason
   };
 });
 
@@ -1186,6 +1257,139 @@ app.post<{ Params: { talentId: string } }>("/api/jobs/talents/:talentId/upgrade"
 
   audit(session.account.id, "job.talent_upgraded", { jobId: employment.job_id, talentId: talent.id });
   return { ok: true, jobProgress: getJobProgressSummary(session.character.id, employment.job_id) };
+});
+
+app.post<{ Body: {
+  fuelHours?: number;
+  idempotencyKey?: string;
+}> }>("/api/jobs/fuel-delivery", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character)
+    return reply.code(401).send({ error: "Inicia sesión para realizar una entrega." });
+
+  const fuelHours = request.body?.fuelHours;
+  const idempotencyKey = String(request.body?.idempotencyKey ?? "").trim();
+  if (!Number.isSafeInteger(fuelHours) || Number(fuelHours) < 1 || Number(fuelHours) > 24)
+    return reply.code(400).send({ error: "La carga debe ser de 1 a 24 horas de reserva." });
+  if (idempotencyKey.length < 8 || idempotencyKey.length > 120)
+    return reply.code(400).send({ error: "La clave de operación no es válida." });
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes entregar combustible mientras estás viajando." });
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character)
+    return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const previous = db.prepare(`SELECT id, character_id, province_id, fuel_hours, delivered_at
+    FROM province_fuel_deliveries WHERE idempotency_key = ?`)
+    .get(idempotencyKey) as {
+      id: string; character_id: string; province_id: string; fuel_hours: number; delivered_at: string;
+    } | undefined;
+  if (previous) {
+    if (previous.character_id !== session.character.id)
+      return reply.code(409).send({ error: "La clave de operación ya fue utilizada." });
+    return {
+      ok: true,
+      duplicate: true,
+      deliveryId: previous.id,
+      provinceId: previous.province_id,
+      fuelHoursDelivered: previous.fuel_hours,
+      deliveredAt: previous.delivered_at
+    };
+  }
+
+  const employment = db.prepare("SELECT job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { job_id: string } | undefined;
+  if (employment?.job_id !== "transportista-combustible")
+    return reply.code(403).send({ error: "Necesitas el empleo de transportista de combustible." });
+
+  const shift = db.prepare("SELECT id, job_id, started_at, status FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { id: string; job_id: string; started_at: string; status: string } | undefined;
+  if (!shift || shift.job_id !== employment.job_id)
+    return reply.code(409).send({ error: "Debes comenzar un turno de logística energética." });
+  const elapsedSeconds = Math.max(0, Math.floor((Date.now() - new Date(shift.started_at).getTime()) / 1000));
+  if (elapsedSeconds < 60)
+    return reply.code(409).send({ error: "Completa al menos un minuto de turno antes de entregar combustible." });
+
+  const deliveryId = randomUUID();
+  const deliveredAt = now();
+  let delivery: { fuelHours: number; depotStockHours: number; plantReserveHours: number };
+
+  try {
+    const deliver = db.transaction(() => {
+      const currentShift = db.prepare(`SELECT id, job_id, status FROM player_work_shifts
+        WHERE id = ? AND character_id = ?`)
+        .get(shift.id, session.character!.id) as { id: string; job_id: string; status: string } | undefined;
+      if (!currentShift || currentShift.status !== "active" || currentShift.job_id !== employment.job_id)
+        throw new Error("FUEL_SHIFT_NOT_ACTIVE");
+      const usedShift = db.prepare("SELECT 1 FROM province_fuel_deliveries WHERE shift_id = ?")
+        .get(shift.id);
+      if (usedShift) throw new Error("FUEL_SHIFT_ALREADY_USED");
+
+      const depot = db.prepare("SELECT stock_hours FROM province_fuel_depots WHERE province_id = ?")
+        .get(character.province_id) as { stock_hours: number } | undefined;
+      const plant = db.prepare("SELECT fuel_reserve_hours, fuel_capacity_hours FROM province_power_systems WHERE province_id = ?")
+        .get(character.province_id) as { fuel_reserve_hours: number; fuel_capacity_hours: number } | undefined;
+      if (!depot || !plant) throw new Error("FUEL_LOGISTICS_UNAVAILABLE");
+
+      const calculated = calculateFuelDelivery(
+        Number(fuelHours), depot.stock_hours, plant.fuel_reserve_hours, plant.fuel_capacity_hours
+      );
+      if (calculated.deliveredHours <= 0) {
+        if (depot.stock_hours <= 0) throw new Error("FUEL_DEPOT_EMPTY");
+        throw new Error("POWER_PLANT_FULL");
+      }
+
+      db.prepare(`UPDATE province_fuel_depots SET stock_hours = ?, updated_at = ?
+        WHERE province_id = ?`)
+        .run(calculated.depotStockAfterHours, deliveredAt, character.province_id);
+      db.prepare(`UPDATE province_power_systems SET fuel_reserve_hours = ?, updated_at = ?
+        WHERE province_id = ?`)
+        .run(calculated.plantReserveAfterHours, deliveredAt, character.province_id);
+      db.prepare(`INSERT INTO province_fuel_deliveries
+        (id, idempotency_key, shift_id, character_id, province_id, fuel_hours, delivered_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(deliveryId, idempotencyKey, shift.id, session.character!.id,
+          character.province_id, calculated.deliveredHours, deliveredAt);
+
+      return {
+        fuelHours: calculated.deliveredHours,
+        depotStockHours: calculated.depotStockAfterHours,
+        plantReserveHours: calculated.plantReserveAfterHours
+      };
+    });
+    delivery = deliver();
+  } catch (error) {
+    if (error instanceof Error && error.message === "FUEL_SHIFT_NOT_ACTIVE")
+      return reply.code(409).send({ error: "Tu turno de logística ya no está activo." });
+    if (error instanceof Error && error.message === "FUEL_SHIFT_ALREADY_USED")
+      return reply.code(409).send({ error: "Ya realizaste una entrega durante este turno. Comienza otro turno para volver a transportar." });
+    if (error instanceof Error && error.message === "FUEL_DEPOT_EMPTY")
+      return reply.code(409).send({ error: "El depósito provincial se quedó sin combustible." });
+    if (error instanceof Error && error.message === "POWER_PLANT_FULL")
+      return reply.code(409).send({ error: "La reserva de combustible de la central está completa." });
+    if (error instanceof Error && error.message === "FUEL_LOGISTICS_UNAVAILABLE")
+      return reply.code(503).send({ error: "La logística energética provincial no está disponible." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo completar la entrega de combustible." });
+  }
+
+  audit(session.account.id, "province.fuel_delivered", {
+    deliveryId, provinceId: character.province_id, fuelHours: delivery.fuelHours, shiftId: shift.id
+  });
+  return {
+    ok: true,
+    duplicate: false,
+    deliveryId,
+    provinceId: character.province_id,
+    fuelHoursDelivered: delivery.fuelHours,
+    depotStockHours: delivery.depotStockHours,
+    plantReserveHours: delivery.plantReserveHours,
+    deliveredAt
+  };
 });
 
 app.get("/api/jobs/tasks", async (request, reply) => {
