@@ -1142,6 +1142,8 @@ app.get("/api/jobs/tasks", async (request, reply) => {
         .get(session.character.id, employment!.job_id, repairTalentId) as { rank: number } | undefined)?.rank ?? 0)
     : 0;
   const workPoints = 1 + repairRank;
+  const powerFuel = db.prepare(`SELECT fuel_reserve_hours FROM province_power_systems WHERE province_id = ?`)
+    .get(character.province_id) as { fuel_reserve_hours: number } | undefined;
 
   const rows = db.prepare(`SELECT id, province_id, locality_id, service_type, title, description,
       required_work, completed_work, status, created_at
@@ -1163,11 +1165,14 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       const expectedService = employment?.job_id === "operario-electrico" ? "electricity"
         : employment?.job_id === "tecnico-telecom" ? "mobile_network" : null;
       const matchingJob = expectedService === incident.service_type;
+      const generationFuelBlocked = incident.service_type === "electricity"
+        && incident.description.toLowerCase().includes("combustible")
+        && (powerFuel?.fuel_reserve_hours ?? 0) <= 0;
       const contributed = shift
         ? Boolean(db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?")
             .get(shift.id))
         : false;
-      const canContribute = Boolean(shift) && matchingJob && !contributed
+      const canContribute = Boolean(shift) && matchingJob && !generationFuelBlocked && !contributed
         && shiftElapsedSeconds >= 60 && travel.status !== "in_transit";
       const reason = travel.status === "in_transit"
         ? "No puedes trabajar mientras viajas."
@@ -1175,13 +1180,15 @@ app.get("/api/jobs/tasks", async (request, reply) => {
           ? "Necesitas un empleo activo."
           : !matchingJob
             ? "Tu puesto no está asignado a esta reparación."
-            : !shift
-              ? "Comienza un turno para aportar trabajo."
-              : contributed
-                ? "Ya has contribuido durante este turno."
-                : shiftElapsedSeconds < 60
-                  ? "Completa al menos un minuto de turno para aportar."
-                  : "Puedes aportar " + workPoints + " punto(s) de trabajo.";
+            : generationFuelBlocked
+              ? "La central está sin combustible. La reposición debe llegar antes de reactivar el suministro."
+              : !shift
+                ? "Comienza un turno para aportar trabajo."
+                : contributed
+                  ? "Ya has contribuido durante este turno."
+                  : shiftElapsedSeconds < 60
+                    ? "Completa al menos un minuto de turno para aportar."
+                    : "Puedes aportar " + workPoints + " punto(s) de trabajo.";
       return {
         id: incident.id,
         serviceType: incident.service_type,
@@ -1256,6 +1263,12 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
         throw new Error("INCIDENT_DIFFERENT_LOCALITY");
       if (incident.service_type !== expectedService)
         throw new Error("JOB_NOT_QUALIFIED");
+      if (incident.service_type === "electricity" && incident.description.toLowerCase().includes("combustible")) {
+        const plant = db.prepare("SELECT fuel_reserve_hours FROM province_power_systems WHERE province_id = ?")
+          .get(incident.province_id) as { fuel_reserve_hours: number } | undefined;
+        if (!plant || plant.fuel_reserve_hours <= 0)
+          throw new Error("GENERATION_NEEDS_FUEL");
+      }
 
       const repairTalentId = employment.job_id === "operario-electrico"
         ? "reparacion-eficiente"
@@ -1317,6 +1330,8 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
       return reply.code(409).send({ error: "Esta incidencia ya fue resuelta o no está disponible." });
     if (error instanceof Error && error.message === "INCIDENT_DIFFERENT_LOCALITY")
       return reply.code(409).send({ error: "Debes estar en la misma localidad donde ocurrió la avería." });
+    if (error instanceof Error && error.message === "GENERATION_NEEDS_FUEL")
+      return reply.code(409).send({ error: "La central provincial sigue sin combustible. Primero debe completarse una reposición." });
     if (error instanceof Error && error.message === "JOB_NOT_QUALIFIED")
       return reply.code(403).send({ error: "Tu empleo no está autorizado para reparar este servicio." });
     request.log.error(error);
