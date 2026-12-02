@@ -94,6 +94,25 @@ export const PUBLIC_COMPANIES: PublicCompany[] = [
         slots: 5
       }
     ]
+  },
+  {
+    id: "logistica-energetica",
+    name: "Logística Energética Provincial",
+    sector: "Energía y abastecimiento",
+    description: "Almacenamiento, transporte y entrega de combustible para mantener las centrales generadoras.",
+    serviceImpact: "Las entregas de combustible recuperan la reserva de las centrales y ayudan a evitar apagones.",
+    location: "Depósito energético provincial",
+    jobs: [
+      {
+        id: "transportista-combustible",
+        title: "Transportista de combustible",
+        description: "Recoger combustible en el depósito provincial y entregarlo a la central generadora.",
+        salaryCentsMonthly: 510000,
+        schedule: "Turnos rotativos",
+        requirements: ["Licencia de transporte dentro del juego", "Responsabilidad y conocimiento de rutas"],
+        slots: 5
+      }
+    ]
   }
 ];
 
