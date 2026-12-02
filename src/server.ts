@@ -569,6 +569,162 @@ app.get("/api/presence/locality", async (request, reply) => {
   };
 });
 
+app.get("/api/contacts", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+  const contacts = db.prepare(`SELECT c.id, c.display_name, p.last_seen,
+      (SELECT COUNT(*) FROM player_messages m
+        WHERE m.sender_character_id = c.id
+          AND m.recipient_character_id = pc.owner_character_id
+          AND m.read_at IS NULL) AS unread_count
+    FROM player_contacts pc
+    JOIN characters c ON c.id = pc.contact_character_id
+    LEFT JOIN player_presence p ON p.character_id = c.id AND p.last_seen >= ?
+    WHERE pc.owner_character_id = ?
+    ORDER BY c.display_name COLLATE NOCASE`)
+    .all(cutoff, session.character.id) as
+    { id: string; display_name: string; last_seen: string | null; unread_count: number }[];
+
+  return {
+    contacts: contacts.map((contact) => ({
+      id: contact.id,
+      displayName: contact.display_name,
+      online: Boolean(contact.last_seen),
+      unreadCount: contact.unread_count
+    }))
+  };
+});
+
+app.post<{ Body: { targetCharacterId?: string } }>("/api/contacts", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const targetId = String(request.body?.targetCharacterId ?? "").trim();
+  if (!targetId || targetId === session.character.id)
+    return reply.code(400).send({ error: "Selecciona otro ciudadano válido." });
+
+  const target = db.prepare("SELECT id, display_name FROM characters WHERE id = ?")
+    .get(targetId) as { id: string; display_name: string } | undefined;
+  if (!target) return reply.code(404).send({ error: "Ese ciudadano no existe." });
+
+  const timestamp = now();
+  const createMutualContacts = db.transaction((firstId: string, secondId: string, createdAt: string) => {
+    db.prepare("INSERT OR IGNORE INTO player_contacts (owner_character_id, contact_character_id, created_at) VALUES (?, ?, ?)")
+      .run(firstId, secondId, createdAt);
+    db.prepare("INSERT OR IGNORE INTO player_contacts (owner_character_id, contact_character_id, created_at) VALUES (?, ?, ?)")
+      .run(secondId, firstId, createdAt);
+  });
+  createMutualContacts(session.character.id, target.id, timestamp);
+
+  audit(session.account.id, "contact.added", { contactCharacterId: target.id });
+  return { ok: true, contact: { id: target.id, displayName: target.display_name } };
+});
+
+app.get<{ Params: { contactId: string } }>("/api/messages/:contactId", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const contactId = request.params.contactId;
+  const isContact = db.prepare("SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?")
+    .get(session.character.id, contactId);
+  if (!isContact) return reply.code(403).send({ error: "Este ciudadano no está en tus contactos." });
+
+  const currentCharacter = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!currentCharacter) return reply.code(404).send({ error: "Personaje no encontrado." });
+  const network = getLocalityInfrastructure(currentCharacter.province_id, currentCharacter.locality_id);
+  if (!network.mobile_network_available)
+    return reply.code(503).send({ error: "La red móvil está interrumpida en tu localidad. No puedes consultar mensajes ahora." });
+
+  const timestamp = now();
+  db.prepare(`UPDATE player_messages
+    SET delivered_at = COALESCE(delivered_at, ?), read_at = ?
+    WHERE sender_character_id = ? AND recipient_character_id = ? AND read_at IS NULL`)
+    .run(timestamp, timestamp, contactId, session.character.id);
+
+  const messages = db.prepare(`SELECT id, sender_character_id, recipient_character_id, body,
+      sent_at, delivered_at, read_at
+    FROM (
+      SELECT * FROM player_messages
+      WHERE (sender_character_id = ? AND recipient_character_id = ?)
+         OR (sender_character_id = ? AND recipient_character_id = ?)
+      ORDER BY sent_at DESC
+      LIMIT 100
+    )
+    ORDER BY sent_at ASC`)
+    .all(session.character.id, contactId, contactId, session.character.id) as
+    { id: string; sender_character_id: string; recipient_character_id: string; body: string;
+      sent_at: string; delivered_at: string | null; read_at: string | null }[];
+
+  return {
+    contactId,
+    messages: messages.map((message) => ({
+      id: message.id,
+      senderId: message.sender_character_id,
+      recipientId: message.recipient_character_id,
+      text: message.body,
+      sentAt: message.sent_at,
+      deliveredAt: message.delivered_at,
+      readAt: message.read_at,
+      outgoing: message.sender_character_id === session.character?.id
+    }))
+  };
+});
+
+app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const recipientId = String(request.body?.recipientId ?? "").trim();
+  const body = typeof request.body?.text === "string" ? request.body.text.trim() : "";
+  if (!recipientId || recipientId === session.character.id)
+    return reply.code(400).send({ error: "Selecciona un contacto válido." });
+  if (!body || body.length > 500)
+    return reply.code(400).send({ error: "El mensaje debe tener entre 1 y 500 caracteres." });
+
+  const isContact = db.prepare("SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?")
+    .get(session.character.id, recipientId);
+  if (!isContact) return reply.code(403).send({ error: "Agrega este ciudadano a tus contactos antes de escribirle." });
+
+  const sender = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  const recipient = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(recipientId) as { province_id: string; locality_id: string } | undefined;
+  if (!sender || !recipient) return reply.code(404).send({ error: "No se encontró uno de los personajes." });
+
+  const senderNetwork = getLocalityInfrastructure(sender.province_id, sender.locality_id);
+  if (!senderNetwork.mobile_network_available)
+    return reply.code(503).send({ error: "No hay red móvil disponible en tu localidad." });
+
+  const recipientNetwork = getLocalityInfrastructure(recipient.province_id, recipient.locality_id);
+  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+  const recipientOnline = db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
+    .get(recipientId, cutoff);
+  const deliveredAt = recipientOnline && recipientNetwork.mobile_network_available ? now() : null;
+  const messageId = randomUUID();
+  const sentAt = now();
+
+  db.prepare(`INSERT INTO player_messages
+    (id, sender_character_id, recipient_character_id, body, sent_at, delivered_at)
+    VALUES (?, ?, ?, ?, ?, ?)`)
+    .run(messageId, session.character.id, recipientId, body, sentAt, deliveredAt);
+
+  audit(session.account.id, "message.sent", { messageId, recipientId });
+  return {
+    ok: true,
+    message: {
+      id: messageId,
+      recipientId,
+      text: body,
+      sentAt,
+      deliveredAt,
+      status: deliveredAt ? "delivered" : "sent"
+    }
+  };
+});
+
 app.setNotFoundHandler((request, reply) => {
   if (request.url.startsWith("/api/")) return reply.code(404).send({ error: "Ruta API inexistente." });
   return reply.code(404).type("text/plain").send("No encontrado");
