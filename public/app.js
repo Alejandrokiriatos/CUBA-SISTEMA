@@ -1,44 +1,426 @@
-let mode="login";
-const form=document.querySelector("#auth-form"), feedback=document.querySelector("#feedback"), panel=document.querySelector("#auth-panel"), profile=document.querySelector("#profile-panel");
-document.querySelectorAll(".tab").forEach(button=>button.addEventListener("click",()=>{mode=button.dataset.mode;document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("active",b===button));form.querySelector('[name="password"]').autocomplete=mode==="register"?"new-password":"current-password";document.querySelector("#submit").innerHTML=mode==="register"?'Crear mi cuenta <span>→</span>':'Entrar al país <span>→</span>';feedback.textContent="";}));
-async function api(url,options={}){const response=await fetch(url,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});const data=await response.json().catch(()=>({error:"Respuesta inválida del servidor."}));if(!response.ok)throw new Error(data.error||"No se pudo completar la operación.");return data}
-function showProfile(data){panel.classList.add("hidden");profile.classList.remove("hidden");document.querySelector("#player-email").textContent=data.account.email;document.querySelector("#player-name").textContent=data.character?.display_name||"Personaje";document.querySelector("#display-name").value=data.character?.display_name||"";api("/api/world/summary").then(w=>document.querySelector("#world-summary").textContent=w.message+" · "+w.provinces+" territorios en el catálogo inicial.").catch(()=>{});}
-form.addEventListener("submit",async e=>{e.preventDefault();const button=document.querySelector("#submit");button.disabled=true;feedback.textContent="";const body=Object.fromEntries(new FormData(form));try{const data=await api(mode==="register"?"/api/auth/register":"/api/auth/login",{method:"POST",body:JSON.stringify(body)});showProfile(data)}catch(error){feedback.textContent=error.message}finally{button.disabled=false}});
-document.querySelector("#save-name").addEventListener("click",async()=>{try{const data=await api("/api/character",{method:"PATCH",body:JSON.stringify({displayName:document.querySelector("#display-name").value})});showProfile(data)}catch(error){alert(error.message)}});
-document.querySelector("#logout").addEventListener("click",async()=>{await api("/api/auth/logout",{method:"POST"});profile.classList.add("hidden");panel.classList.remove("hidden");form.reset()});
-api("/api/auth/me").then(showProfile).catch(()=>{});
-let worldCatalog=[];
-async function loadMap(){
- const [catalog,location]=await Promise.all([api("/api/world/provinces"),api("/api/world/location")]);
- worldCatalog=catalog.provinces;
- const provinceSelect=document.querySelector("#province-select");
- provinceSelect.innerHTML=worldCatalog.map(p=>'<option value="'+p.id+'">'+p.name+'</option>').join("");
- provinceSelect.value=location.province.id;
- renderLocalities(location.locality.id);
- document.querySelector("#current-location").textContent=location.locality.name+" · "+location.province.name;
-}
-function renderLocalities(selected=""){
- const province=worldCatalog.find(p=>p.id===document.querySelector("#province-select").value);
- const select=document.querySelector("#locality-select");
- select.innerHTML=province.localities.map(l=>'<option value="'+l.id+'">'+l.name+'</option>').join("");
- if(selected && province.localities.some(l=>l.id===selected)) select.value=selected;
-}
-document.querySelector("#province-select").addEventListener("change",()=>renderLocalities());
-document.querySelector("#change-location").addEventListener("click",async()=>{
- const feedback=document.querySelector("#map-feedback");feedback.textContent="";
- try{const result=await api("/api/travel",{method:"POST",body:JSON.stringify({provinceId:document.querySelector("#province-select").value,localityId:document.querySelector("#locality-select").value})});feedback.textContent="Viaje iniciado hacia "+result.destination+". Llegada estimada en "+result.minutes+" min.";loadTravel();}
- catch(error){feedback.textContent=error.message}
-});
-const originalShowProfile=showProfile;
-showProfile=function(data){originalShowProfile(data);loadMap().catch(error=>{document.querySelector("#map-feedback").textContent=error.message})};
+const $ = (selector) => document.querySelector(selector);
+const $$ = (selector) => [...document.querySelectorAll(selector)];
 
-async function loadTravel(){
- try{const t=await api("/api/travel");const el=document.querySelector("#travel-status");if(t.status==="in_transit"){el.textContent="En camino hacia "+(t.destination?.locality?.name||"tu destino")+". Llegada: "+new Date(t.arrivalAt).toLocaleTimeString();}else if(t.status==="arrived"){el.textContent="Has llegado a tu destino.";const loc=await api("/api/world/location");document.querySelector("#current-location").textContent=loc.locality.name+" · "+loc.province.name;}else{el.textContent="Sin viajes activos.";}}catch(e){}
+let authMode = "login";
+let worldCatalog = [];
+let phoneState = null;
+let phoneUnlocked = false;
+let activePhoneApp = null;
+let lastArrivalNotice = "";
+let lastKnownLocation = "";
+
+const landing = $("#landing");
+const gamePanel = $("#game-panel");
+const authForm = $("#auth-form");
+const authFeedback = $("#feedback");
+
+async function api(url, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (options.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
+  const response = await fetch(url, {
+    credentials: "same-origin",
+    ...options,
+    headers
+  });
+  const data = await response.json().catch(() => ({ error: "El servidor devolvió una respuesta inválida." }));
+  if (!response.ok) throw new Error(data.error || "No se pudo completar la operación.");
+  return data;
 }
-async function loadPhone(){
- try{const p=await api("/api/phone");document.querySelector("#phone-model").textContent=p.model.name;document.querySelector("#battery-value").textContent=Math.round(p.batteryPercent)+"%";document.querySelector("#battery-level").style.width=p.batteryPercent+"%";document.querySelector("#phone-state").textContent=p.poweredOn?"Encendido":"Apagado";document.querySelector("#phone-note").textContent=p.note;document.querySelector("#phone-apps").innerHTML=p.apps.map(a=>'<span class="app-chip">'+a+'</span>').join("");document.querySelector("#phone-power").textContent=p.poweredOn?"Apagar teléfono":"Encender teléfono";document.querySelector("#phone-power").disabled=p.batteryPercent<=0&&!p.poweredOn;}catch(e){}
+
+function setServerState(online) {
+  const indicator = $("#server-indicator");
+  indicator.classList.toggle("online", online);
+  indicator.classList.toggle("offline", !online);
+  $("#server-label").textContent = online ? "Servidor en línea" : "Servidor sin conexión";
+  $("#home-server").textContent = online ? "En línea" : "Sin conexión";
+  $("#connection-label").textContent = online ? "Conectado" : "Sin conexión";
 }
-document.querySelector("#phone-power").addEventListener("click",async()=>{try{const current=await api("/api/phone");await api("/api/phone/power",{method:"POST",body:JSON.stringify({poweredOn:!current.poweredOn})});loadPhone();}catch(e){document.querySelector("#phone-note").textContent=e.message;}});
-setInterval(()=>{if(!profile.classList.contains("hidden")){loadPhone();loadTravel();}},15000);
-const previousShowProfile=showProfile;
-showProfile=function(data){previousShowProfile(data);loadPhone();loadTravel();};
+
+async function checkServer() {
+  try {
+    await api("/api/health");
+    setServerState(true);
+  } catch {
+    setServerState(false);
+  }
+}
+
+function setScreen(name) {
+  const available = ["home", "phone", "map", "chat", "inventory", "profile"];
+  if (!available.includes(name)) return;
+  $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
+  $$(".nav-button[data-screen]").forEach((button) => {
+    const active = button.dataset.screen === name;
+    button.classList.toggle("active", active);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+}
+
+function updateCitizen(session) {
+  if (!session?.account) return;
+  const name = session.character?.display_name || "Nuevo ciudadano";
+  $("#top-player-name").textContent = name;
+  $("#welcome-name").textContent = name;
+  $("#device-owner").textContent = name;
+  $("#player-name").textContent = name;
+  $("#player-email").textContent = session.account.email || "";
+  $("#display-name").value = name;
+  $("#top-avatar").textContent = initials(name);
+}
+
+function initials(value) {
+  return String(value || "CS").trim().split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase() || "CS";
+}
+
+async function enterGame(session) {
+  landing.classList.add("hidden");
+  gamePanel.classList.remove("hidden");
+  setScreen("home");
+  updateCitizen(session);
+  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer()]);
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  $$(".tab").forEach((button) => {
+    const active = button.dataset.mode === mode;
+    button.classList.toggle("active", active);
+    button.setAttribute("aria-selected", String(active));
+  });
+  const password = authForm.querySelector('[name="password"]');
+  password.autocomplete = mode === "register" ? "new-password" : "current-password";
+  $("#auth-title").textContent = mode === "register" ? "Crear ciudadano" : "Bienvenido";
+  $("#submit").innerHTML = mode === "register" ? 'Crear mi cuenta <span aria-hidden="true">→</span>' : 'Entrar al país <span aria-hidden="true">→</span>';
+  authFeedback.textContent = "";
+}
+
+$$(".tab").forEach((button) => button.addEventListener("click", () => setAuthMode(button.dataset.mode)));
+
+authForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submit = $("#submit");
+  submit.disabled = true;
+  authFeedback.textContent = "";
+  const body = Object.fromEntries(new FormData(authForm));
+  try {
+    const endpoint = authMode === "register" ? "/api/auth/register" : "/api/auth/login";
+    const session = await api(endpoint, { method: "POST", body: JSON.stringify(body) });
+    await enterGame(session);
+  } catch (error) {
+    authFeedback.textContent = error.message;
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+$$(".nav-button[data-screen]").forEach((button) => {
+  button.addEventListener("click", () => {
+    if (!button.disabled) setScreen(button.dataset.screen);
+  });
+});
+
+$$("[data-open-screen]").forEach((button) => {
+  button.addEventListener("click", () => setScreen(button.dataset.openScreen));
+});
+
+async function loadWorld() {
+  const [catalog, location] = await Promise.all([
+    api("/api/world/provinces"),
+    api("/api/world/location")
+  ]);
+  worldCatalog = catalog.provinces || [];
+  const provinceSelect = $("#province-select");
+  const previousProvince = provinceSelect.value;
+  provinceSelect.replaceChildren();
+  worldCatalog.forEach((province) => {
+    const option = document.createElement("option");
+    option.value = province.id;
+    option.textContent = province.name;
+    provinceSelect.append(option);
+  });
+  provinceSelect.value = worldCatalog.some((item) => item.id === location.province.id)
+    ? location.province.id
+    : (previousProvince || worldCatalog[0]?.id || "");
+  renderLocalities(location.locality.id);
+  const label = location.locality.name + " · " + location.province.name;
+  $("#current-location").textContent = label;
+  $("#top-player-location").textContent = label;
+  $("#welcome-location").textContent = "Ahora estás en " + label + ". ¿Cuál será tu próximo paso?";
+  $("#home-location").textContent = label;
+  if (lastKnownLocation !== label) {
+    $("#travel-origin").textContent = "Ubicación: " + location.locality.name;
+    lastKnownLocation = label;
+  }
+}
+
+function renderLocalities(selected = "") {
+  const province = worldCatalog.find((item) => item.id === $("#province-select").value);
+  const select = $("#locality-select");
+  select.replaceChildren();
+  if (!province) return;
+  province.localities.forEach((locality) => {
+    const option = document.createElement("option");
+    option.value = locality.id;
+    option.textContent = locality.name + (locality.airport ? " · Aeropuerto" : "");
+    select.append(option);
+  });
+  if (selected && province.localities.some((item) => item.id === selected)) select.value = selected;
+}
+
+$("#province-select").addEventListener("change", () => renderLocalities());
+
+$("#start-travel").addEventListener("click", async () => {
+  const button = $("#start-travel");
+  const feedback = $("#map-feedback");
+  feedback.textContent = "";
+  button.disabled = true;
+  try {
+    const result = await api("/api/travel", {
+      method: "POST",
+      body: JSON.stringify({
+        provinceId: $("#province-select").value,
+        localityId: $("#locality-select").value
+      })
+    });
+    feedback.textContent = "Viaje iniciado hacia " + result.destination + ".";
+    lastArrivalNotice = "";
+    await loadTravel();
+  } catch (error) {
+    feedback.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function loadTravel() {
+  try {
+    const travel = await api("/api/travel");
+    const state = $("#travel-state");
+    const progress = $("#travel-progress-fill");
+    const remaining = $("#travel-remaining");
+    if (travel.status === "in_transit") {
+      const start = new Date(travel.departureAt).getTime();
+      const end = new Date(travel.arrivalAt).getTime();
+      const now = Date.now();
+      const duration = Math.max(1, end - start);
+      const fraction = Math.min(1, Math.max(0, (now - start) / duration));
+      const secondsLeft = Math.max(0, Math.ceil((end - now) / 1000));
+      state.textContent = "En camino hacia " + (travel.destination?.locality?.name || "tu destino") + ".";
+      progress.style.width = Math.round(fraction * 100) + "%";
+      remaining.textContent = secondsLeft + " s restantes";
+      $("#travel-hint").textContent = "El traslado se completa automáticamente al terminar el tiempo.";
+      $("#travel-origin").textContent = "Salida: " + new Date(travel.departureAt).toLocaleTimeString();
+    } else if (travel.status === "arrived") {
+      state.textContent = "Has llegado a " + (travel.destination?.locality?.name || "tu destino") + ".";
+      progress.style.width = "100%";
+      remaining.textContent = "Llegada confirmada";
+      $("#travel-hint").textContent = "Tu nueva ubicación ya está guardada en el personaje.";
+      const arrivalKey = travel.arrivalAt || "arrived";
+      if (lastArrivalNotice !== arrivalKey) {
+        lastArrivalNotice = arrivalKey;
+        await loadWorld();
+      }
+    } else {
+      state.textContent = "No tienes viajes activos.";
+      progress.style.width = "0%";
+      remaining.textContent = "—";
+      $("#travel-hint").textContent = "Los viajes se validan y guardan en el servidor.";
+    }
+  } catch (error) {
+    $("#travel-state").textContent = error.message;
+  }
+}
+
+function renderPhone() {
+  if (!phoneState) return;
+  const powered = phoneState.poweredOn;
+  $("#phone-off-screen").classList.toggle("hidden", powered);
+  $("#phone-lock-screen").classList.toggle("hidden", !powered || phoneUnlocked);
+  $("#phone-home-screen").classList.toggle("hidden", !powered || !phoneUnlocked || Boolean(activePhoneApp));
+  $("#phone-app-screen").classList.toggle("hidden", !powered || !phoneUnlocked || !activePhoneApp);
+  $("#phone-turn-on").disabled = phoneState.batteryPercent <= 0;
+  if (!powered) {
+    phoneUnlocked = false;
+    activePhoneApp = null;
+  }
+}
+
+async function loadPhone() {
+  try {
+    phoneState = await api("/api/phone");
+    const percent = Math.max(0, Math.min(100, phoneState.batteryPercent));
+    const label = Math.round(percent) + "%";
+    $("#phone-model").textContent = phoneState.model.name;
+    $("#phone-tier").textContent = phoneState.model.tier || "Dispositivo personal";
+    $("#battery-value").textContent = label;
+    $("#device-battery").textContent = label;
+    $("#dock-battery").textContent = "Batería " + label;
+    $("#battery-level").style.width = percent + "%";
+    $("#battery-level").style.background = percent <= 15 ? "#ff9a91" : "var(--mint)";
+    $("#phone-state").textContent = phoneState.poweredOn ? "Encendido" : "Apagado";
+    $("#phone-note").textContent = phoneState.note;
+    $("#top-battery").textContent = "Batería " + label;
+    $("#home-phone").textContent = phoneState.model.name;
+    $("#home-battery").textContent = "Batería " + label + (phoneState.poweredOn ? " · Encendido" : " · Apagado");
+    const capabilities = $("#phone-apps");
+    capabilities.replaceChildren();
+    (phoneState.apps || []).forEach((name) => {
+      const chip = document.createElement("span");
+      chip.className = "capability-chip" + (["Llamadas", "Contactos", "SMS"].includes(name) ? " pending" : "");
+      chip.textContent = name;
+      capabilities.append(chip);
+    });
+    $("#phone-app-power").textContent = phoneState.poweredOn ? "Apagar teléfono" : "Encender teléfono";
+    renderPhone();
+    if (activePhoneApp === "settings") renderPhoneApp("settings");
+  } catch (error) {
+    $("#phone-note").textContent = error.message;
+    $("#home-battery").textContent = "Estado no disponible";
+  }
+}
+
+const phoneApps = {
+  calls: {
+    title: "Llamadas",
+    symbol: "☎",
+    description: "Aquí podrás realizar y recibir llamadas dentro del mundo.",
+    info: "El historial, los minutos, los contactos y las condiciones de cobertura se conectarán al servidor en la etapa 5. Esta pantalla no simula llamadas reales."
+  },
+  contacts: {
+    title: "Contactos",
+    symbol: "♙",
+    description: "Tu agenda personal estará sincronizada con tu cuenta.",
+    info: "La agenda persistente, las invitaciones y los permisos para compartir ubicación forman parte del módulo social de la etapa 5."
+  },
+  messages: {
+    title: "SMS",
+    symbol: "✉",
+    description: "Mensajes entre ciudadanos, con entrega según la conectividad.",
+    info: "El envío, la recepción, los estados de entrega y el historial se implementarán con el backend de comunicaciones. Todavía no se envían mensajes."
+  },
+  settings: {
+    title: "Ajustes",
+    symbol: "⚙",
+    description: "Información y control básico de tu dispositivo.",
+    info: ""
+  }
+};
+
+function renderPhoneApp(name) {
+  const app = phoneApps[name];
+  if (!app) return;
+  $("#phone-app-symbol").textContent = app.symbol;
+  $("#phone-app-title").textContent = app.title;
+  $("#phone-app-description").textContent = app.description;
+  $("#phone-app-info").textContent = name === "settings"
+    ? "Modelo: " + phoneState.model.name + "\nBatería: " + Math.round(phoneState.batteryPercent) + "%\nEstado: " + (phoneState.poweredOn ? "encendido" : "apagado") + "\nLa energía y la cobertura serán sistemas independientes."
+    : app.info;
+  $("#phone-app-power").classList.toggle("hidden", name !== "settings");
+  $("#phone-app-power").textContent = phoneState.poweredOn ? "Apagar teléfono" : "Encender teléfono";
+  $("#phone-app-screen").classList.remove("hidden");
+}
+
+$$("[data-phone-app]").forEach((button) => {
+  button.addEventListener("click", () => {
+    activePhoneApp = button.dataset.phoneApp;
+    renderPhone();
+    renderPhoneApp(activePhoneApp);
+  });
+});
+
+$("#phone-unlock").addEventListener("click", () => {
+  phoneUnlocked = true;
+  renderPhone();
+});
+$("#phone-lock").addEventListener("click", () => {
+  phoneUnlocked = false;
+  activePhoneApp = null;
+  renderPhone();
+});
+$("#phone-app-back").addEventListener("click", () => {
+  activePhoneApp = null;
+  renderPhone();
+});
+$("#phone-lock-refresh").addEventListener("click", loadPhone);
+
+async function setPhonePower(poweredOn) {
+  try {
+    await api("/api/phone/power", { method: "POST", body: JSON.stringify({ poweredOn }) });
+    phoneUnlocked = false;
+    activePhoneApp = null;
+    await loadPhone();
+  } catch (error) {
+    $("#phone-note").textContent = error.message;
+    $("#phone-app-info").textContent = error.message;
+  }
+}
+$("#phone-turn-on").addEventListener("click", () => setPhonePower(true));
+$("#phone-app-power").addEventListener("click", () => setPhonePower(!phoneState?.poweredOn));
+
+function updateDeviceClock() {
+  const now = new Date();
+  const time = now.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+  $("#device-clock").textContent = time;
+  $("#lock-clock").textContent = time;
+  $("#device-date").textContent = now.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
+}
+
+$("#save-name").addEventListener("click", async () => {
+  const feedback = $("#profile-feedback");
+  feedback.textContent = "";
+  try {
+    const session = await api("/api/character", {
+      method: "PATCH",
+      body: JSON.stringify({ displayName: $("#display-name").value })
+    });
+    updateCitizen(session);
+    feedback.style.color = "var(--mint)";
+    feedback.textContent = "Nombre guardado correctamente.";
+  } catch (error) {
+    feedback.style.color = "var(--danger)";
+    feedback.textContent = error.message;
+  }
+});
+
+$("#logout").addEventListener("click", async () => {
+  const button = $("#logout");
+  button.disabled = true;
+  try {
+    await api("/api/auth/logout", { method: "POST" });
+    gamePanel.classList.add("hidden");
+    landing.classList.remove("hidden");
+    authForm.reset();
+    setAuthMode("login");
+    setScreen("home");
+    phoneState = null;
+    phoneUnlocked = false;
+    activePhoneApp = null;
+  } catch (error) {
+    $("#profile-feedback").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+async function restoreSession() {
+  try {
+    const session = await api("/api/auth/me");
+    await enterGame(session);
+  } catch {
+    // No active session: the welcome and sign-in screen stays visible.
+  }
+}
+
+updateDeviceClock();
+setInterval(updateDeviceClock, 1000);
+setInterval(() => {
+  if (!gamePanel.classList.contains("hidden")) {
+    loadPhone();
+    loadTravel();
+    checkServer();
+  }
+}, 5000);
+
+checkServer();
+restoreSession();
