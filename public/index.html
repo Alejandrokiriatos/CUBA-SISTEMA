@@ -429,7 +429,7 @@
             </div>
 
             <div class="business-owner-tools hidden" id="business-owner-tools">
-              <section class="business-tool-card">
+              <section class="business-tool-card" id="business-capital-tool">
                 <div class="business-panel-heading"><div><p class="eyebrow">CAPITAL</p><h4>Aportar fondos</h4></div></div>
                 <form id="business-capital-form">
                   <label>Importe (CUP)
@@ -443,7 +443,7 @@
                 </form>
               </section>
 
-              <section class="business-tool-card">
+              <section class="business-tool-card" id="business-expense-tool">
                 <div class="business-panel-heading"><div><p class="eyebrow">CONTABILIDAD</p><h4>Registrar gasto</h4></div></div>
                 <form id="business-expense-form">
                   <label>Importe (CUP)
@@ -457,7 +457,7 @@
                 </form>
               </section>
 
-              <section class="business-tool-card">
+              <section class="business-tool-card" id="business-invite-tool">
                 <div class="business-panel-heading"><div><p class="eyebrow">EQUIPO</p><h4>Invitar empleado</h4></div></div>
                 <form id="business-invite-form">
                   <label>Ciudadano
@@ -475,6 +475,37 @@
                 </form>
               </section>
             </div>
+
+            <section class="business-tool-card business-inventory-tool hidden" id="business-inventory-tool">
+              <div class="business-panel-heading">
+                <div><p class="eyebrow">STOCK Y PRODUCTOS</p><h4>Inventario de tu negocio</h4></div>
+                <span class="business-status-pill" id="business-stock-total">0 objetos</span>
+              </div>
+              <p class="business-intro">Deposita objetos de tu inventario personal y publica productos con un precio para venderlos a otros ciudadanos de tu localidad.</p>
+              <div class="business-stock-forms">
+                <form id="business-stock-deposit-form">
+                  <label>Objeto personal
+                    <select id="business-stock-item" required><option value="">Cargando inventario...</option></select>
+                  </label>
+                  <label>Cantidad a depositar
+                    <input id="business-stock-quantity" type="number" min="1" step="1" value="1" required>
+                  </label>
+                  <button class="primary-button" id="business-stock-deposit-submit" type="submit">Depositar en el negocio <span aria-hidden="true">→</span></button>
+                  <p class="feedback" id="business-stock-deposit-feedback" role="status" aria-live="polite"></p>
+                </form>
+                <form id="business-product-form">
+                  <label>Producto del inventario empresarial
+                    <select id="business-product-item" required><option value="">Deposita un objeto primero</option></select>
+                  </label>
+                  <label>Precio de venta (CUP)
+                    <input id="business-product-price" type="number" min="0.01" max="1000000" step="0.01" inputmode="decimal" placeholder="0,00" required>
+                  </label>
+                  <button class="primary-button" id="business-product-submit" type="submit">Publicar o actualizar precio <span aria-hidden="true">→</span></button>
+                  <p class="feedback" id="business-product-feedback" role="status" aria-live="polite"></p>
+                </form>
+              </div>
+              <div class="business-stock-list" id="business-stock-list"><p class="presence-empty">Consultando existencias...</p></div>
+            </section>
 
             <div class="business-section-heading"><div><p class="eyebrow">PERSONAL</p><h4>Equipo de trabajo</h4></div><span class="muted" id="business-member-count">0 empleados</span></div>
             <div class="business-member-list" id="business-member-list"><p class="presence-empty">Consultando equipo...</p></div>
