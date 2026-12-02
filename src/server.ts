@@ -1219,15 +1219,21 @@ app.get("/api/jobs", async (request, reply) => {
   const fuelDepotLocality = position
     ? getProvinceFuelDepotLocality(position.province_id)
     : null;
+  const mobileRepairCrew = employment?.job_id === "operario-electrico"
+    || employment?.job_id === "tecnico-telecom";
   const workLocalityId = employment?.job_id === "transportista-combustible"
     ? fuelDepotLocality?.id
     : "centro-habana";
-  const atWorkplace = employment?.job_id === "transportista-combustible"
-    ? Boolean(position && workLocalityId && position.locality_id === workLocalityId)
-    : position?.province_id === "la-habana" && position.locality_id === "centro-habana";
-  const workplaceReason = employment?.job_id === "transportista-combustible"
-    ? "Debes acudir al depósito energético de la capital de tu provincia."
-    : "Debes acudir al centro de trabajo en Centro Habana.";
+  const atWorkplace = mobileRepairCrew
+    ? Boolean(position)
+    : employment?.job_id === "transportista-combustible"
+      ? Boolean(position && workLocalityId && position.locality_id === workLocalityId)
+      : position?.province_id === "la-habana" && position.locality_id === "centro-habana";
+  const workplaceReason = mobileRepairCrew
+    ? "Las brigadas eléctricas y de telecomunicaciones pueden iniciar turno en su localidad."
+    : employment?.job_id === "transportista-combustible"
+      ? "Debes acudir al depósito energético de la capital de tu provincia."
+      : "Debes acudir al centro de trabajo en Centro Habana.";
   const elapsedShiftSeconds = activeShift
     ? Math.max(0, Math.floor((Date.now() - new Date(activeShift.started_at).getTime()) / 1000))
     : 0;
@@ -1856,12 +1862,16 @@ app.post("/api/jobs/shift/start", async (request, reply) => {
   const fuelDepotLocality = character
     ? getProvinceFuelDepotLocality(character.province_id)
     : null;
+  const mobileRepairCrew = employment.job_id === "operario-electrico"
+    || employment.job_id === "tecnico-telecom";
   const expectedLocality = employment.job_id === "transportista-combustible"
     ? fuelDepotLocality?.id
     : "centro-habana";
-  const atWorkplace = employment.job_id === "transportista-combustible"
-    ? Boolean(character && expectedLocality && character.locality_id === expectedLocality)
-    : character?.province_id === "la-habana" && character.locality_id === "centro-habana";
+  const atWorkplace = mobileRepairCrew
+    ? Boolean(character)
+    : employment.job_id === "transportista-combustible"
+      ? Boolean(character && expectedLocality && character.locality_id === expectedLocality)
+      : character?.province_id === "la-habana" && character.locality_id === "centro-habana";
   if (!atWorkplace) {
     const message = employment.job_id === "transportista-combustible"
       ? "Debes acudir al depósito energético de la capital de tu provincia."
