@@ -94,7 +94,7 @@ async function checkServer() {
 }
 
 function setScreen(name) {
-  const available = ["home", "phone", "map", "jobs", "chat", "market", "businesses", "inventory", "profile"];
+  const available = ["home", "phone", "map", "services", "jobs", "chat", "market", "businesses", "inventory", "profile"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
   $$(".nav-button[data-screen]").forEach((button) => {
@@ -103,6 +103,7 @@ function setScreen(name) {
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
+  if (name === "services") loadInfrastructureDetails();
   if (name === "chat") loadContacts();
   if (name === "market") loadMarket();
   if (name === "jobs") loadJobs();
@@ -184,6 +185,105 @@ $$(".nav-button[data-screen]").forEach((button) => {
 $$("[data-open-screen]").forEach((button) => {
   button.addEventListener("click", () => setScreen(button.dataset.openScreen));
 });
+
+function setInfrastructureText(id, value, fallback = "—") {
+  const element = document.getElementById(id);
+  if (!element) return;
+  element.textContent = value === null || value === undefined || value === ""
+    ? fallback
+    : String(value);
+}
+
+function setInfrastructureBar(id, value) {
+  const element = document.getElementById(id);
+  if (!element) return;
+  const percent = Math.max(0, Math.min(100, Number(value) || 0));
+  element.style.width = percent + "%";
+  element.setAttribute("aria-valuenow", String(Math.round(percent)));
+}
+
+async function loadInfrastructureDetails() {
+  const feedback = $("#services-feedback");
+  if (feedback) feedback.textContent = "Actualizando indicadores de infraestructura...";
+  try {
+    const services = await api("/api/world/services");
+    const locationLabel = $("#home-location").textContent || "Tu localidad";
+    setInfrastructureText("services-location", locationLabel);
+
+    const electricity = Boolean(services.electricityAvailable);
+    setInfrastructureText("services-electricity-state", electricity ? "Suministro activo" : "Apagón local");
+    setInfrastructureText("services-electricity-detail",
+      "Estabilidad " + Math.round(services.electricityStabilityPercent ?? 0)
+      + "% · demanda " + Math.round(services.electricityDemandPercent ?? 0) + "%");
+
+    const connected = Boolean(services.internetAvailable);
+    setInfrastructureText("services-internet-state",
+      connected ? services.internetMode + " · " + Math.round(services.internetQualityPercent ?? 0) + "%"
+        : services.mobileNetworkAvailable ? "Señal sin internet" : "Sin señal móvil");
+    setInfrastructureText("services-internet-detail", connected
+      ? (services.downloadMbps ?? 0) + " Mbps · " + (services.latencyMs ?? 0) + " ms de latencia"
+      : services.outageReason || "El servicio de datos no está disponible.");
+
+    const env = services.environment || {};
+    setInfrastructureText("services-weather-state", env.label || "Sin datos");
+    setInfrastructureText("services-weather-detail",
+      (env.temperatureC ?? "—") + " °C · humedad " + (env.humidityPercent ?? "—")
+      + "% · viento " + (env.windKmh ?? "—") + " km/h · lluvia "
+      + (env.rainfallMmPerHour ?? "—") + " mm/h");
+
+    const power = services.powerSystem || {};
+    setInfrastructureText("services-plant-name", power.plantName);
+    setInfrastructureText("services-power-output",
+      (power.outputMw ?? "—") + " / " + (power.loadMw ?? "—") + " MW");
+    setInfrastructureText("services-power-capacity", (power.capacityMw ?? "—") + " MW instalados");
+    setInfrastructureText("services-power-fuel",
+      Math.floor(power.fuelReserveHours ?? 0) + " / " + (power.fuelCapacityHours ?? "—") + " h");
+    setInfrastructureText("services-power-condition",
+      Math.round(power.conditionPercent ?? 0) + "% · suministro " + Math.round(power.supplyPercent ?? 0) + "%");
+    setInfrastructureBar("services-power-bar", power.supplyPercent);
+    setInfrastructureText("services-power-caption",
+      power.fuelReserveHours <= 24
+        ? "Reserva baja: la central reduce su capacidad disponible."
+        : "La central comparte su generación y combustible con las localidades provinciales.");
+
+    const grid = services.localGrid || {};
+    setInfrastructureText("services-grid-name", "Red de " + locationLabel);
+    setInfrastructureText("services-grid-health", Math.round(grid.healthPercent ?? 0) + "%");
+    setInfrastructureText("services-substation-name", grid.substationName);
+    setInfrastructureText("services-substation-health", Math.round(grid.substationHealthPercent ?? 0) + "%");
+    setInfrastructureText("services-feeder-name", grid.feederName);
+    setInfrastructureText("services-feeder-health", Math.round(grid.feederHealthPercent ?? 0) + "%");
+    setInfrastructureText("services-transformer-name", grid.transformerName);
+    setInfrastructureText("services-transformer-health", Math.round(grid.transformerHealthPercent ?? 0) + "%");
+    setInfrastructureBar("services-grid-bar", grid.healthPercent);
+
+    const telecom = services.telecomProvider || {};
+    setInfrastructureText("services-provider-name", telecom.name);
+    setInfrastructureText("services-backbone-health",
+      Math.round(telecom.backboneHealthPercent ?? 0) + "%");
+    setInfrastructureText("services-provider-load",
+      (telecom.estimatedLoadGbps ?? "—") + " / " + (telecom.capacityGbps ?? "—")
+      + " Gbps · " + Math.round(telecom.loadPercent ?? 0) + "%");
+    setInfrastructureText("services-access-node", telecom.accessNodeName);
+    setInfrastructureText("services-tower-count", (telecom.towerCount ?? "—") + " estación(es)");
+    setInfrastructureText("services-fiber-route", (telecom.fiberRouteKm ?? "—") + " km");
+    setInfrastructureText("services-tower-backup",
+      Math.round(services.towerBackupPercent ?? 0) + "% de respaldo");
+    setInfrastructureBar("services-backbone-bar", telecom.backboneHealthPercent);
+    setInfrastructureText("services-telecom-caption",
+      "Congestión " + Math.round((telecom.congestionFactor ?? 1) * 100)
+      + "% · penalización " + (telecom.congestionLatencyPenaltyMs ?? 0) + " ms · latencia base "
+      + (telecom.latencyFloorMs ?? "—") + " ms");
+
+    setInfrastructureText("services-environment-impact",
+      services.environmentalImpact || "Las condiciones del entorno afectan los servicios.");
+    if (feedback) feedback.textContent = "Datos del servidor actualizados.";
+    return services;
+  } catch (error) {
+    if (feedback) feedback.textContent = error.message || "No se pudo consultar la infraestructura.";
+    return null;
+  }
+}
 
 async function loadServices() {
   try {
@@ -3137,6 +3237,8 @@ function updateDeviceClock() {
   $("#lock-clock").textContent = time;
   $("#device-date").textContent = now.toLocaleDateString("es-ES", { weekday: "long", day: "numeric", month: "long" });
 }
+
+$("#services-refresh")?.addEventListener("click", () => loadInfrastructureDetails());
 
 $("#save-name").addEventListener("click", async () => {
   const feedback = $("#profile-feedback");
