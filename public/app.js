@@ -303,7 +303,24 @@ async function heartbeatPresence() {
   await api("/api/presence/heartbeat", { method: "POST" });
 }
 
+async function openPlayerContact(player) {
+  try {
+    if (!contacts.some((contact) => contact.id === player.id)) {
+      await api("/api/contacts", {
+        method: "POST",
+        body: JSON.stringify({ targetCharacterId: player.id })
+      });
+      await loadContacts();
+    }
+    setScreen("chat");
+    await openConversation(player.id);
+  } catch (error) {
+    $("#presence-note").textContent = error.message;
+  }
+}
+
 function renderPresence(data) {
+  lastPresenceData = data;
   const travelling = data.scope === "travel";
   $("#presence-count").textContent = String(data.onlineCount ?? 0);
   $("#presence-state").textContent = travelling ? "En viaje" : "Actualizado";
@@ -332,13 +349,23 @@ function renderPresence(data) {
       status.textContent = "Conectado ahora";
       copy.append(name, status);
       item.append(avatar, copy);
+
+      if (!player.isSelf) {
+        const isContact = contacts.some((contact) => contact.id === player.id);
+        const action = document.createElement("button");
+        action.type = "button";
+        action.className = "presence-action";
+        action.textContent = isContact ? "Chat" : "Agregar";
+        action.addEventListener("click", () => openPlayerContact(player));
+        item.append(action);
+      }
       list.append(item);
     }
   }
 
   $("#presence-note").textContent = travelling
     ? "La presencia local se pausa mientras estás en tránsito. La batería tampoco puede conectarse al cargador de casa durante un viaje."
-    : "La lista incluye ciudadanos con sesión activa que han enviado una señal al servidor en los últimos 45 segundos. Se limita a tu localidad actual.";
+    : "La lista incluye ciudadanos con sesión activa que han enviado una señal al servidor en los últimos 45 segundos. Puedes agregarlos para iniciar una conversación.";
 }
 
 async function syncPresence() {
