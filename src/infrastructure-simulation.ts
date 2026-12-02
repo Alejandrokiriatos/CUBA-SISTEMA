@@ -9,6 +9,7 @@ import {
 } from "./infrastructure-rules.js";
 import {
   calculateBackboneWear,
+  calculateCommunityEnergyLoad,
   calculateDistributionHealth,
   calculateDistributionWear,
   calculatePowerDispatch,
@@ -129,14 +130,80 @@ function ensureLocalityTopologyRows(provinceId: string, localityId: string, time
       telecom.fiberRouteKm, telecom.towerCount, timestamp);
 }
 
+type LocalityEnergyActivityRow = {
+  base_load_mw: number;
+  demand_percent: number;
+  local_business_count: number;
+  digital_business_count: number;
+  active_player_count: number;
+  public_shop_count: number;
+};
+
+function getLocalityEnergyActivity(
+  provinceId: string,
+  localityId: string,
+  nowMs = Date.now()
+) {
+  const row = db.prepare(`SELECT
+      g.base_load_mw,
+      COALESCE(m.demand_percent, 45) AS demand_percent,
+      (SELECT COUNT(*) FROM player_businesses b
+        WHERE b.province_id = g.province_id AND b.locality_id = g.locality_id
+          AND b.status = 'active' AND b.business_type = 'local') AS local_business_count,
+      (SELECT COUNT(*) FROM player_businesses b
+        WHERE b.province_id = g.province_id AND b.locality_id = g.locality_id
+          AND b.status = 'active' AND b.business_type = 'digital') AS digital_business_count,
+      (SELECT COUNT(*) FROM player_presence p
+        WHERE p.province_id = g.province_id AND p.locality_id = g.locality_id
+          AND p.last_seen > ?) AS active_player_count,
+      (SELECT COUNT(DISTINCT s.shop_id) FROM locality_market_stock s
+        WHERE s.province_id = g.province_id AND s.locality_id = g.locality_id) AS public_shop_count
+    FROM locality_grid_topology g
+    LEFT JOIN locality_utility_metrics m
+      ON m.province_id = g.province_id AND m.locality_id = g.locality_id
+    WHERE g.province_id = ? AND g.locality_id = ?`)
+    .get(iso(nowMs - 90_000), provinceId, localityId) as LocalityEnergyActivityRow | undefined;
+  const community = calculateCommunityEnergyLoad({
+    localBusinessCount: row?.local_business_count ?? 0,
+    digitalBusinessCount: row?.digital_business_count ?? 0,
+    activePlayerCount: row?.active_player_count ?? 0,
+    publicShopCount: row?.public_shop_count ?? 0
+  });
+  const baseLoadMw = row
+    ? row.base_load_mw * (0.55 + row.demand_percent / 100)
+    : 0;
+  return { ...community, baseLoadMw: Math.round(baseLoadMw * 1000) / 1000 };
+}
+
 function getProvinceLoadMw(provinceId: string): number {
-  const row = db.prepare(`SELECT SUM(g.base_load_mw * (0.55 + COALESCE(m.demand_percent, 45) / 100.0)) AS load_mw
+  const rows = db.prepare(`SELECT
+      g.locality_id, g.base_load_mw, COALESCE(m.demand_percent, 45) AS demand_percent,
+      (SELECT COUNT(*) FROM player_businesses b
+        WHERE b.province_id = g.province_id AND b.locality_id = g.locality_id
+          AND b.status = 'active' AND b.business_type = 'local') AS local_business_count,
+      (SELECT COUNT(*) FROM player_businesses b
+        WHERE b.province_id = g.province_id AND b.locality_id = g.locality_id
+          AND b.status = 'active' AND b.business_type = 'digital') AS digital_business_count,
+      (SELECT COUNT(*) FROM player_presence p
+        WHERE p.province_id = g.province_id AND p.locality_id = g.locality_id
+          AND p.last_seen > ?) AS active_player_count,
+      (SELECT COUNT(DISTINCT s.shop_id) FROM locality_market_stock s
+        WHERE s.province_id = g.province_id AND s.locality_id = g.locality_id) AS public_shop_count
     FROM locality_grid_topology g
     LEFT JOIN locality_utility_metrics m
       ON m.province_id = g.province_id AND m.locality_id = g.locality_id
     WHERE g.province_id = ?`)
-    .get(provinceId) as { load_mw: number | null } | undefined;
-  return Math.max(0, Number(row?.load_mw ?? 0));
+    .all(iso(Date.now() - 90_000), provinceId) as LocalityEnergyActivityRow[];
+  const total = rows.reduce((sum, row) => {
+    const community = calculateCommunityEnergyLoad({
+      localBusinessCount: row.local_business_count,
+      digitalBusinessCount: row.digital_business_count,
+      activePlayerCount: row.active_player_count,
+      publicShopCount: row.public_shop_count
+    });
+    return sum + row.base_load_mw * (0.55 + row.demand_percent / 100) + community.totalLoadMw;
+  }, 0);
+  return Math.max(0, Math.round(total * 1000) / 1000);
 }
 
 function advanceSharedNetworkSystems(provinceId: string, timestampMs: number) {
