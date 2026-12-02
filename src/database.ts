@@ -46,3 +46,25 @@ export function audit(accountId: string | null, event: string, details: Record<s
   db.prepare("INSERT INTO audit_log (account_id, event, created_at, details) VALUES (?, ?, ?, ?)")
     .run(accountId, event, new Date().toISOString(), JSON.stringify(details));
 }
+
+
+// Phone and travel state are persistent across sessions and server restarts.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_phones (
+    character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    model_id TEXT NOT NULL DEFAULT 'basico-01',
+    battery_percent REAL NOT NULL DEFAULT 100,
+    last_battery_update TEXT NOT NULL,
+    is_powered_on INTEGER NOT NULL DEFAULT 1
+  );
+  CREATE TABLE IF NOT EXISTS player_travel (
+    character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
+    origin_province_id TEXT NOT NULL,
+    origin_locality_id TEXT NOT NULL,
+    destination_province_id TEXT NOT NULL,
+    destination_locality_id TEXT NOT NULL,
+    departure_at TEXT NOT NULL,
+    arrival_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'in_transit'
+  );
+`);
