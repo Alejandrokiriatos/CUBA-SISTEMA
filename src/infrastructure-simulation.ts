@@ -78,6 +78,11 @@ function ensureProvinceTopologyRows(provinceId: string, timestamp: string) {
     .run(province.id, power.plantName, power.plantType, power.capacityMw,
       power.conditionPercent, power.fuelReserveHours, power.fuelCapacityHours, timestamp, timestamp);
 
+  db.prepare(`INSERT OR IGNORE INTO province_fuel_depots
+    (province_id, depot_name, stock_hours, capacity_hours, updated_at)
+    VALUES (?, ?, 480, 720, ?)`)
+    .run(province.id, "Depósito energético provincial · " + province.name, timestamp);
+
   const telecom = createProvinceTelecomProfile(province.id, province.name, province.localities.length);
   db.prepare(`INSERT OR IGNORE INTO province_telecom_networks
     (province_id, provider_name, backbone_name, capacity_gbps, latency_floor_ms,
