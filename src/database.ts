@@ -407,6 +407,19 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_work_contributions_incident
     ON player_work_contributions(incident_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS player_infrastructure_maintenance (
+    id TEXT PRIMARY KEY,
+    shift_id TEXT NOT NULL UNIQUE REFERENCES player_work_shifts(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    service_type TEXT NOT NULL CHECK (service_type IN ('electricity', 'mobile_network')),
+    work_points INTEGER NOT NULL DEFAULT 1 CHECK (work_points >= 1),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_infrastructure_maintenance_locality
+    ON player_infrastructure_maintenance(province_id, locality_id, created_at);
 `);
 
 
