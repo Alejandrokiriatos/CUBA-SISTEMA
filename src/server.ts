@@ -1863,6 +1863,469 @@ app.post<{ Body: {
   });
 });
 
+app.get("/api/businesses", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const applications = db.prepare(`SELECT id, business_name, business_type, sector, description,
+      status, applied_at, reviewed_at, review_note, business_id
+    FROM business_applications
+    WHERE applicant_character_id = ?
+    ORDER BY applied_at DESC
+    LIMIT 10`)
+    .all(session.character.id) as {
+      id: string; business_name: string; business_type: string; sector: string; description: string;
+      status: string; applied_at: string; reviewed_at: string | null; review_note: string;
+      business_id: string | null;
+    }[];
+
+  const memberships = db.prepare(`SELECT b.id, b.owner_character_id, b.name, b.business_type,
+      b.sector, b.description, b.province_id, b.locality_id, b.status, b.created_at,
+      bm.role, bw.balance_cents, owner.display_name AS owner_name
+    FROM business_members bm
+    JOIN player_businesses b ON b.id = bm.business_id
+    JOIN business_wallets bw ON bw.business_id = b.id
+    JOIN characters owner ON owner.id = b.owner_character_id
+    WHERE bm.character_id = ? AND bm.status = 'active' AND b.status = 'active'
+    ORDER BY b.created_at DESC`)
+    .all(session.character.id) as {
+      id: string; owner_character_id: string; name: string; business_type: string;
+      sector: string; description: string; province_id: string; locality_id: string;
+      status: string; created_at: string; role: string; balance_cents: number; owner_name: string;
+    }[];
+
+  const businesses = memberships.map((business) => {
+    const canManageStaff = business.role === "owner";
+    const members = db.prepare(`SELECT bm.character_id, c.display_name, bm.role, bm.joined_at
+      FROM business_members bm
+      JOIN characters c ON c.id = bm.character_id
+      WHERE bm.business_id = ? AND bm.status = 'active'
+      ORDER BY CASE bm.role WHEN 'owner' THEN 0 WHEN 'manager' THEN 1 WHEN 'cashier' THEN 2 ELSE 3 END,
+        c.display_name COLLATE NOCASE`)
+      .all(business.id) as {
+        character_id: string; display_name: string; role: string; joined_at: string;
+      }[];
+
+    const transactions = business.role === "owner"
+      ? db.prepare(`SELECT id, kind, amount_cents, note, created_at
+          FROM business_transactions
+          WHERE business_id = ?
+          ORDER BY created_at DESC
+          LIMIT 20`)
+          .all(business.id) as { id: string; kind: string; amount_cents: number; note: string; created_at: string }[]
+      : [];
+
+    return {
+      id: business.id,
+      ownerCharacterId: business.owner_character_id,
+      ownerName: business.owner_name,
+      name: business.name,
+      type: business.business_type,
+      sector: business.sector,
+      description: business.description,
+      provinceId: business.province_id,
+      localityId: business.locality_id,
+      status: business.status,
+      role: business.role,
+      balanceCents: business.balance_cents,
+      createdAt: business.created_at,
+      permissions: {
+        manageStaff: canManageStaff,
+        manageFunds: business.role === "owner",
+        manageBusiness: business.role === "owner"
+      },
+      members: canManageStaff ? members.map((member) => ({
+        characterId: member.character_id,
+        displayName: member.display_name,
+        role: member.role,
+        joinedAt: member.joined_at
+      })) : [],
+      transactions: transactions.map((item) => ({
+        id: item.id,
+        kind: item.kind,
+        amountCents: item.amount_cents,
+        note: item.note,
+        createdAt: item.created_at
+      }))
+    };
+  });
+
+  const invitations = db.prepare(`SELECT i.id, i.business_id, i.role, i.created_at,
+      b.name AS business_name, inviter.display_name AS inviter_name
+    FROM business_invitations i
+    JOIN player_businesses b ON b.id = i.business_id
+    JOIN characters inviter ON inviter.id = i.inviter_character_id
+    WHERE i.invitee_character_id = ? AND i.status = 'pending' AND b.status = 'active'
+    ORDER BY i.created_at DESC
+    LIMIT 20`)
+    .all(session.character.id) as {
+      id: string; business_id: string; role: string; created_at: string;
+      business_name: string; inviter_name: string;
+    }[];
+
+  return {
+    applications: applications.map((application) => ({
+      id: application.id,
+      businessName: application.business_name,
+      type: application.business_type,
+      sector: application.sector,
+      description: application.description,
+      status: application.status,
+      appliedAt: application.applied_at,
+      reviewedAt: application.reviewed_at,
+      reviewNote: application.review_note,
+      businessId: application.business_id
+    })),
+    businesses,
+    invitations: invitations.map((invitation) => ({
+      id: invitation.id,
+      businessId: invitation.business_id,
+      businessName: invitation.business_name,
+      role: invitation.role,
+      inviterName: invitation.inviter_name,
+      createdAt: invitation.created_at
+    }))
+  };
+});
+
+app.post<{ Body: {
+  name?: string;
+  type?: string;
+  sector?: string;
+  description?: string;
+} }>("/api/businesses/apply", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const name = String(request.body?.name ?? "").trim().replace(/\s+/g, " ");
+  const type = String(request.body?.type ?? "");
+  const sector = String(request.body?.sector ?? "");
+  const description = typeof request.body?.description === "string" ? request.body.description.trim() : "";
+
+  if (name.length < 3 || name.length > 32 || /[<>\u0000-\u001f]/.test(name))
+    return reply.code(400).send({ error: "El nombre del negocio debe tener entre 3 y 32 caracteres." });
+  if (!["digital", "local"].includes(type))
+    return reply.code(400).send({ error: "Selecciona un tipo de negocio válido." });
+  if (!["commerce", "services", "production"].includes(sector))
+    return reply.code(400).send({ error: "Selecciona un sector válido." });
+  if (description.length < 12 || description.length > 300)
+    return reply.code(400).send({ error: "Describe el negocio en entre 12 y 300 caracteres." });
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "Debes llegar a tu destino antes de solicitar un negocio." });
+
+  const activeBusiness = db.prepare("SELECT 1 FROM player_businesses WHERE owner_character_id = ? AND status = 'active'")
+    .get(session.character.id);
+  if (activeBusiness)
+    return reply.code(409).send({ error: "Ya tienes un negocio activo." });
+  const pending = db.prepare("SELECT id FROM business_applications WHERE applicant_character_id = ? AND status = 'pending'")
+    .get(session.character.id) as { id: string } | undefined;
+  if (pending)
+    return reply.code(409).send({ error: "Ya tienes una solicitud de negocio pendiente de revisión." });
+
+  const duplicateBusiness = db.prepare("SELECT 1 FROM player_businesses WHERE name = ? COLLATE NOCASE")
+    .get(name);
+  const duplicateApplication = db.prepare("SELECT 1 FROM business_applications WHERE business_name = ? COLLATE NOCASE AND status = 'pending'")
+    .get(name);
+  if (duplicateBusiness || duplicateApplication)
+    return reply.code(409).send({ error: "Ese nombre ya está reservado por otro negocio." });
+
+  const location = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!location) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const applicationId = randomUUID();
+  const appliedAt = now();
+  db.prepare(`INSERT INTO business_applications
+    (id, applicant_character_id, business_name, business_type, sector, description,
+      province_id, locality_id, status, applied_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`)
+    .run(applicationId, session.character.id, name, type, sector, description,
+      location.province_id, location.locality_id, appliedAt);
+
+  audit(session.account.id, "business.application_submitted", {
+    applicationId, name, type, sector, provinceId: location.province_id, localityId: location.locality_id
+  });
+  return reply.code(201).send({ ok: true, applicationId, status: "pending", appliedAt });
+});
+
+app.post<{ Body: {
+  applicationId?: string;
+  decision?: string;
+  reviewNote?: string;
+} }>("/api/admin/businesses/review", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Revisión administrativa de negocios no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const applicationId = String(request.body?.applicationId ?? "").trim();
+  const decision = String(request.body?.decision ?? "");
+  const reviewNote = typeof request.body?.reviewNote === "string" ? request.body.reviewNote.trim() : "";
+  if (!applicationId) return reply.code(400).send({ error: "Debes indicar una solicitud." });
+  if (!["approve", "reject"].includes(decision))
+    return reply.code(400).send({ error: "La decisión debe ser approve o reject." });
+  if (reviewNote.length > 300)
+    return reply.code(400).send({ error: "La nota de revisión no puede superar 300 caracteres." });
+
+  const application = db.prepare("SELECT * FROM business_applications WHERE id = ?")
+    .get(applicationId) as {
+      id: string; applicant_character_id: string; business_name: string; business_type: string;
+      sector: string; description: string; province_id: string; locality_id: string; status: string;
+    } | undefined;
+  if (!application) return reply.code(404).send({ error: "La solicitud no existe." });
+  if (application.status !== "pending")
+    return reply.code(409).send({ error: "Esta solicitud ya fue revisada." });
+
+  const reviewedAt = now();
+  if (decision === "reject") {
+    db.prepare("UPDATE business_applications SET status = 'rejected', reviewed_at = ?, review_note = ? WHERE id = ? AND status = 'pending'")
+      .run(reviewedAt, reviewNote, applicationId);
+    audit(null, "business.application_rejected", { applicationId, applicantCharacterId: application.applicant_character_id });
+    return { ok: true, status: "rejected", reviewedAt };
+  }
+
+  const businessId = randomUUID();
+  try {
+    const approve = db.transaction(() => {
+      const current = db.prepare("SELECT status FROM business_applications WHERE id = ?")
+        .get(applicationId) as { status: string } | undefined;
+      if (!current || current.status !== "pending") throw new Error("APPLICATION_ALREADY_REVIEWED");
+      const exists = db.prepare("SELECT 1 FROM player_businesses WHERE owner_character_id = ? AND status = 'active'")
+        .get(application.applicant_character_id);
+      if (exists) throw new Error("OWNER_ALREADY_HAS_BUSINESS");
+      const duplicateName = db.prepare("SELECT 1 FROM player_businesses WHERE name = ? COLLATE NOCASE")
+        .get(application.business_name);
+      if (duplicateName) throw new Error("BUSINESS_NAME_TAKEN");
+
+      db.prepare(`INSERT INTO player_businesses
+        (id, owner_character_id, name, business_type, sector, description,
+          province_id, locality_id, status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`)
+        .run(businessId, application.applicant_character_id, application.business_name,
+          application.business_type, application.sector, application.description,
+          application.province_id, application.locality_id, reviewedAt);
+      db.prepare("INSERT INTO business_members (business_id, character_id, role, status, joined_at) VALUES (?, ?, 'owner', 'active', ?)")
+        .run(businessId, application.applicant_character_id, reviewedAt);
+      db.prepare("INSERT INTO business_wallets (business_id, balance_cents, updated_at) VALUES (?, 0, ?)")
+        .run(businessId, reviewedAt);
+      db.prepare("UPDATE business_applications SET status = 'approved', business_id = ?, reviewed_at = ?, review_note = ? WHERE id = ? AND status = 'pending'")
+        .run(businessId, reviewedAt, reviewNote, applicationId);
+    });
+    approve();
+  } catch (error) {
+    if (error instanceof Error && error.message === "APPLICATION_ALREADY_REVIEWED")
+      return reply.code(409).send({ error: "Esta solicitud ya fue revisada." });
+    if (error instanceof Error && error.message === "OWNER_ALREADY_HAS_BUSINESS")
+      return reply.code(409).send({ error: "El solicitante ya tiene otro negocio activo." });
+    if (error instanceof Error && error.message === "BUSINESS_NAME_TAKEN")
+      return reply.code(409).send({ error: "Ese nombre ya fue registrado por otro negocio." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo aprobar la solicitud." });
+  }
+
+  audit(null, "business.application_approved", { applicationId, businessId, ownerCharacterId: application.applicant_character_id });
+  return { ok: true, status: "approved", businessId, reviewedAt };
+});
+
+app.post<{ Params: { businessId: string }; Body: { inviteeCharacterId?: string; role?: string } }>(
+  "/api/businesses/:businessId/invitations", async (request, reply) => {
+    const session = getSession(request.cookies[COOKIE_NAME]);
+    if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+    const businessId = request.params.businessId;
+    const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+      .get(businessId, session.character.id) as { role: string } | undefined;
+    if (!membership || membership.role !== "owner")
+      return reply.code(403).send({ error: "Solo el propietario puede invitar personal en esta versión." });
+
+    const inviteeId = String(request.body?.inviteeCharacterId ?? "").trim();
+    const role = String(request.body?.role ?? "");
+    if (!inviteeId || inviteeId === session.character.id)
+      return reply.code(400).send({ error: "Selecciona otro ciudadano como empleado." });
+    if (!["manager", "cashier", "worker"].includes(role))
+      return reply.code(400).send({ error: "Selecciona un rol válido." });
+    const contact = db.prepare("SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?")
+      .get(session.character.id, inviteeId);
+    if (!contact) return reply.code(403).send({ error: "Solo puedes invitar a ciudadanos de tu agenda." });
+    if (getCommunicationBlock(session.character.id, inviteeId).blocked)
+      return reply.code(403).send({ error: "No puedes invitar a este ciudadano." });
+
+    const alreadyMember = db.prepare("SELECT 1 FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+      .get(businessId, inviteeId);
+    if (alreadyMember) return reply.code(409).send({ error: "Este ciudadano ya forma parte del negocio." });
+    const pendingInvite = db.prepare("SELECT 1 FROM business_invitations WHERE business_id = ? AND invitee_character_id = ? AND status = 'pending'")
+      .get(businessId, inviteeId);
+    if (pendingInvite) return reply.code(409).send({ error: "Ya hay una invitación pendiente para este ciudadano." });
+
+    const business = db.prepare("SELECT name, status FROM player_businesses WHERE id = ?")
+      .get(businessId) as { name: string; status: string } | undefined;
+    if (!business || business.status !== "active")
+      return reply.code(404).send({ error: "El negocio no está disponible." });
+
+    const invitationId = randomUUID();
+    const createdAt = now();
+    db.prepare(`INSERT INTO business_invitations
+      (id, business_id, inviter_character_id, invitee_character_id, role, status, created_at)
+      VALUES (?, ?, ?, ?, ?, 'pending', ?)`)
+      .run(invitationId, businessId, session.character.id, inviteeId, role, createdAt);
+    audit(session.account.id, "business.invitation_created", { invitationId, businessId, inviteeId, role });
+    return reply.code(201).send({ ok: true, invitationId, status: "pending" });
+  }
+);
+
+app.post<{ Params: { invitationId: string }; Body: { decision?: string } }>(
+  "/api/business-invitations/:invitationId/respond", async (request, reply) => {
+    const session = getSession(request.cookies[COOKIE_NAME]);
+    if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+    const invitationId = request.params.invitationId;
+    const decision = String(request.body?.decision ?? "");
+    if (!["accept", "decline"].includes(decision))
+      return reply.code(400).send({ error: "Selecciona aceptar o rechazar." });
+    const invitation = db.prepare("SELECT * FROM business_invitations WHERE id = ? AND invitee_character_id = ?")
+      .get(invitationId, session.character.id) as {
+        id: string; business_id: string; role: string; status: string;
+      } | undefined;
+    if (!invitation) return reply.code(404).send({ error: "La invitación no existe." });
+    if (invitation.status !== "pending")
+      return reply.code(409).send({ error: "Esta invitación ya fue respondida." });
+
+    const respondedAt = now();
+    if (decision === "decline") {
+      db.prepare("UPDATE business_invitations SET status = 'declined', responded_at = ? WHERE id = ? AND status = 'pending'")
+        .run(respondedAt, invitationId);
+      audit(session.account.id, "business.invitation_declined", { invitationId });
+      return { ok: true, status: "declined" };
+    }
+
+    try {
+      const accept = db.transaction(() => {
+        const current = db.prepare("SELECT status FROM business_invitations WHERE id = ? AND invitee_character_id = ?")
+          .get(invitationId, session.character!.id) as { status: string } | undefined;
+        if (!current || current.status !== "pending") throw new Error("INVITATION_ALREADY_RESPONDED");
+        const business = db.prepare("SELECT status FROM player_businesses WHERE id = ?")
+          .get(invitation.business_id) as { status: string } | undefined;
+        if (!business || business.status !== "active") throw new Error("BUSINESS_NOT_ACTIVE");
+        const existingMembership = db.prepare("SELECT 1 FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+          .get(invitation.business_id, session.character!.id);
+        if (existingMembership) throw new Error("ALREADY_MEMBER");
+
+        db.prepare("INSERT INTO business_members (business_id, character_id, role, status, joined_at) VALUES (?, ?, ?, 'active', ?)")
+          .run(invitation.business_id, session.character!.id, invitation.role, respondedAt);
+        db.prepare("UPDATE business_invitations SET status = 'accepted', responded_at = ? WHERE id = ? AND status = 'pending'")
+          .run(respondedAt, invitationId);
+      });
+      accept();
+    } catch (error) {
+      if (error instanceof Error && error.message === "INVITATION_ALREADY_RESPONDED")
+        return reply.code(409).send({ error: "Esta invitación ya fue respondida." });
+      if (error instanceof Error && error.message === "BUSINESS_NOT_ACTIVE")
+        return reply.code(409).send({ error: "El negocio ya no está disponible." });
+      if (error instanceof Error && error.message === "ALREADY_MEMBER")
+        return reply.code(409).send({ error: "Ya formas parte de este negocio." });
+      request.log.error(error);
+      return reply.code(409).send({ error: "No se pudo aceptar la invitación." });
+    }
+
+    audit(session.account.id, "business.invitation_accepted", { invitationId, businessId: invitation.business_id, role: invitation.role });
+    return { ok: true, status: "accepted", businessId: invitation.business_id, role: invitation.role };
+  }
+);
+
+app.post<{ Params: { businessId: string }; Body: {
+  amountCents?: number;
+  note?: string;
+  idempotencyKey?: string;
+} }>("/api/businesses/:businessId/capital", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const businessId = request.params.businessId;
+  const amountCents = request.body?.amountCents;
+  const note = typeof request.body?.note === "string" ? request.body.note.trim() : "Capital inicial";
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+  if (!Number.isSafeInteger(amountCents) || Number(amountCents) < 1 || Number(amountCents) > 100_000_000)
+    return reply.code(400).send({ error: "El aporte debe ser un importe válido en centavos." });
+  if (note.length > 120)
+    return reply.code(400).send({ error: "La descripción no puede superar 120 caracteres." });
+  if (suppliedKey.length < 8 || suppliedKey.length > 100)
+    return reply.code(400).send({ error: "No se pudo validar la clave del aporte." });
+
+  const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id) as { role: string } | undefined;
+  if (!membership || membership.role !== "owner")
+    return reply.code(403).send({ error: "Solo el propietario puede aportar capital en esta versión." });
+  const business = db.prepare("SELECT status FROM player_businesses WHERE id = ?")
+    .get(businessId) as { status: string } | undefined;
+  if (!business || business.status !== "active")
+    return reply.code(404).send({ error: "El negocio no está disponible." });
+
+  const idempotencyKey = "business-capital:" + businessId + ":" + suppliedKey;
+  const previous = db.prepare("SELECT id, amount_cents FROM business_transactions WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; amount_cents: number } | undefined;
+  if (previous) {
+    if (previous.amount_cents !== amountCents)
+      return reply.code(409).send({ error: "La clave del aporte ya se utilizó con otro importe." });
+    const wallet = db.prepare("SELECT balance_cents FROM business_wallets WHERE business_id = ?")
+      .get(businessId) as { balance_cents: number };
+    return { ok: true, replayed: true, transactionId: previous.id, balanceCents: wallet.balance_cents };
+  }
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes aportar capital mientras viajas." });
+  const phone = updatePhoneBattery(session.character.id);
+  if (!phone.is_powered_on || phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para operar." });
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+  if (!getLocalityInfrastructure(character.province_id, character.locality_id).mobile_network_available)
+    return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el aporte." });
+
+  const transactionId = randomUUID();
+  const createdAt = now();
+  try {
+    const contribute = db.transaction(() => {
+      const duplicate = db.prepare("SELECT id, amount_cents FROM business_transactions WHERE idempotency_key = ?")
+        .get(idempotencyKey) as { id: string; amount_cents: number } | undefined;
+      if (duplicate) {
+        if (duplicate.amount_cents !== amountCents) throw new Error("IDEMPOTENCY_CONFLICT");
+        return duplicate.id;
+      }
+      const debit = db.prepare("UPDATE player_wallets SET bank_cents = bank_cents - ?, updated_at = ? WHERE character_id = ? AND bank_cents >= ?")
+        .run(amountCents, createdAt, session.character!.id, amountCents);
+      if (debit.changes !== 1) throw new Error("INSUFFICIENT_FUNDS");
+      db.prepare("UPDATE business_wallets SET balance_cents = balance_cents + ?, updated_at = ? WHERE business_id = ?")
+        .run(amountCents, createdAt, businessId);
+      db.prepare(`INSERT INTO business_transactions
+        (id, idempotency_key, business_id, actor_character_id, kind, amount_cents, note, created_at)
+        VALUES (?, ?, ?, ?, 'capital_contribution', ?, ?, ?)`)
+        .run(transactionId, idempotencyKey, businessId, session.character!.id, amountCents, note, createdAt);
+      return transactionId;
+    });
+    const committedId = contribute();
+    const replayed = committedId !== transactionId;
+    const wallet = db.prepare("SELECT balance_cents FROM business_wallets WHERE business_id = ?")
+      .get(businessId) as { balance_cents: number };
+    const personal = ensureWallet(session.character.id);
+    audit(session.account.id, "business.capital_contributed", { businessId, transactionId: committedId, amountCents, replayed });
+    return reply.code(replayed ? 200 : 201).send({
+      ok: true, replayed, transactionId: committedId,
+      balanceCents: wallet.balance_cents, bankCents: personal.bank_cents
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_FUNDS")
+      return reply.code(409).send({ error: "No tienes saldo bancario suficiente para aportar ese capital." });
+    if (error instanceof Error && error.message === "IDEMPOTENCY_CONFLICT")
+      return reply.code(409).send({ error: "La clave del aporte ya se utilizó con otro importe." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo registrar el aporte de capital." });
+  }
+});
+
 app.get("/api/economy", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
