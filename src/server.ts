@@ -2295,7 +2295,11 @@ app.post<{ Params: { businessId: string }; Body: {
       return reply.code(409).send({ error: "La clave del aporte ya se utilizó con otro importe." });
     const wallet = db.prepare("SELECT balance_cents FROM business_wallets WHERE business_id = ?")
       .get(businessId) as { balance_cents: number };
-    return { ok: true, replayed: true, transactionId: previous.id, balanceCents: wallet.balance_cents };
+    const personal = ensureWallet(session.character.id);
+    return {
+      ok: true, replayed: true, transactionId: previous.id,
+      balanceCents: wallet.balance_cents, bankCents: personal.bank_cents
+    };
   }
 
   const travel = refreshTravel(session.character.id);
