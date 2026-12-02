@@ -833,7 +833,7 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const carol = await register("carol@example.test");
   const carolId = carol.session.character.id;
   db.prepare(`INSERT INTO player_wallets (character_id, cash_cents, bank_cents, updated_at)
-    VALUES (?, 5000, 12000, ?)
+    VALUES (?, 10000, 12000, ?)
     ON CONFLICT(character_id) DO UPDATE SET
       cash_cents = excluded.cash_cents,
       bank_cents = excluded.bank_cents,
@@ -845,6 +845,46 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(localBusinessMarket.json().stores.length, 1);
   assert.equal(localBusinessMarket.json().stores[0].businessId, businessId);
   assert.equal(localBusinessMarket.json().stores[0].items[0].stock, 3);
+
+  // The cashier can charge a nearby contact through the business POS terminal.
+  const bobAddsCarolAsContact = await request("POST", "/api/contacts", bob.cookie, {
+    targetCharacterId: carolId
+  });
+  assert.equal(bobAddsCarolAsContact.statusCode, 200, bobAddsCarolAsContact.body);
+
+  const posSalePayload = {
+    buyerCharacterId: carolId,
+    itemId: "kit-herramientas",
+    quantity: 1,
+    paymentMethod: "cash",
+    idempotencyKey: "bob-pos-ledger-sale-0001"
+  };
+  const posSale = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/pos-sale",
+    bob.cookie,
+    posSalePayload
+  );
+  assert.equal(posSale.statusCode, 201, posSale.body);
+  assert.equal(posSale.json().buyerCashCents, 5000);
+  assert.equal(posSale.json().buyerBankCents, 12000);
+  assert.equal(posSale.json().paymentMethod, "cash");
+
+  const posSaleAgain = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/pos-sale",
+    bob.cookie,
+    posSalePayload
+  );
+  assert.equal(posSaleAgain.statusCode, 200);
+  assert.equal(posSaleAgain.json().replayed, true);
+  assert.equal(posSaleAgain.json().buyerCashCents, 5000);
+
+  const marketAfterPosSale = await request("GET", "/api/business-market", carol.cookie);
+  assert.equal(marketAfterPosSale.json().stores[0].items[0].stock, 2);
+  const businessAfterPosSale = await request("GET", "/api/businesses", alice.cookie);
+  assert.equal(businessAfterPosSale.json().businesses[0].balanceCents, 6200);
+  assert.equal(businessAfterPosSale.json().businesses[0].transactions.filter((item: { kind: string }) => item.kind === "sale").length, 1);
 
   const cashierCannotBuyOwnBusinessStock = await request(
     "POST",
@@ -919,11 +959,11 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.match(businessPurchaseInsufficientCash.json().error, /efectivo/);
 
   const carolInventoryAfterPurchase = await request("GET", "/api/inventory", carol.cookie);
-  assert.equal(carolInventoryAfterPurchase.json().items.find((item: { id: string }) => item.id === "kit-herramientas").quantity, 2);
+  assert.equal(carolInventoryAfterPurchase.json().items.find((item: { id: string }) => item.id === "kit-herramientas").quantity, 3);
   const aliceBusinessAfterSales = await request("GET", "/api/businesses", alice.cookie);
-  assert.equal(aliceBusinessAfterSales.json().businesses[0].balanceCents, 11200);
-  assert.equal(aliceBusinessAfterSales.json().businesses[0].transactions.filter((item: { kind: string }) => item.kind === "sale").length, 2);
-  assert.equal(aliceBusinessAfterSales.json().businesses[0].inventory.find((item: { itemId: string }) => item.itemId === "kit-herramientas").quantity, 1);
+  assert.equal(aliceBusinessAfterSales.json().businesses[0].balanceCents, 16200);
+  assert.equal(aliceBusinessAfterSales.json().businesses[0].transactions.filter((item: { kind: string }) => item.kind === "sale").length, 3);
+  assert.equal(aliceBusinessAfterSales.json().businesses[0].inventory.find((item: { itemId: string }) => item.itemId === "kit-herramientas").quantity, 0);
 
   const unlistProduct = await app.inject({
     method: "DELETE",
