@@ -2214,3 +2214,163 @@ input:focus, select:focus { border-color: var(--mint); }
   .service-alert-card-head { flex-direction: column; }
   .service-alert-state { justify-self: start; }
 }
+
+
+.national-services-panel {
+  margin-top: 18px;
+  padding: 17px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: rgba(11,21,34,.78);
+}
+.national-services-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 13px;
+}
+.national-services-heading .eyebrow { margin: 0 0 5px; }
+.national-services-heading h3 { margin: 0; font-size: 15px; }
+.national-services-heading .muted { font-size: 9px; }
+.national-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.national-summary-grid article {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 11px;
+  border: 1px solid rgba(125,151,179,.12);
+  border-radius: 10px;
+  background: rgba(22,37,53,.62);
+}
+.national-summary-grid span {
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.4;
+}
+.national-summary-grid strong { font-size: 17px; }
+.national-region-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.national-region-tabs button {
+  min-height: 32px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #101c2a;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.national-region-tabs button.active {
+  border-color: rgba(120,223,189,.35);
+  background: rgba(37,76,68,.32);
+  color: var(--mint);
+}
+.national-province-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.national-province-card {
+  min-width: 0;
+  border: 1px solid rgba(125,151,179,.15);
+  border-radius: 11px;
+  background: rgba(21,35,51,.66);
+}
+.national-province-card[open] { border-color: rgba(120,223,189,.23); }
+.national-province-card summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  cursor: pointer;
+  list-style: none;
+}
+.national-province-card summary::-webkit-details-marker { display: none; }
+.national-province-card summary::after {
+  content: "＋";
+  flex: 0 0 auto;
+  color: var(--mint);
+  font-size: 13px;
+}
+.national-province-card[open] summary::after { content: "−"; }
+.national-province-title { display: grid; gap: 3px; min-width: 0; }
+.national-province-title strong { font-size: 12px; }
+.national-province-title small { color: var(--muted); font-size: 8px; }
+.national-province-counts {
+  color: #b7c8d7;
+  font-size: 9px;
+  line-height: 1.4;
+  text-align: right;
+}
+.national-province-systems {
+  display: grid;
+  gap: 4px;
+  padding: 0 12px 9px;
+}
+.national-province-systems p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 9px;
+  line-height: 1.4;
+}
+.national-locality-list {
+  display: grid;
+  gap: 6px;
+  padding: 9px 12px 12px;
+  border-top: 1px solid rgba(125,151,179,.12);
+}
+.national-locality-row {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  align-items: center;
+  gap: 5px 8px;
+}
+.national-locality-name {
+  overflow: hidden;
+  color: #d7e2ed;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.national-locality-statuses { display: flex; flex-wrap: wrap; gap: 4px; }
+.national-status-pill {
+  padding: 3px 6px;
+  border-radius: 99px;
+  font-size: 8px;
+  font-weight: 800;
+}
+.national-status-pill.online {
+  background: rgba(81,172,140,.13);
+  color: #87d9b8;
+}
+.national-status-pill.offline {
+  background: rgba(211,144,99,.13);
+  color: #e7b17e;
+}
+.national-locality-reason {
+  grid-column: 1 / -1;
+  color: #d4ae7d;
+  font-size: 8px;
+  line-height: 1.45;
+}
+@media (max-width: 760px) {
+  .national-summary-grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .national-province-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  .national-services-heading { flex-direction: column; }
+  .national-province-card summary { align-items: flex-start; }
+  .national-province-counts { max-width: 48%; }
+}
