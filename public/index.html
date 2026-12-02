@@ -227,6 +227,27 @@
               <p class="presence-empty">Consultando incidencias compartidas...</p>
             </div>
           </section>
+          <section class="national-services-panel">
+            <div class="national-services-heading">
+              <div><p class="eyebrow">ESTADO COMPARTIDO DEL PAÍS</p><h3>Provincias y localidades</h3></div>
+              <span class="muted" id="national-services-updated">Esperando datos...</span>
+            </div>
+            <div class="national-summary-grid">
+              <article><span>Provincias</span><strong id="national-province-count">—</strong></article>
+              <article><span>Localidades con electricidad</span><strong id="national-electricity-count">—</strong></article>
+              <article><span>Localidades con internet</span><strong id="national-internet-count">—</strong></article>
+              <article><span>Incidencias eléctricas</span><strong id="national-electricity-outages">—</strong></article>
+            </div>
+            <div class="national-region-tabs" role="group" aria-label="Filtrar provincias por región">
+              <button type="button" class="active" data-national-region="all" aria-pressed="true">Toda Cuba</button>
+              <button type="button" data-national-region="occidente" aria-pressed="false">Occidente</button>
+              <button type="button" data-national-region="centro" aria-pressed="false">Centro</button>
+              <button type="button" data-national-region="oriente" aria-pressed="false">Oriente</button>
+            </div>
+            <div class="national-province-grid" id="national-province-grid" aria-live="polite">
+              <p class="presence-empty">Consultando estado nacional de los servicios...</p>
+            </div>
+          </section>
           <p class="environment-impact-note" id="services-environment-impact">Las condiciones del entorno afectan los servicios.</p>
           <p class="feedback" id="services-feedback" role="status" aria-live="polite"></p>
           <p class="system-note"><span class="note-dot"></span> Los indicadores son compartidos por todos los ciudadanos de la provincia y localidad. Las reparaciones del personal cualificado modifican el estado que ven los demás jugadores.</p>
