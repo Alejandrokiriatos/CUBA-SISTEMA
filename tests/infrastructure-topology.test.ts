@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   calculateBackboneWear,
   calculateFuelDelivery,
+  calculateFuelDepotRestock,
   calculateProviderCongestion,
   calculateDistributionHealth,
   calculateDistributionWear,
@@ -137,4 +138,22 @@ test("fuel deliveries are limited by cargo, depot stock and plant capacity", () 
 
   const full = calculateFuelDelivery(24, 80, 240, 240);
   assert.equal(full.deliveredHours, 0);
+});
+
+
+test("fuel depot restocking respects shipment limits and storage capacity", () => {
+  const partial = calculateFuelDepotRestock(120, 400, 480);
+  assert.deepEqual(partial, {
+    requestedHours: 120,
+    addedHours: 80,
+    stockAfterHours: 480
+  });
+
+  const normal = calculateFuelDepotRestock(24, 100, 720);
+  assert.equal(normal.addedHours, 24);
+  assert.equal(normal.stockAfterHours, 124);
+
+  const full = calculateFuelDepotRestock(24, 720, 720);
+  assert.equal(full.addedHours, 0);
+  assert.equal(full.stockAfterHours, 720);
 });
