@@ -569,6 +569,32 @@ app.get("/api/presence/locality", async (request, reply) => {
   };
 });
 
+app.post<{ Params: { targetId: string } }>("/api/blocks/:targetId", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const targetId = request.params.targetId;
+  if (!targetId || targetId === session.character.id)
+    return reply.code(400).send({ error: "No puedes bloquear a ese ciudadano." });
+
+  const target = db.prepare("SELECT id FROM characters WHERE id = ?").get(targetId);
+  if (!target) return reply.code(404).send({ error: "Ese ciudadano no existe." });
+
+  db.prepare("INSERT OR IGNORE INTO player_blocks (blocker_character_id, blocked_character_id, created_at) VALUES (?, ?, ?)")
+    .run(session.character.id, targetId, now());
+  audit(session.account.id, "player.blocked", { targetCharacterId: targetId });
+  return { ok: true, blocked: true };
+});
+
+app.delete<{ Params: { targetId: string } }>("/api/blocks/:targetId", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const targetId = request.params.targetId;
+  db.prepare("DELETE FROM player_blocks WHERE blocker_character_id = ? AND blocked_character_id = ?")
+    .run(session.character.id, targetId);
+  audit(session.account.id, "player.unblocked", { targetCharacterId: targetId });
+  return { ok: true, blocked: false };
+});
+
 app.get("/api/contacts", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
@@ -578,7 +604,13 @@ app.get("/api/contacts", async (request, reply) => {
       (SELECT COUNT(*) FROM player_messages m
         WHERE m.sender_character_id = c.id
           AND m.recipient_character_id = pc.owner_character_id
-          AND m.read_at IS NULL) AS unread_count
+          AND m.read_at IS NULL) AS unread_count,
+      EXISTS(SELECT 1 FROM player_blocks b
+        WHERE b.blocker_character_id = pc.owner_character_id
+          AND b.blocked_character_id = c.id) AS blocked_by_you,
+      EXISTS(SELECT 1 FROM player_blocks b
+        WHERE b.blocker_character_id = c.id
+          AND b.blocked_character_id = pc.owner_character_id) AS blocked_you
     FROM player_contacts pc
     JOIN characters c ON c.id = pc.contact_character_id
     LEFT JOIN player_presence p ON p.character_id = c.id AND p.last_seen >= ?
@@ -592,7 +624,9 @@ app.get("/api/contacts", async (request, reply) => {
       id: contact.id,
       displayName: contact.display_name,
       online: Boolean(contact.last_seen),
-      unreadCount: contact.unread_count
+      unreadCount: contact.unread_count,
+      blockedByYou: Boolean(contact.blocked_by_you),
+      blockedYou: Boolean(contact.blocked_you)
     }))
   };
 });
@@ -630,6 +664,8 @@ app.get<{ Params: { contactId: string } }>("/api/messages/:contactId", async (re
   const isContact = db.prepare("SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?")
     .get(session.character.id, contactId);
   if (!isContact) return reply.code(403).send({ error: "Este ciudadano no está en tus contactos." });
+  if (getCommunicationBlock(session.character.id, contactId).blocked)
+    return reply.code(403).send({ error: "La comunicación con este ciudadano está restringida." });
 
   const currentCharacter = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
@@ -687,6 +723,8 @@ app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", asy
   const isContact = db.prepare("SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?")
     .get(session.character.id, recipientId);
   if (!isContact) return reply.code(403).send({ error: "Agrega este ciudadano a tus contactos antes de escribirle." });
+  if (getCommunicationBlock(session.character.id, recipientId).blocked)
+    return reply.code(403).send({ error: "La comunicación con este ciudadano está restringida." });
 
   const sender = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
@@ -697,6 +735,12 @@ app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", asy
   const senderNetwork = getLocalityInfrastructure(sender.province_id, sender.locality_id);
   if (!senderNetwork.mobile_network_available)
     return reply.code(503).send({ error: "No hay red móvil disponible en tu localidad." });
+
+  const rateLimitStart = new Date(Date.now() - 60_000).toISOString();
+  const recentMessages = db.prepare("SELECT COUNT(*) AS count FROM player_messages WHERE sender_character_id = ? AND sent_at >= ?")
+    .get(session.character.id, rateLimitStart) as { count: number };
+  if (recentMessages.count >= 12)
+    return reply.code(429).send({ error: "Has enviado demasiados mensajes. Espera un minuto antes de continuar." });
 
   const recipientNetwork = getLocalityInfrastructure(recipient.province_id, recipient.locality_id);
   const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
@@ -723,6 +767,36 @@ app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", asy
       status: deliveredAt ? "delivered" : "sent"
     }
   };
+});
+
+app.post<{ Body: { reportedCharacterId?: string; reason?: string; description?: string } }>("/api/reports", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const reportedCharacterId = String(request.body?.reportedCharacterId ?? "").trim();
+  const reason = String(request.body?.reason ?? "");
+  const description = typeof request.body?.description === "string" ? request.body.description.trim() : "";
+  const allowedReasons = ["spam", "harassment", "impersonation", "cheating", "other"];
+
+  if (!reportedCharacterId || reportedCharacterId === session.character.id)
+    return reply.code(400).send({ error: "Selecciona un ciudadano válido para reportar." });
+  if (!allowedReasons.includes(reason))
+    return reply.code(400).send({ error: "Selecciona un motivo de reporte válido." });
+  if (description.length > 500)
+    return reply.code(400).send({ error: "La descripción no puede superar 500 caracteres." });
+
+  const target = db.prepare("SELECT id FROM characters WHERE id = ?").get(reportedCharacterId);
+  if (!target) return reply.code(404).send({ error: "Ese ciudadano no existe." });
+
+  const reportId = randomUUID();
+  const createdAt = now();
+  db.prepare(`INSERT INTO player_reports
+    (id, reporter_character_id, reported_character_id, reason, description, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)`)
+    .run(reportId, session.character.id, reportedCharacterId, reason, description, createdAt);
+  audit(session.account.id, "player.reported", { reportId, reportedCharacterId, reason });
+
+  return reply.code(201).send({ ok: true, reportId, status: "pending" });
 });
 
 app.setNotFoundHandler((request, reply) => {
