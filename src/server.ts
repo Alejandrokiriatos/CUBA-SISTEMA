@@ -1931,14 +1931,22 @@ app.get("/api/businesses", async (request, reply) => {
         character_id: string; display_name: string; role: string; joined_at: string;
       }[];
 
-    const transactions = business.role === "owner"
+    const transactionQuery = business.role === "owner"
       ? db.prepare(`SELECT id, kind, amount_cents, note, created_at
           FROM business_transactions
           WHERE business_id = ?
           ORDER BY created_at DESC
           LIMIT 20`)
-          .all(business.id) as { id: string; kind: string; amount_cents: number; note: string; created_at: string }[]
-      : [];
+          .all(business.id)
+      : db.prepare(`SELECT id, kind, amount_cents, note, created_at
+          FROM business_transactions
+          WHERE business_id = ? AND actor_character_id = ? AND kind = 'sale'
+          ORDER BY created_at DESC
+          LIMIT 20`)
+          .all(business.id, session.character.id);
+    const transactions = transactionQuery as {
+      id: string; kind: string; amount_cents: number; note: string; created_at: string;
+    }[];
 
     const inventory = db.prepare(`SELECT bi.item_id, bi.quantity, bi.updated_at
       FROM business_inventory bi
