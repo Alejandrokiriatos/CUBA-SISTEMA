@@ -299,6 +299,52 @@ app.get("/api/world/services", async (request, reply) => {
   };
 });
 
+app.get("/api/world/service-alerts", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character)
+    return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  refreshTravel(session.character.id);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character)
+    return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const incidents = db.prepare(`SELECT id, service_type, title, description,
+      required_work, completed_work, status, created_at, resolved_at
+    FROM locality_service_incidents
+    WHERE province_id = ? AND locality_id = ?
+    ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END,
+      COALESCE(resolved_at, created_at) DESC
+    LIMIT 12`)
+    .all(character.province_id, character.locality_id) as Array<{
+      id: string; service_type: "electricity" | "mobile_network"; title: string;
+      description: string; required_work: number; completed_work: number;
+      status: "open" | "resolved"; created_at: string; resolved_at: string | null;
+    }>;
+
+  return {
+    provinceId: character.province_id,
+    localityId: character.locality_id,
+    alerts: incidents.map((incident) => ({
+      id: incident.id,
+      serviceType: incident.service_type,
+      serviceLabel: incident.service_type === "electricity" ? "Electricidad" : "Telecomunicaciones",
+      title: incident.title,
+      description: incident.description,
+      requiredWork: incident.required_work,
+      completedWork: incident.completed_work,
+      progressPercent: Math.min(100, Math.round(incident.completed_work / incident.required_work * 100)),
+      status: incident.status,
+      statusLabel: incident.status === "resolved"
+        ? "Servicio restaurado"
+        : incident.completed_work > 0 ? "Reparación en curso" : "Pendiente de reparación",
+      createdAt: incident.created_at,
+      resolvedAt: incident.resolved_at
+    }))
+  };
+});
+
 app.post<{ Body: {
   provinceId?: string;
   localityId?: string;
