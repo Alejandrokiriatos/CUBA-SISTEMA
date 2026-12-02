@@ -846,6 +846,20 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(localBusinessMarket.json().stores[0].businessId, businessId);
   assert.equal(localBusinessMarket.json().stores[0].items[0].stock, 3);
 
+  const cashierCannotBuyOwnBusinessStock = await request(
+    "POST",
+    "/api/business-market/purchase",
+    bob.cookie,
+    {
+      businessId,
+      itemId: "kit-herramientas",
+      quantity: 1,
+      paymentMethod: "bank",
+      idempotencyKey: "bob-own-business-stock-0001"
+    }
+  );
+  assert.equal(cashierCannotBuyOwnBusinessStock.statusCode, 409);
+
   const privateBusinessPurchasePayload = {
     businessId,
     itemId: "kit-herramientas",
