@@ -344,6 +344,12 @@ db.exec(`
     ON market_transactions(province_id, locality_id, created_at);
 `);
 
+// Safe upgrade for existing local development databases created before cash purchases.
+const marketTransactionColumns = db.pragma("table_info(market_transactions)") as { name: string }[];
+if (!marketTransactionColumns.some((column) => column.name === "payment_method")) {
+  db.exec("ALTER TABLE market_transactions ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'bank' CHECK (payment_method IN ('bank', 'cash'))");
+}
+
 
 // Cash/bank conversions made at ATMs are kept in a dedicated idempotent ledger.
 db.exec(`
