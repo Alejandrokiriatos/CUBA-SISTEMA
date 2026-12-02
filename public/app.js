@@ -299,6 +299,147 @@ $("#start-travel").addEventListener("click", async () => {
   }
 });
 
+async function loadContacts() {
+  try {
+    const data = await api("/api/contacts");
+    contacts = data.contacts || [];
+    renderContacts();
+    if (lastPresenceData) renderPresence(lastPresenceData);
+    if (selectedContactId && !contacts.some((contact) => contact.id === selectedContactId)) {
+      selectedContactId = null;
+      $("#chat-active").classList.add("hidden");
+      $("#chat-empty").classList.remove("hidden");
+    }
+  } catch (error) {
+    const list = $("#contact-list");
+    list.replaceChildren();
+    const message = document.createElement("p");
+    message.className = "presence-empty";
+    message.textContent = error.message || "No se pudieron cargar los contactos.";
+    list.append(message);
+  }
+}
+
+function renderContacts() {
+  const list = $("#contact-list");
+  list.replaceChildren();
+  if (!contacts.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "Todavía no tienes contactos. Agrega a alguien desde la lista de jugadores de tu localidad.";
+    list.append(empty);
+    return;
+  }
+
+  for (const contact of contacts) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "contact-item" + (selectedContactId === contact.id ? " active" : "");
+    const avatar = document.createElement("span");
+    avatar.className = "presence-avatar";
+    avatar.textContent = initials(contact.displayName);
+    const copy = document.createElement("span");
+    const name = document.createElement("strong");
+    name.textContent = contact.displayName;
+    const status = document.createElement("small");
+    status.textContent = contact.online ? "En línea" : "Desconectado";
+    copy.append(name, status);
+    button.append(avatar, copy);
+
+    if (contact.unreadCount > 0) {
+      const unread = document.createElement("span");
+      unread.className = "unread-count";
+      unread.textContent = String(contact.unreadCount);
+      button.append(unread);
+    }
+    button.addEventListener("click", () => openConversation(contact.id));
+    list.append(button);
+  }
+}
+
+async function openConversation(contactId) {
+  if (!contacts.some((contact) => contact.id === contactId)) await loadContacts();
+  const contact = contacts.find((item) => item.id === contactId);
+  if (!contact) {
+    $("#chat-feedback").textContent = "No se encontró el contacto.";
+    return;
+  }
+
+  selectedContactId = contactId;
+  $("#chat-empty").classList.add("hidden");
+  $("#chat-active").classList.remove("hidden");
+  $("#chat-contact-name").textContent = contact.displayName;
+  $("#chat-contact-avatar").textContent = initials(contact.displayName);
+  $("#chat-contact-status").textContent = contact.online ? "En línea" : "Última conexión no disponible";
+  $("#chat-feedback").textContent = "";
+  renderContacts();
+  await loadConversation();
+}
+
+async function loadConversation() {
+  if (!selectedContactId || $("#screen-chat").classList.contains("hidden")) return;
+  try {
+    const data = await api("/api/messages/" + encodeURIComponent(selectedContactId));
+    const area = $("#chat-messages");
+    area.replaceChildren();
+
+    if (!data.messages?.length) {
+      const empty = document.createElement("p");
+      empty.className = "chat-no-messages";
+      empty.textContent = "No hay mensajes todavía. Saluda para comenzar.";
+      area.append(empty);
+    } else {
+      for (const message of data.messages) {
+        const bubble = document.createElement("article");
+        bubble.className = "message-bubble " + (message.outgoing ? "outgoing" : "incoming");
+        const body = document.createElement("p");
+        body.textContent = message.text;
+        const meta = document.createElement("small");
+        const sentDate = new Date(message.sentAt);
+        const time = Number.isNaN(sentDate.getTime())
+          ? ""
+          : sentDate.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
+        const state = message.outgoing
+          ? (message.readAt ? "Leído" : message.deliveredAt ? "Entregado" : "Enviado")
+          : "Recibido";
+        meta.textContent = time + (time ? " · " : "") + state;
+        bubble.append(body, meta);
+        area.append(bubble);
+      }
+    }
+    area.scrollTop = area.scrollHeight;
+    $("#chat-feedback").textContent = "";
+    await loadContacts();
+  } catch (error) {
+    $("#chat-feedback").textContent = error.message || "No se pudo actualizar la conversación.";
+  }
+}
+
+$("#refresh-contacts").addEventListener("click", loadContacts);
+
+$("#chat-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("#chat-input");
+  const button = $("#chat-send");
+  const text = input.value.trim();
+  if (!selectedContactId || !text) return;
+
+  button.disabled = true;
+  $("#chat-feedback").textContent = "";
+  try {
+    await api("/api/messages", {
+      method: "POST",
+      body: JSON.stringify({ recipientId: selectedContactId, text })
+    });
+    input.value = "";
+    await loadConversation();
+  } catch (error) {
+    $("#chat-feedback").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
 async function heartbeatPresence() {
   await api("/api/presence/heartbeat", { method: "POST" });
 }
