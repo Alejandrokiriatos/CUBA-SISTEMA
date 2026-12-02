@@ -696,3 +696,20 @@ input:focus, select:focus { border-color: var(--mint); }
 .presence-player small { display: block; margin-top: 3px; color: #8296aa; font-size: 9px; }
 .presence-empty { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.6; }
 .presence-footnote { margin: 13px 0 0; color: #7f91a4; font-size: 9px; line-height: 1.5; }
+
+
+.charge-reason { min-height: 31px; margin: 11px 0 8px; color: #a4b7c8; font-size: 10px; line-height: 1.55; }
+.charge-button {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid rgba(120,223,189,.35);
+  border-radius: 10px;
+  background: rgba(23,61,56,.52);
+  color: var(--mint);
+  font-size: 11px;
+  font-weight: 850;
+  cursor: pointer;
+}
+.charge-button.charging { border-color: rgba(134,173,255,.35); background: rgba(40,61,91,.38); color: #a9c5ff; }
+.charge-button:disabled { opacity: .38; cursor: not-allowed; }
