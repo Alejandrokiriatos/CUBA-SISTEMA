@@ -548,6 +548,146 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(walletAfterCashPurchase.json().cashCents, 2000);
   assert.equal(walletAfterCashPurchase.json().bankCents, 6100);
 
+  // Private business permits require review; staff invitations and capital are server-authoritative.
+  const businessApplication = await request("POST", "/api/businesses/apply", alice.cookie, {
+    name: "Café de Prueba",
+    type: "local",
+    sector: "commerce",
+    description: "Cafetería comunitaria para venta de alimentos y bebidas."
+  });
+  assert.equal(businessApplication.statusCode, 201, businessApplication.body);
+  assert.equal(businessApplication.json().status, "pending");
+
+  const aliceBusinessesPending = await request("GET", "/api/businesses", alice.cookie);
+  assert.equal(aliceBusinessesPending.json().applications[0].status, "pending");
+  assert.equal(aliceBusinessesPending.json().businesses.length, 0);
+
+  const duplicateBusinessApplication = await request("POST", "/api/businesses/apply", alice.cookie, {
+    name: "Otro Proyecto",
+    type: "digital",
+    sector: "services",
+    description: "Servicios digitales para los ciudadanos."
+  });
+  assert.equal(duplicateBusinessApplication.statusCode, 409);
+
+  const unauthorizedBusinessReview = await app.inject({
+    method: "POST",
+    url: "/api/admin/businesses/review",
+    headers: { "x-world-admin-token": "wrong-secret" },
+    payload: {
+      applicationId: businessApplication.json().applicationId,
+      decision: "approve"
+    }
+  });
+  assert.equal(unauthorizedBusinessReview.statusCode, 401);
+
+  const approveBusiness = await app.inject({
+    method: "POST",
+    url: "/api/admin/businesses/review",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      applicationId: businessApplication.json().applicationId,
+      decision: "approve",
+      reviewNote: "Licencia inicial concedida para la prueba."
+    }
+  });
+  assert.equal(approveBusiness.statusCode, 200, approveBusiness.body);
+  const businessId = approveBusiness.json().businessId;
+
+  const reviewBusinessAgain = await app.inject({
+    method: "POST",
+    url: "/api/admin/businesses/review",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      applicationId: businessApplication.json().applicationId,
+      decision: "approve"
+    }
+  });
+  assert.equal(reviewBusinessAgain.statusCode, 409);
+
+  const aliceBusinessState = await request("GET", "/api/businesses", alice.cookie);
+  assert.equal(aliceBusinessState.json().businesses.length, 1);
+  assert.equal(aliceBusinessState.json().businesses[0].id, businessId);
+  assert.equal(aliceBusinessState.json().businesses[0].role, "owner");
+  assert.equal(aliceBusinessState.json().businesses[0].balanceCents, 0);
+  assert.equal(aliceBusinessState.json().businesses[0].permissions.manageStaff, true);
+
+  const inviteBobToBusiness = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/invitations",
+    alice.cookie,
+    { inviteeCharacterId: bob.session.character.id, role: "worker" }
+  );
+  assert.equal(inviteBobToBusiness.statusCode, 201, inviteBobToBusiness.body);
+
+  const bobBusinessInvitations = await request("GET", "/api/businesses", bob.cookie);
+  assert.equal(bobBusinessInvitations.json().invitations.length, 1);
+  assert.equal(bobBusinessInvitations.json().invitations[0].businessId, businessId);
+  assert.equal(bobBusinessInvitations.json().invitations[0].role, "worker");
+
+  const bobAcceptsBusinessInvite = await request(
+    "POST",
+    "/api/business-invitations/" + inviteBobToBusiness.json().invitationId + "/respond",
+    bob.cookie,
+    { decision: "accept" }
+  );
+  assert.equal(bobAcceptsBusinessInvite.statusCode, 200, bobAcceptsBusinessInvite.body);
+
+  const bobBusinessState = await request("GET", "/api/businesses", bob.cookie);
+  assert.equal(bobBusinessState.json().businesses.length, 1);
+  assert.equal(bobBusinessState.json().businesses[0].role, "worker");
+  assert.equal(bobBusinessState.json().businesses[0].permissions.manageFunds, false);
+  assert.equal(bobBusinessState.json().businesses[0].permissions.manageStaff, false);
+
+  const bobCannotInvite = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/invitations",
+    bob.cookie,
+    { inviteeCharacterId: aliceId, role: "worker" }
+  );
+  assert.equal(bobCannotInvite.statusCode, 403);
+
+  const capitalPayload = {
+    amountCents: 1500,
+    note: "Capital inicial de prueba",
+    idempotencyKey: "alice-business-capital-0001"
+  };
+  const businessCapital = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/capital",
+    alice.cookie,
+    capitalPayload
+  );
+  assert.equal(businessCapital.statusCode, 201, businessCapital.body);
+  assert.equal(businessCapital.json().balanceCents, 1500);
+  assert.equal(businessCapital.json().bankCents, 4600);
+
+  const businessCapitalAgain = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/capital",
+    alice.cookie,
+    capitalPayload
+  );
+  assert.equal(businessCapitalAgain.statusCode, 200);
+  assert.equal(businessCapitalAgain.json().replayed, true);
+  assert.equal(businessCapitalAgain.json().balanceCents, 1500);
+  assert.equal(businessCapitalAgain.json().bankCents, 4600);
+
+  const bobCannotContributeCapital = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/capital",
+    bob.cookie,
+    { amountCents: 100, note: "Aporte no autorizado", idempotencyKey: "bob-business-capital-0001" }
+  );
+  assert.equal(bobCannotContributeCapital.statusCode, 403);
+
+  const aliceBusinessAfterCapital = await request("GET", "/api/businesses", alice.cookie);
+  assert.equal(aliceBusinessAfterCapital.json().businesses[0].balanceCents, 1500);
+  assert.equal(aliceBusinessAfterCapital.json().businesses[0].transactions.length, 1);
+  assert.equal(aliceBusinessAfterCapital.json().businesses[0].transactions[0].kind, "capital_contribution");
+  const aliceWalletAfterCapital = await request("GET", "/api/economy", alice.cookie);
+  assert.equal(aliceWalletAfterCapital.json().bankCents, 4600);
+
   // Job applications are stored and only the protected employer review can activate a position.
   const aliceJobApplication = await request("POST", "/api/jobs/apply", alice.cookie, {
     jobId: "operario-electrico",
@@ -643,7 +783,7 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const repeatShiftEnd = await request("POST", "/api/jobs/shift/end", alice.cookie);
   assert.equal(repeatShiftEnd.statusCode, 409);
   const walletAfterPayroll = await request("GET", "/api/economy", alice.cookie);
-  assert.equal(walletAfterPayroll.json().bankCents, 11_350);
+  assert.equal(walletAfterPayroll.json().bankCents, 9_850);
   const jobsAfterShift = await request("GET", "/api/jobs", alice.cookie);
   assert.equal(jobsAfterShift.json().activeShift, null);
 
