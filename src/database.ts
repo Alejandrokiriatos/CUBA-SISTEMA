@@ -396,6 +396,42 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_public_enterprise_operation_history
     ON public_enterprise_operation_history(company_id, province_id, locality_id, changed_at);
+
+  // Resource levels are explicit simulation controls, not measured real-world
+  // inventory. Defaults preserve full baseline capacity until configured.
+  CREATE TABLE IF NOT EXISTS public_enterprise_resource_controls (
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    staffing_coverage_percent INTEGER NOT NULL DEFAULT 100 CHECK (staffing_coverage_percent BETWEEN 0 AND 100),
+    fuel_reserve_percent INTEGER NOT NULL DEFAULT 100 CHECK (fuel_reserve_percent BETWEEN 0 AND 100),
+    spare_parts_percent INTEGER NOT NULL DEFAULT 100 CHECK (spare_parts_percent BETWEEN 0 AND 100),
+    equipment_condition_percent INTEGER NOT NULL DEFAULT 100 CHECK (equipment_condition_percent BETWEEN 0 AND 100),
+    notes TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (company_id, province_id, locality_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_enterprise_resources_locality
+    ON public_enterprise_resource_controls(province_id, locality_id, company_id);
+
+  CREATE TABLE IF NOT EXISTS public_enterprise_resource_history (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    previous_staffing_percent INTEGER NOT NULL,
+    current_staffing_percent INTEGER NOT NULL,
+    previous_fuel_percent INTEGER NOT NULL,
+    current_fuel_percent INTEGER NOT NULL,
+    previous_spares_percent INTEGER NOT NULL,
+    current_spares_percent INTEGER NOT NULL,
+    previous_equipment_percent INTEGER NOT NULL,
+    current_equipment_percent INTEGER NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    changed_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_enterprise_resource_history
+    ON public_enterprise_resource_history(company_id, province_id, locality_id, changed_at);
 `);
 
 
