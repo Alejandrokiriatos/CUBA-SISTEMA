@@ -1401,6 +1401,152 @@ function syncLocalityPowerState(provinceId: string, localityId: string) {
   return { ...snapshot, updatedAt: timestamp, outageReason: reason };
 }
 
+const NATIONAL_POWER_FEED_URL = "https://elalambique.net/datos/apagones-une.json";
+const LIVE_TELECOM_INDEX_URL = "https://internet.cubapk.com/indice";
+let nationalPowerFeedCheckedAt = 0;
+let liveTelecomIndexCheckedAt = 0;
+let liveTelecomIndexCache: {
+  status: string;
+  index: number | null;
+  downloadMbps: number | null;
+  latencyMs: number | null;
+  sourceUpdatedText: string | null;
+  source: string;
+  sourceUrl: string;
+  retrievedAt: string;
+} | null = null;
+
+function findDatedPowerRows(value: unknown, depth = 0): Record<string, any>[] {
+  if (depth > 5 || !value || typeof value !== "object") return [];
+  if (Array.isArray(value)) {
+    const rows = value.filter((entry) => entry && typeof entry === "object"
+      && typeof entry.date === "string"
+      && /^\\d{4}-\\d{2}-\\d{2}$/.test(entry.date)
+      && ("forecast_peak_mw" in entry || "peak_available_mw" in entry || "peak_deficit_mw" in entry));
+    if (rows.length) return rows as Record<string, any>[];
+    for (const entry of value) {
+      const rowsFound = findDatedPowerRows(entry, depth + 1);
+      if (rowsFound.length) return rowsFound;
+    }
+    return [];
+  }
+  for (const nested of Object.values(value as Record<string, unknown>)) {
+    const rowsFound = findDatedPowerRows(nested, depth + 1);
+    if (rowsFound.length) return rowsFound;
+  }
+  return [];
+}
+
+async function refreshNationalPowerFeed(force = false) {
+  if (process.env.NODE_ENV === "test") return { refreshed: false, reason: "test-mode" };
+  if (!force && Date.now() - nationalPowerFeedCheckedAt < 6 * 60 * 60 * 1000)
+    return { refreshed: false, reason: "cache" };
+  nationalPowerFeedCheckedAt = Date.now();
+  try {
+    const response = await fetch(NATIONAL_POWER_FEED_URL, {
+      headers: { accept: "application/json", "user-agent": "CubaDrak/1.0 (public data importer)" },
+      signal: AbortSignal.timeout(7000)
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const payload = await response.json() as Record<string, any>;
+    const rows = findDatedPowerRows(payload);
+    if (!rows.length) throw new Error("El archivo no contiene filas diarias reconocibles.");
+    const metadataUpdated = typeof payload.updated === "string" ? payload.updated : now();
+    const importTime = now();
+    const upsert = db.prepare(`INSERT INTO national_power_observations
+      (date, peak_available_mw, peak_demand_mw, peak_deficit_mw, forecast_affected_mw,
+        source_name, source_url, source_data_url, source_note, caveat, imported_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(date) DO UPDATE SET
+        peak_available_mw = excluded.peak_available_mw,
+        peak_demand_mw = excluded.peak_demand_mw,
+        peak_deficit_mw = excluded.peak_deficit_mw,
+        forecast_affected_mw = excluded.forecast_affected_mw,
+        source_note = excluded.source_note,
+        imported_at = excluded.imported_at`);
+    let imported = 0;
+    const validNumber = (value: unknown) => typeof value === "number" && Number.isFinite(value) && value >= 0;
+    for (const row of rows) {
+      const available = validNumber(row.peak_available_mw) ? row.peak_available_mw : null;
+      const demand = validNumber(row.peak_demand_mw) ? row.peak_demand_mw : null;
+      const deficit = validNumber(row.peak_deficit_mw) ? row.peak_deficit_mw
+        : available !== null && demand !== null ? Math.max(0, demand - available) : null;
+      const forecastAffected = validNumber(row.forecast_peak_mw) ? row.forecast_peak_mw : null;
+      if (available === null || demand === null || deficit === null || forecastAffected === null) continue;
+      const note = "Pronóstico de pico de la UNE. Parte nacional actualizado por la fuente: " + metadataUpdated
+        + (row.units_broken ? " · Unidades averiadas: " + row.units_broken : "")
+        + (row.units_maintenance ? " · En mantenimiento: " + row.units_maintenance : "");
+      upsert.run(
+        row.date, available, demand, deficit, forecastAffected,
+        "El Alambique, datos diarios del parte UNE",
+        "https://elalambique.net/datos/",
+        NATIONAL_POWER_FEED_URL,
+        note,
+        "Cifras nacionales de previsión y referencia; no indican qué circuito local está cortado ni asignan MW a cada provincia.",
+        importTime
+      );
+      imported += 1;
+    }
+    if (!imported) throw new Error("No se encontraron filas con todas las cifras nacionales requeridas.");
+    db.prepare(`DELETE FROM national_power_observations
+      WHERE date NOT IN (SELECT date FROM national_power_observations ORDER BY date DESC LIMIT 90)`).run();
+    return { refreshed: true, imported, sourceUpdated: metadataUpdated };
+  } catch (error) {
+    requestlessLog("No se pudo actualizar el parte nacional de electricidad", error);
+    return { refreshed: false, reason: error instanceof Error ? error.message : "fetch-failed" };
+  }
+}
+
+async function getLiveTelecomIndex(force = false) {
+  if (process.env.NODE_ENV === "test") return null;
+  if (!force && liveTelecomIndexCache && Date.now() - liveTelecomIndexCheckedAt < 5 * 60 * 1000)
+    return liveTelecomIndexCache;
+  liveTelecomIndexCheckedAt = Date.now();
+  try {
+    const response = await fetch(LIVE_TELECOM_INDEX_URL, {
+      headers: { accept: "text/html", "user-agent": "CubaDrak/1.0 (public monitoring)" },
+      signal: AbortSignal.timeout(6000)
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const html = await response.text();
+    const visible = html
+      .replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
+      .replace(/<style[\\s\\S]*?<\\/style>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/&nbsp;|&#160;/gi, " ")
+      .replace(/&amp;/gi, "&")
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/\\s+/g, " ");
+    const decimal = (pattern: RegExp) => {
+      const match = visible.match(pattern);
+      if (!match) return null;
+      const parsed = Number(match[1].replace(",", "."));
+      return Number.isFinite(parsed) ? parsed : null;
+    };
+    const score = decimal(/(?:^|\\s)(\\d{1,3})\\s*\\/\\s*100(?:\\s|$)/);
+    const download = decimal(/Descarga\\s*\\(Cuba\\)\\s*([\\d.,]+)\\s*Mbps/i);
+    const latency = decimal(/Latencia\\s*\\(Cuba\\)\\s*([\\d.,]+)\\s*ms/i);
+    const updated = visible.match(/Actualizado:\\s*([^|]{5,60}?)(?:\\s+Descarga|\\s+Latencia|$)/i)?.[1]?.trim() ?? null;
+    const status = /BLOQUEADO/i.test(visible) ? "Bloqueado"
+      : /DEGRADADO/i.test(visible) ? "Degradado"
+        : /OPERATIVO/i.test(visible) ? "Operativo" : "Sin clasificación";
+    if (score === null && download === null && latency === null)
+      throw new Error("La página no devolvió valores de conexión reconocibles.");
+    liveTelecomIndexCache = {
+      status, index: score, downloadMbps: download, latencyMs: latency,
+      sourceUpdatedText: updated,
+      source: "Cuba Internet Monitor / CubaPK y elTOQUE",
+      sourceUrl: LIVE_TELECOM_INDEX_URL,
+      retrievedAt: now()
+    };
+    return liveTelecomIndexCache;
+  } catch (error) {
+    requestlessLog("No se pudo actualizar el indicador nacional de Internet", error);
+    return liveTelecomIndexCache;
+  }
+}
+
 function getPublicEnterpriseOperation(companyId: string, provinceId: string, localityId: string) {
   return syncPublicEnterpriseOperations(provinceId, localityId)
     .find((company) => company.id === companyId)?.operation ?? null;
