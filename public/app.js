@@ -2489,8 +2489,6 @@ function renderBusinesses() {
 
 function renderBusinessPos(business) {
   const register = business.cashRegister || null;
-  const openForm = $("#business-cash-open-form");
-  const closeForm = $("#business-cash-close-form");
   $("#business-cash-shift-title").textContent = register ? "Turno de caja abierto" : "Sin turno abierto";
   $("#business-cash-shift-status").textContent = register ? "EN SERVICIO" : "CERRADA";
   $("#business-cash-shift-status").classList.toggle("available", Boolean(register));
@@ -2560,7 +2558,53 @@ function renderBusinessPos(business) {
     : buyers.length
       ? products.length ? "" : "Publica un producto con existencias para poder cobrar."
       : "Necesitas un contacto conectado en la misma localidad.";
+  renderBusinessCashShiftHistory(business);
   updateBusinessPosPreview();
+}
+
+function renderBusinessCashShiftHistory(business) {
+  const list = $("#business-cash-history-list");
+  list.replaceChildren();
+  const history = business.cashShiftHistory || [];
+  if (!history.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "Todavía no has abierto turnos de caja en este negocio.";
+    list.append(empty);
+    return;
+  }
+
+  for (const shift of history) {
+    const row = document.createElement("article");
+    row.className = "business-cash-history-row";
+    const copy = document.createElement("div");
+    copy.className = "business-cash-history-copy";
+    const title = document.createElement("strong");
+    const date = new Date(shift.openedAt);
+    title.textContent = (shift.status === "open" ? "Turno en curso" : "Turno cerrado")
+      + " · " + (Number.isNaN(date.getTime()) ? shift.openedAt : date.toLocaleString("es-ES", {
+        day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"
+      }));
+    const detail = document.createElement("small");
+    const liveRegister = business.cashRegister?.id === shift.id ? business.cashRegister : null;
+    const cashSales = liveRegister ? liveRegister.cashSalesCents : shift.cashSalesCents;
+    const expected = liveRegister ? liveRegister.expectedCashCents : shift.expectedCashCents;
+    detail.textContent = "Fondo " + formatCUP(shift.openingCashCents)
+      + " · Efectivo vendido " + formatCUP(cashSales || 0)
+      + (expected !== null && expected !== undefined ? " · Esperado " + formatCUP(expected) : "");
+    if (shift.status === "closed" && shift.closingCashCents !== null) {
+      const difference = Number(shift.differenceCents || 0);
+      detail.textContent += " · Contado " + formatCUP(shift.closingCashCents)
+        + " · Diferencia " + (difference > 0 ? "+" : difference < 0 ? "−" : "")
+        + formatCUP(Math.abs(difference));
+    }
+    copy.append(title, detail);
+    const badge = document.createElement("span");
+    badge.className = "business-status-pill " + (shift.status === "open" ? "available" : "");
+    badge.textContent = shift.status === "open" ? "ABIERTO" : "CERRADO";
+    row.append(copy, badge);
+    list.append(row);
+  }
 }
 
 function updateBusinessPosQuantityLimit() {
