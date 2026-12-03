@@ -2298,6 +2298,32 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const waterSectorIsolated = await request("GET", "/api/world/water", generatorTechnician.cookie);
   assert.equal(waterSectorIsolated.json().network.waterAvailable, false);
   assert.equal(waterSectorIsolated.json().network.status, "outage");
+  assert.equal(waterSectorIsolated.json().network.localityWaterAvailable, true);
+
+  const configureOtherWaterSector = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/sector",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      neighborhood: "Versalles",
+      pipeConditionPercent: 100,
+      valveOpen: true,
+      notes: "Sector vecino que conserva el suministro."
+    }
+  });
+  assert.equal(configureOtherWaterSector.statusCode, 200, configureOtherWaterSector.body);
+  const otherSectorWater = await app.inject({
+    method: "GET",
+    url: "/api/admin/water/state?provinceId=matanzas",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  const otherSector = otherSectorWater.json().localities
+    .find((locality: { localityId: string }) => locality.localityId === "matanzas-ciudad")
+    .sectors.find((sector: { sectorNeighborhood: string }) => sector.sectorNeighborhood === "Versalles");
+  assert.equal(otherSector.waterAvailable, true);
+  assert.equal(otherSector.status, "stable");
 
   const restoreWaterSectorValve = await app.inject({
     method: "POST",
