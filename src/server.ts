@@ -961,6 +961,8 @@ app.post<{ Body: {
         notes = excluded.notes,
         updated_at = excluded.updated_at\`)
       .run(companyId, provinceId, localityId, staffing, fuel, spares, equipment, notes, timestamp);
+    setPublicEnterpriseStockPercent(companyId, provinceId, localityId, "fuel", Number(fuel), notes);
+    setPublicEnterpriseStockPercent(companyId, provinceId, localityId, "spare_parts", Number(spares), notes);
 
     db.prepare(\`INSERT INTO public_enterprise_resource_history
       (id, company_id, province_id, locality_id,
@@ -995,6 +997,47 @@ app.post<{ Body: {
     operation: updatedCompany?.operation ?? null,
     updatedAt: timestamp
   };
+});
+
+app.post<{ Body: {
+  companyId?: string; provinceId?: string; localityId?: string; resourceType?: string;
+  quantityUnits?: number; note?: string; idempotencyKey?: string;
+} }>("/api/admin/public-enterprises/stock", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN) return reply.code(404).send({ error: "Gestión de inventarios no habilitada." });
+  if (!isWorldAdmin(request)) return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const companyId = String(request.body?.companyId ?? "").trim();
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const resourceType = String(request.body?.resourceType ?? "") as PublicEnterpriseStockType;
+  const quantityUnits = request.body?.quantityUnits;
+  const note = String(request.body?.note ?? "").trim().slice(0, 240);
+  const key = String(request.body?.idempotencyKey ?? "").trim();
+  if (!PUBLIC_COMPANIES.some((company) => company.id === companyId))
+    return reply.code(400).send({ error: "Empresa pública no válida." });
+  if (resourceType !== "fuel" && resourceType !== "spare_parts")
+    return reply.code(400).send({ error: "Recurso no válido." });
+  if (!Number.isSafeInteger(quantityUnits) || Number(quantityUnits) < 1 || Number(quantityUnits) > 100000)
+    return reply.code(400).send({ error: "La cantidad debe ser un entero positivo." });
+  if (key.length < 8 || key.length > 120) return reply.code(400).send({ error: "Clave de reposición no válida." });
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId)) return reply.code(400).send({ error: "Localidad no válida." });
+  if (db.prepare("SELECT 1 FROM public_enterprise_stock_movements WHERE idempotency_key = ?").get(key))
+    return { ok: true, replayed: true, stock: getPublicEnterpriseStockState(companyId, provinceId, localityId) };
+  try {
+    const result = db.transaction(() => changePublicEnterpriseStock(
+      companyId, provinceId, localityId, resourceType, Number(quantityUnits),
+      "admin_restock", note || "Reposición administrativa.", key
+    ))();
+    const operation = syncPublicEnterpriseOperations(provinceId, localityId)
+      .find((company) => company.id === companyId)?.operation ?? null;
+    audit(null, "public_enterprise.stock_restocked", { companyId, provinceId, localityId, resourceType, quantityUnits });
+    return { ok: true, replayed: result.replayed, stock: getPublicEnterpriseStockState(companyId, provinceId, localityId), operation };
+  } catch (error) {
+    if (error instanceof Error && error.message === "PUBLIC_STOCK_CAPACITY")
+      return reply.code(409).send({ error: "La reposición supera la capacidad del almacén." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo registrar la reposición." });
+  }
 });
 
 app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state", async (request, reply) => {
@@ -2118,6 +2161,7 @@ type PublicEnterpriseStaffingState = ReturnType<typeof calculatePublicEnterprise
   npcDayStaffCount: number; npcNightStaffCount: number;
   dayShiftStartHour: number; dayShiftEndHour: number;
   shiftLabel: "Día" | "Noche"; updatedAt: string;
+  npcRoster: { id: string; displayName: string; jobTitle: string; shiftType: "day" | "night" }[];
 };
 type PublicEnterpriseResourceState = {
   staffingCoveragePercent: number; staffingCeilingPercent: number;
@@ -2145,6 +2189,42 @@ function ensurePublicEnterpriseStaffingConfig(companyId: string, provinceId: str
   return row;
 }
 
+const PUBLIC_ENTERPRISE_STAFF_TITLES: Record<string, string[]> = {
+  "empresa-electrica": ["Operador de circuito", "Brigadista de redes", "Técnico de subestación", "Despachador eléctrico"],
+  "telecomunicaciones": ["Técnico de antenas", "Operador de red", "Instalador de enlaces", "Especialista de transmisión"],
+  "comercio-abastecimiento": ["Dependiente", "Almacenista", "Controlador de inventario", "Despachador de mercancías"],
+  "transporte-provincial": ["Conductor de guardia", "Mecánico", "Despachador de rutas", "Auxiliar de terminal"]
+};
+const PUBLIC_ENTERPRISE_NPC_NAMES = [
+  "María Elena", "Jorge Luis", "Yadira", "Roberto", "Dania", "Ernesto",
+  "Yuliet", "Manuel", "Liset", "Rubén", "Yasmani", "Teresa",
+  "Carlos Manuel", "Mabel", "Orlando", "Yanet"
+];
+
+function ensurePublicEnterpriseNpcRoster(companyId: string, provinceId: string, localityId: string,
+  dayCount: number, nightCount: number) {
+  const titles = PUBLIC_ENTERPRISE_STAFF_TITLES[companyId] ?? ["Operario de guardia"];
+  const insert = db.prepare(`INSERT OR IGNORE INTO public_enterprise_npc_staff
+    (id, company_id, province_id, locality_id, roster_slot, shift_type, display_name, job_title, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)`);
+  for (const [shiftType, count] of [["day", dayCount], ["night", nightCount]] as const) {
+    db.prepare(`UPDATE public_enterprise_npc_staff SET status = 'inactive'
+      WHERE company_id = ? AND province_id = ? AND locality_id = ? AND shift_type = ? AND roster_slot > ?`)
+      .run(companyId, provinceId, localityId, shiftType, count);
+    for (let slot = 1; slot <= count; slot += 1) {
+      const seed = companyId + ":" + provinceId + ":" + localityId + ":" + shiftType + ":" + slot;
+      const hash = createHash("sha256").update(seed).digest("hex");
+      const nameIndex = Number.parseInt(hash.slice(0, 8), 16) % PUBLIC_ENTERPRISE_NPC_NAMES.length;
+      const titleIndex = Number.parseInt(hash.slice(8, 16), 16) % titles.length;
+      insert.run("npc-" + hash.slice(0, 28), companyId, provinceId, localityId, slot, shiftType,
+        PUBLIC_ENTERPRISE_NPC_NAMES[nameIndex], titles[titleIndex], now());
+      db.prepare(`UPDATE public_enterprise_npc_staff SET status = 'active'
+        WHERE company_id = ? AND province_id = ? AND locality_id = ? AND shift_type = ? AND roster_slot = ?`)
+        .run(companyId, provinceId, localityId, shiftType, slot);
+    }
+  }
+}
+
 function getPublicEnterpriseStaffingState(companyId: string, provinceId: string, localityId: string, staffingCeilingPercent = 100): PublicEnterpriseStaffingState {
   const config = ensurePublicEnterpriseStaffingConfig(companyId, provinceId, localityId);
   const hour = Number(new Intl.DateTimeFormat("en-US", {
@@ -2153,7 +2233,15 @@ function getPublicEnterpriseStaffingState(companyId: string, provinceId: string,
   const isDayShift = config.day_shift_start_hour < config.day_shift_end_hour
     ? hour >= config.day_shift_start_hour && hour < config.day_shift_end_hour
     : hour >= config.day_shift_start_hour || hour < config.day_shift_end_hour;
-  const npcStaffOnDutyCount = isDayShift ? config.npc_day_staff_count : config.npc_night_staff_count;
+  ensurePublicEnterpriseNpcRoster(companyId, provinceId, localityId,
+    config.npc_day_staff_count, config.npc_night_staff_count);
+  const shiftType = isDayShift ? "day" : "night";
+  const npcRoster = db.prepare(`SELECT id, display_name, job_title
+    FROM public_enterprise_npc_staff WHERE company_id = ? AND province_id = ? AND locality_id = ?
+      AND shift_type = ? AND status = 'active'
+    ORDER BY roster_slot LIMIT 100`)
+    .all(companyId, provinceId, localityId, shiftType) as { id: string; display_name: string; job_title: string }[];
+  const npcStaffOnDutyCount = npcRoster.length;
   const playerCounts = db.prepare(`SELECT
       COUNT(DISTINCT pe.character_id) AS employee_count,
       COUNT(DISTINCT CASE WHEN ws.id IS NOT NULL THEN pe.character_id END) AS on_shift_count
@@ -2174,29 +2262,145 @@ function getPublicEnterpriseStaffingState(companyId: string, provinceId: string,
     }),
     npcDayStaffCount: config.npc_day_staff_count, npcNightStaffCount: config.npc_night_staff_count,
     dayShiftStartHour: config.day_shift_start_hour, dayShiftEndHour: config.day_shift_end_hour,
-    shiftLabel: isDayShift ? "Día" : "Noche", updatedAt: config.updated_at
+    shiftLabel: isDayShift ? "Día" : "Noche", updatedAt: config.updated_at,
+    npcRoster: npcRoster.map((npc) => ({
+      id: npc.id, displayName: npc.display_name, jobTitle: npc.job_title, shiftType
+    }))
   };
 }
 
-function getPublicEnterpriseResourceState(companyId: string, provinceId: string, localityId: string, staffing?: PublicEnterpriseStaffingState): PublicEnterpriseResourceState {
-  const row = db.prepare(`SELECT staffing_coverage_percent, fuel_reserve_percent,
-      spare_parts_percent, equipment_condition_percent, notes, updated_at
-    FROM public_enterprise_resource_controls
-    WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+type PublicEnterpriseStockType = "fuel" | "spare_parts";
+type PublicEnterpriseStockRow = { quantity_units: number; capacity_units: number; updated_at: string };
+const PUBLIC_ENTERPRISE_STOCK_CAPACITIES: Record<string, { fuel: number; spare_parts: number }> = {
+  "empresa-electrica": { fuel: 1800, spare_parts: 160 },
+  "telecomunicaciones": { fuel: 900, spare_parts: 120 },
+  "comercio-abastecimiento": { fuel: 450, spare_parts: 90 },
+  "transporte-provincial": { fuel: 3200, spare_parts: 160 }
+};
+
+function ensurePublicEnterpriseStock(companyId: string, provinceId: string, localityId: string,
+  resourceType: PublicEnterpriseStockType): PublicEnterpriseStockRow {
+  const existing = db.prepare(`SELECT quantity_units, capacity_units, updated_at
+    FROM public_enterprise_stock WHERE company_id = ? AND province_id = ? AND locality_id = ? AND resource_type = ?`)
+    .get(companyId, provinceId, localityId, resourceType) as PublicEnterpriseStockRow | undefined;
+  if (existing) return existing;
+  const capacity = PUBLIC_ENTERPRISE_STOCK_CAPACITIES[companyId]?.[resourceType] ?? (resourceType === "fuel" ? 500 : 80);
+  const legacy = db.prepare(`SELECT fuel_reserve_percent, spare_parts_percent
+    FROM public_enterprise_resource_controls WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+    .get(companyId, provinceId, localityId) as { fuel_reserve_percent: number; spare_parts_percent: number } | undefined;
+  const oldPercent = resourceType === "fuel" ? legacy?.fuel_reserve_percent ?? 100 : legacy?.spare_parts_percent ?? 100;
+  const initial = Math.max(0, Math.min(capacity, Math.round(capacity * oldPercent / 100)));
+  const timestamp = now();
+  const inserted = db.prepare(`INSERT OR IGNORE INTO public_enterprise_stock
+    (company_id, province_id, locality_id, resource_type, quantity_units, capacity_units, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .run(companyId, provinceId, localityId, resourceType, initial, capacity, timestamp);
+  if (inserted.changes === 1 && initial > 0) db.prepare(`INSERT OR IGNORE INTO public_enterprise_stock_movements
+    (id, idempotency_key, company_id, province_id, locality_id, resource_type, movement_type,
+     quantity_delta, quantity_after, reason, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, 'opening_balance', ?, ?, ?, ?)`)
+    .run(randomUUID(), "opening:" + companyId + ":" + provinceId + ":" + localityId + ":" + resourceType,
+      companyId, provinceId, localityId, resourceType, initial, initial,
+      "Saldo inicial simulado; no representa inventario real medido.", timestamp);
+  const row = db.prepare(`SELECT quantity_units, capacity_units, updated_at FROM public_enterprise_stock
+    WHERE company_id = ? AND province_id = ? AND locality_id = ? AND resource_type = ?`)
+    .get(companyId, provinceId, localityId, resourceType) as PublicEnterpriseStockRow | undefined;
+  if (!row) throw new Error("No se pudo inicializar el inventario público.");
+  return row;
+}
+
+function getPublicEnterpriseStockState(companyId: string, provinceId: string, localityId: string) {
+  const fuel = ensurePublicEnterpriseStock(companyId, provinceId, localityId, "fuel");
+  const parts = ensurePublicEnterpriseStock(companyId, provinceId, localityId, "spare_parts");
+  return {
+    fuel: { quantityUnits: fuel.quantity_units, capacityUnits: fuel.capacity_units, unitLabel: "L",
+      percent: Math.round(fuel.quantity_units / fuel.capacity_units * 100) },
+    spareParts: { quantityUnits: parts.quantity_units, capacityUnits: parts.capacity_units, unitLabel: "piezas",
+      percent: Math.round(parts.quantity_units / parts.capacity_units * 100) }
+  };
+}
+
+function updatePublicEnterpriseStockPercentages(companyId: string, provinceId: string, localityId: string) {
+  const fuel = ensurePublicEnterpriseStock(companyId, provinceId, localityId, "fuel");
+  const parts = ensurePublicEnterpriseStock(companyId, provinceId, localityId, "spare_parts");
+  const row = db.prepare(`SELECT staffing_coverage_percent, equipment_condition_percent, notes
+    FROM public_enterprise_resource_controls WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
     .get(companyId, provinceId, localityId) as {
-      staffing_coverage_percent: number; fuel_reserve_percent: number;
-      spare_parts_percent: number; equipment_condition_percent: number;
-      notes: string; updated_at: string;
+      staffing_coverage_percent: number; equipment_condition_percent: number; notes: string;
+    } | undefined;
+  db.prepare(`INSERT INTO public_enterprise_resource_controls
+    (company_id, province_id, locality_id, staffing_coverage_percent, fuel_reserve_percent,
+     spare_parts_percent, equipment_condition_percent, notes, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(company_id, province_id, locality_id) DO UPDATE SET
+      fuel_reserve_percent = excluded.fuel_reserve_percent,
+      spare_parts_percent = excluded.spare_parts_percent, updated_at = excluded.updated_at`)
+    .run(companyId, provinceId, localityId, row?.staffing_coverage_percent ?? 100,
+      Math.round(fuel.quantity_units / fuel.capacity_units * 100),
+      Math.round(parts.quantity_units / parts.capacity_units * 100),
+      row?.equipment_condition_percent ?? 100, row?.notes ?? "", now());
+}
+
+function changePublicEnterpriseStock(companyId: string, provinceId: string, localityId: string,
+  resourceType: PublicEnterpriseStockType, quantityDelta: number,
+  movementType: "admin_restock" | "admin_adjustment" | "operational_consumption",
+  reason: string, key: string, actorCharacterId: string | null = null, referenceId: string | null = null) {
+  const prior = db.prepare("SELECT quantity_after FROM public_enterprise_stock_movements WHERE idempotency_key = ?")
+    .get(key) as { quantity_after: number } | undefined;
+  if (prior) return { replayed: true, quantityUnits: prior.quantity_after };
+  const stock = ensurePublicEnterpriseStock(companyId, provinceId, localityId, resourceType);
+  const delta = Math.trunc(quantityDelta), next = stock.quantity_units + delta;
+  if (!Number.isSafeInteger(delta) || delta === 0) throw new Error("INVALID_STOCK_DELTA");
+  if (next < 0) throw new Error("PUBLIC_STOCK_INSUFFICIENT");
+  if (next > stock.capacity_units) throw new Error("PUBLIC_STOCK_CAPACITY");
+  const timestamp = now();
+  const changed = db.prepare(`UPDATE public_enterprise_stock SET quantity_units = ?, updated_at = ?
+    WHERE company_id = ? AND province_id = ? AND locality_id = ? AND resource_type = ? AND quantity_units = ?`)
+    .run(next, timestamp, companyId, provinceId, localityId, resourceType, stock.quantity_units);
+  if (changed.changes !== 1) throw new Error("PUBLIC_STOCK_CONFLICT");
+  db.prepare(`INSERT INTO public_enterprise_stock_movements
+    (id, idempotency_key, company_id, province_id, locality_id, resource_type, movement_type,
+     quantity_delta, quantity_after, reason, actor_character_id, reference_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(randomUUID(), key, companyId, provinceId, localityId, resourceType, movementType,
+      delta, next, reason.slice(0, 240), actorCharacterId, referenceId, timestamp);
+  updatePublicEnterpriseStockPercentages(companyId, provinceId, localityId);
+  return { replayed: false, quantityUnits: next };
+}
+
+function setPublicEnterpriseStockPercent(companyId: string, provinceId: string, localityId: string,
+  resourceType: PublicEnterpriseStockType, percent: number, reason: string) {
+  const stock = ensurePublicEnterpriseStock(companyId, provinceId, localityId, resourceType);
+  const desired = Math.round(stock.capacity_units * percent / 100), delta = desired - stock.quantity_units;
+  if (delta !== 0) changePublicEnterpriseStock(companyId, provinceId, localityId, resourceType, delta,
+    "admin_adjustment", reason || "Ajuste administrativo.", "admin-adjust:" + randomUUID());
+}
+
+function consumePublicEnterpriseStock(companyId: string, provinceId: string, localityId: string,
+  resourceType: PublicEnterpriseStockType, amount: number, reason: string, key: string,
+  actorCharacterId: string | null = null, referenceId: string | null = null) {
+  const quantity = Math.max(0, Math.floor(amount));
+  if (quantity === 0) return { replayed: false, quantityUnits: ensurePublicEnterpriseStock(companyId, provinceId, localityId, resourceType).quantity_units };
+  return changePublicEnterpriseStock(companyId, provinceId, localityId, resourceType, -quantity,
+    "operational_consumption", reason, key, actorCharacterId, referenceId);
+}
+
+function getPublicEnterpriseResourceState(companyId: string, provinceId: string, localityId: string, staffing?: PublicEnterpriseStaffingState) {
+  const row = db.prepare(`SELECT staffing_coverage_percent, equipment_condition_percent, notes, updated_at
+    FROM public_enterprise_resource_controls WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+    .get(companyId, provinceId, localityId) as {
+      staffing_coverage_percent: number; equipment_condition_percent: number; notes: string;
     } | undefined;
   const staffingCeilingPercent = row?.staffing_coverage_percent ?? 100;
   const liveStaffing = staffing ?? getPublicEnterpriseStaffingState(companyId, provinceId, localityId, staffingCeilingPercent);
+  const stock = getPublicEnterpriseStockState(companyId, provinceId, localityId);
   return {
     staffingCoveragePercent: liveStaffing.staffingCoveragePercent,
     staffingCeilingPercent,
-    fuelReservePercent: row?.fuel_reserve_percent ?? 100,
-    sparePartsPercent: row?.spare_parts_percent ?? 100,
+    fuelReservePercent: stock.fuel.percent,
+    sparePartsPercent: stock.spareParts.percent,
     equipmentConditionPercent: row?.equipment_condition_percent ?? 100,
-    notes: row?.notes ?? "", updatedAt: row?.updated_at ?? null
+    notes: row?.notes ?? "", updatedAt: row?.updated_at ?? null, stock
   };
 }
 function consumePublicEnterpriseFuelReserve(
@@ -2207,48 +2411,26 @@ function consumePublicEnterpriseFuelReserve(
   const companyId = "transporte-provincial";
   const previous = getPublicEnterpriseResourceState(companyId, provinceId, localityId);
   const safeAmount = Math.max(0, Math.floor(amount));
-  if (previous.fuelReservePercent < safeAmount)
-    throw new Error("FUEL_RESERVE_INSUFFICIENT");
   if (safeAmount === 0) return previous.fuelReservePercent;
-
-  const nextFuelPercent = Math.max(0, previous.fuelReservePercent - safeAmount);
+  const litres = Math.max(1, Math.ceil(previous.stock.fuel.capacityUnits * safeAmount / 100));
+  if (previous.stock.fuel.quantityUnits < litres) throw new Error("FUEL_RESERVE_INSUFFICIENT");
+  consumePublicEnterpriseStock(companyId, provinceId, localityId, "fuel", litres,
+    "Salida de vehículo de transporte provincial.", "fleet-fuel:" + randomUUID(), null, "fleet-departure");
+  const next = getPublicEnterpriseResourceState(companyId, provinceId, localityId).fuelReservePercent;
   const timestamp = now();
-  db.prepare(`INSERT INTO public_enterprise_resource_controls
-    (company_id, province_id, locality_id, staffing_coverage_percent,
-      fuel_reserve_percent, spare_parts_percent, equipment_condition_percent,
-      notes, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(company_id, province_id, locality_id) DO UPDATE SET
-      fuel_reserve_percent = excluded.fuel_reserve_percent,
-      updated_at = excluded.updated_at`)
-    .run(
-      companyId, provinceId, localityId,
-      previous.staffingCeilingPercent, nextFuelPercent,
-      previous.sparePartsPercent, previous.equipmentConditionPercent,
-      previous.notes || "Consumo automático de combustible por operación de transporte.",
-      timestamp
-    );
-
   db.prepare(`INSERT INTO public_enterprise_resource_history
-    (id, company_id, province_id, locality_id,
-      previous_staffing_percent, current_staffing_percent,
-      previous_fuel_percent, current_fuel_percent,
-      previous_spares_percent, current_spares_percent,
-      previous_equipment_percent, current_equipment_percent,
-      notes, changed_at)
+    (id, company_id, province_id, locality_id, previous_staffing_percent, current_staffing_percent,
+     previous_fuel_percent, current_fuel_percent, previous_spares_percent, current_spares_percent,
+     previous_equipment_percent, current_equipment_percent, notes, changed_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-    .run(
-      randomUUID(), companyId, provinceId, localityId,
+    .run(randomUUID(), companyId, provinceId, localityId,
       previous.staffingCoveragePercent, previous.staffingCoveragePercent,
-      previous.fuelReservePercent, nextFuelPercent,
+      previous.fuelReservePercent, next,
       previous.sparePartsPercent, previous.sparePartsPercent,
       previous.equipmentConditionPercent, previous.equipmentConditionPercent,
-      "Consumo automático de " + safeAmount + " punto(s) de reserva por salida de un vehículo estatal.",
-      timestamp
-    );
-
+      "Consumo automático de " + litres + " litros por salida de vehículo estatal.", timestamp);
   syncPublicEnterpriseOperations(provinceId, localityId);
-  return nextFuelPercent;
+  return next;
 }
 
 function syncPublicEnterpriseOperations(provinceId: string, localityId: string) {
@@ -2333,6 +2515,7 @@ function syncPublicEnterpriseOperations(provinceId: string, localityId: string) 
           fuelReservePercent: operation.resources.fuelReservePercent,
           sparePartsPercent: operation.resources.sparePartsPercent,
           equipmentConditionPercent: operation.resources.equipmentConditionPercent,
+          stock: resources.stock,
           notes: resources.notes,
           updatedAt: resources.updatedAt
         },

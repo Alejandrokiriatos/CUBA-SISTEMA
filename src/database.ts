@@ -553,6 +553,55 @@ db.exec(`
     ON public_enterprise_staffing(province_id, locality_id, company_id);
 `);
 
+// Persistent operational records for public enterprise staff and consumable inventories.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS public_enterprise_npc_staff (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    roster_slot INTEGER NOT NULL CHECK (roster_slot > 0),
+    shift_type TEXT NOT NULL CHECK (shift_type IN ('day','night')),
+    display_name TEXT NOT NULL,
+    job_title TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','leave','inactive')),
+    created_at TEXT NOT NULL,
+    UNIQUE(company_id, province_id, locality_id, shift_type, roster_slot)
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_npc_staff_shift
+    ON public_enterprise_npc_staff(company_id, province_id, locality_id, shift_type, status);
+  CREATE TABLE IF NOT EXISTS public_enterprise_stock (
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    resource_type TEXT NOT NULL CHECK (resource_type IN ('fuel','spare_parts')),
+    quantity_units INTEGER NOT NULL CHECK (quantity_units >= 0),
+    capacity_units INTEGER NOT NULL CHECK (capacity_units > 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(company_id, province_id, locality_id, resource_type),
+    CHECK (quantity_units <= capacity_units)
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_enterprise_stock_locality
+    ON public_enterprise_stock(province_id, locality_id, company_id);
+  CREATE TABLE IF NOT EXISTS public_enterprise_stock_movements (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    resource_type TEXT NOT NULL CHECK (resource_type IN ('fuel','spare_parts')),
+    movement_type TEXT NOT NULL CHECK (movement_type IN ('opening_balance','admin_restock','admin_adjustment','operational_consumption')),
+    quantity_delta INTEGER NOT NULL CHECK (quantity_delta <> 0),
+    quantity_after INTEGER NOT NULL CHECK (quantity_after >= 0),
+    reason TEXT NOT NULL DEFAULT '',
+    actor_character_id TEXT,
+    reference_id TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_stock_movements_history
+    ON public_enterprise_stock_movements(company_id, province_id, locality_id, resource_type, created_at);
+`);
+
 // Accepted contacts and persistent direct messages for the first communications module.
 db.exec(`
   CREATE TABLE IF NOT EXISTS player_contacts (

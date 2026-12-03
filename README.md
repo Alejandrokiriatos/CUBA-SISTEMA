@@ -297,3 +297,10 @@ La aplicación **Mi Vivienda** guarda el domicilio principal del personaje, barr
 - `PATCH /api/housing/residence` — actualizar la dirección; cambiar de localidad exige confirmar la mudanza después de llegar al destino.
 
 La residencia determina dónde funciona el cargador doméstico. Todavía faltan contratos de alquiler y propiedad, compra de casas, pagos de renta, contadores de consumo, facturas de agua y electricidad, y gestión de averías dentro de edificios.
+
+
+### Empresas estatales: plantilla NPC e inventarios
+- Las guardias tienen un roster persistente con nombres y oficios por empresa, provincia, localidad y turno. Es una simulación de backend, no avatares 3D.
+- Combustible y repuestos tienen existencias simuladas en litros y piezas, capacidades de almacén y libro idempotente de movimientos.
+- Los controles administrativos ajustan las cantidades; la salida de vehículos consume litros de la reserva.
+- La reposición explícita usa `POST /api/admin/public-enterprises/stock`, protegida por `WORLD_ADMIN_TOKEN`.

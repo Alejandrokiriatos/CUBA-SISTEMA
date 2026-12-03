@@ -163,7 +163,14 @@ test("two accounts share server-managed presence, travel and phone charging rule
     (company: { id: string }) => company.id === "transporte-provincial"
   );
   assert.equal(citizenTransportStatus.resources.fuelReservePercent, 0);
+  assert.equal(citizenTransportStatus.resources.stock.fuel.quantityUnits, 0);
+  assert.ok(citizenTransportStatus.resources.stock.fuel.capacityUnits > 0);
   assert.equal(citizenTransportStatus.operation.status, "stopped");
+  const electricalRoster = citizenEnterpriseStatus.json().companies.find(
+    (company: { id: string }) => company.id === "empresa-electrica"
+  ).staffing;
+  assert.ok(electricalRoster.npcRoster.length > 0);
+  assert.equal(electricalRoster.npcRoster.length, electricalRoster.npcStaffOnDutyCount);
 
   const restoreTransportResources = await app.inject({
     method: "POST",

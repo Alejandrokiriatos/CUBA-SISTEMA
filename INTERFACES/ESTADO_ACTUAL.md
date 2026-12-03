@@ -397,3 +397,10 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - El estado eléctrico, el Internet provincial y el cargador del hogar se muestran en la ficha de residencia.
 
 **Pendiente antes de ampliar otros sistemas:** enlazar la cobertura administrativa de personal con trabajadores reales y turnos de NPC; convertir los porcentajes de combustible y repuestos en inventarios consumibles con almacenes, compras, entregas y gastos; crear órdenes de mantenimiento y trabajos técnicos propios de cada empresa; añadir agua y saneamiento; e incorporar facturación y consumo por contador de cada vivienda. Los datos reales nacionales/provinciales deben seguir separados de los parámetros simulados de cada circuito y barrio.
+
+
+### Empresas estatales — plantilla e inventarios
+- Las guardias NPC tienen roster persistente de nombres/oficios por empresa, provincia, localidad y turno. Son datos de simulación backend, todavía no personajes visibles.
+- Combustible y repuestos se guardan como existencias simuladas (litros y piezas), con capacidad y libro de movimientos idempotente. Los porcentajes se calculan desde cantidades; los controles administrativos modifican el stock.
+- Las salidas de vehículos descuentan litros de la reserva. Existe una ruta administrativa protegida para reponer combustible y repuestos.
+- Pendiente de esta prioridad: órdenes preventivas de mantenimiento, abastecimiento de almacenes, turnos/costes de NPC y tareas técnicas específicas de cada empresa.
