@@ -1867,6 +1867,36 @@ function settlePowerGenerationFuel(provinceId?: string) {
   }))();
 }
 
+function processPowerFuelDeliveryArrivals() {
+  const timestamp = now();
+  const ready = db.prepare(`SELECT id, tanker_id, destination_province_id, destination_locality_id
+    FROM power_fuel_delivery_orders
+    WHERE status = 'in_transit' AND arrival_at IS NOT NULL AND arrival_at <= ?
+    ORDER BY arrival_at, id`)
+    .all(timestamp) as {
+      id: string; tanker_id: string; destination_province_id: string;
+      destination_locality_id: string;
+    }[];
+  if (!ready.length) return { arrived: 0, orders: [] };
+
+  const orders = db.transaction(() => ready.map((order) => {
+    const changed = db.prepare(`UPDATE power_fuel_delivery_orders
+      SET status = 'arrived', updated_at = ?
+      WHERE id = ? AND status = 'in_transit'`)
+      .run(timestamp, order.id);
+    if (changed.changes !== 1) return null;
+    if (order.tanker_id) {
+      db.prepare(`UPDATE power_fuel_tankers
+        SET status = 'arrived', current_province_id = ?, current_locality_id = ?, updated_at = ?
+        WHERE id = ?`)
+        .run(order.destination_province_id, order.destination_locality_id, timestamp, order.tanker_id);
+    }
+    return order.id;
+  }))().filter((id): id is string => Boolean(id));
+
+  return { arrived: orders.length, orders };
+}
+
 function getPowerGridSnapshot(provinceId: string, localityId: string) {
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const grid = db.prepare("SELECT * FROM province_power_grid WHERE province_id = ?")
@@ -8085,6 +8115,7 @@ if (process.env.NODE_ENV !== "test") {
     try {
       // Fuel tanks advance independently of online players and open UI screens.
       settlePowerGenerationFuel();
+      processPowerFuelDeliveryArrivals();
       const scheduledCircuits = db.prepare(`SELECT c.province_id, c.locality_id
         FROM locality_power_circuits c
         LEFT JOIN province_power_grid g ON g.province_id = c.province_id
