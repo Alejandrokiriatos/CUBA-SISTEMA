@@ -362,6 +362,7 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 ### Efectos y gestión de las empresas públicas
 - Electricidad e Internet modifican la capacidad operativa de electricidad, telecomunicaciones, comercio/abastecimiento y transporte provincial.
 - Cada empresa tiene controles persistentes por provincia y localidad para cobertura de personal, reserva de combustible, repuestos y condición de equipos. Se guardan en `public_enterprise_resource_controls`, con historial separado de cambios administrativos.
+- Cada salida de un vehículo de transporte consume automáticamente un punto de la reserva estatal de combustible, dentro de la misma transacción que registra el viaje y el combustible del vehículo. El consumo queda en el historial; al agotarse la reserva, la empresa pierde capacidad y no puede seguir sacando vehículos.
 - El administrador puede ajustar esos cuatro recursos en la pantalla Servicios, junto a la gestión de red eléctrica, con `WORLD_ADMIN_TOKEN`. El cambio recalcula inmediatamente la capacidad y las restricciones de la empresa.
 - La falta total de personal detiene la operación; sin combustible el transporte no puede sacar vehículos, y la escasez extrema de repuestos o el mal estado de equipos limita los servicios técnicos.
 - Los niveles iniciales son 100% para no penalizar empresas sin configuración. Son parámetros de simulación, no inventarios ni cifras reales verificadas.
