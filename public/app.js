@@ -19,6 +19,7 @@ let businessState = null;
 let pendingBusinessCapitalKey = null;
 let pendingBusinessStockKey = null;
 let pendingBusinessExpenseKey = null;
+let pendingBusinessCashOpenKey = null;
 const pendingBusinessPosKeys = new Map();
 const pendingMarketKeys = new Map();
 let phoneState = null;
@@ -2487,6 +2488,22 @@ function renderBusinesses() {
 }
 
 function renderBusinessPos(business) {
+  const register = business.cashRegister || null;
+  const openForm = $("#business-cash-open-form");
+  const closeForm = $("#business-cash-close-form");
+  $("#business-cash-shift-title").textContent = register ? "Turno de caja abierto" : "Sin turno abierto";
+  $("#business-cash-shift-status").textContent = register ? "EN SERVICIO" : "CERRADA";
+  $("#business-cash-shift-status").classList.toggle("available", Boolean(register));
+  $("#business-cash-shift-status").classList.toggle("unavailable", !register);
+  $("#business-cash-open-form").classList.toggle("hidden", Boolean(register));
+  $("#business-cash-close-form").classList.toggle("hidden", !register);
+  $("#business-cash-shift-summary").textContent = register
+    ? "Abierto " + new Date(register.openedAt).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })
+      + " · Fondo " + formatCUP(register.openingCashCents)
+      + " · Efectivo cobrado " + formatCUP(register.cashSalesCents)
+      + " · Banco cobrado " + formatCUP(register.bankSalesCents)
+      + " · Efectivo esperado " + formatCUP(register.expectedCashCents)
+    : "Cada empleado debe abrir su turno antes de cobrar. El efectivo contado se entrega a la caja empresarial al cerrar.";
   const customerSelect = $("#business-pos-customer");
   const productSelect = $("#business-pos-product");
   const previousCustomer = customerSelect.value;
@@ -2537,10 +2554,12 @@ function renderBusinessPos(business) {
     productSelect.value = previousProduct;
   }
   updateBusinessPosQuantityLimit();
-  $("#business-pos-submit").disabled = buyers.length === 0 || products.length === 0;
-  $("#business-pos-feedback").textContent = buyers.length
-    ? products.length ? "" : "Publica un producto con existencias para poder cobrar."
-    : "Necesitas un contacto conectado en la misma localidad.";
+  $("#business-pos-submit").disabled = !register || buyers.length === 0 || products.length === 0;
+  $("#business-pos-feedback").textContent = !register
+    ? "Abre un turno de caja antes de procesar ventas."
+    : buyers.length
+      ? products.length ? "" : "Publica un producto con existencias para poder cobrar."
+      : "Necesitas un contacto conectado en la misma localidad.";
   updateBusinessPosPreview();
 }
 
@@ -2575,10 +2594,87 @@ $("#business-pos-quantity").addEventListener("input", updateBusinessPosPreview);
 $("#business-pos-payment").addEventListener("change", updateBusinessPosPreview);
 $("#business-pos-customer").addEventListener("change", updateBusinessPosPreview);
 
+$("#business-cash-open-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.permissions?.sellProducts && item.type === "local");
+  if (!business || business.cashRegister) return;
+  const amount = Number($("#business-cash-opening-amount").value);
+  const openingCashCents = Math.round(amount * 100);
+  if (!Number.isFinite(amount) || !Number.isSafeInteger(openingCashCents) || openingCashCents < 0) {
+    $("#business-cash-open-feedback").textContent = "Introduce un fondo inicial válido.";
+    return;
+  }
+  pendingBusinessCashOpenKey ||= (crypto.randomUUID?.()
+    || ("business-cash-open-" + Date.now() + "-" + Math.random().toString(36).slice(2)));
+  const button = $("#business-cash-open-submit");
+  button.disabled = true;
+  $("#business-cash-open-feedback").style.color = "var(--muted)";
+  $("#business-cash-open-feedback").textContent = "Abriendo turno y preparando la caja...";
+  try {
+    const result = await api("/api/businesses/" + encodeURIComponent(business.id) + "/cash-shifts/open", {
+      method: "POST",
+      body: JSON.stringify({ openingCashCents, idempotencyKey: pendingBusinessCashOpenKey })
+    });
+    pendingBusinessCashOpenKey = null;
+    $("#business-cash-open-feedback").style.color = "var(--mint)";
+    $("#business-cash-open-feedback").textContent = result.replayed
+      ? "Este turno ya estaba abierto."
+      : "Turno abierto. Ya puedes registrar ventas.";
+    await loadBusinesses();
+  } catch (error) {
+    $("#business-cash-open-feedback").style.color = "var(--danger)";
+    $("#business-cash-open-feedback").textContent = error.message || "No se pudo abrir el turno.";
+    if (!(error instanceof TypeError)) pendingBusinessCashOpenKey = null;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#business-cash-close-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.permissions?.sellProducts && item.type === "local");
+  const register = business?.cashRegister;
+  if (!business || !register) return;
+  const amount = Number($("#business-cash-closing-amount").value);
+  const closingCashCents = Math.round(amount * 100);
+  if (!Number.isFinite(amount) || !Number.isSafeInteger(closingCashCents) || closingCashCents < 0) {
+    $("#business-cash-close-feedback").textContent = "Introduce el efectivo contado en caja.";
+    return;
+  }
+  const button = $("#business-cash-close-submit");
+  button.disabled = true;
+  $("#business-cash-close-feedback").style.color = "var(--muted)";
+  $("#business-cash-close-feedback").textContent = "Conciliando ventas y efectivo...";
+  try {
+    const result = await api("/api/businesses/" + encodeURIComponent(business.id)
+      + "/cash-shifts/" + encodeURIComponent(register.id) + "/close", {
+      method: "POST",
+      body: JSON.stringify({ closingCashCents })
+    });
+    $("#business-cash-close-feedback").style.color = result.differenceCents === 0 ? "var(--mint)" : "var(--gold)";
+    const difference = result.differenceCents > 0 ? "+" + formatCUP(result.differenceCents)
+      : result.differenceCents < 0 ? "−" + formatCUP(Math.abs(result.differenceCents)) : formatCUP(0);
+    $("#business-cash-close-feedback").textContent = "Turno cerrado. Efectivo esperado: "
+      + formatCUP(result.expectedCashCents) + " · Contado: " + formatCUP(result.closingCashCents)
+      + " · Diferencia: " + difference + ".";
+    $("#business-cash-closing-amount").value = "";
+    await loadBusinesses();
+  } catch (error) {
+    $("#business-cash-close-feedback").style.color = "var(--danger)";
+    $("#business-cash-close-feedback").textContent = error.message || "No se pudo cerrar el turno.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $("#business-pos-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const business = businessState?.businesses?.find((item) => item.permissions?.sellProducts && item.type === "local");
   if (!business) return;
+  if (!business.cashRegister) {
+    $("#business-pos-feedback").textContent = "Abre un turno de caja antes de procesar ventas.";
+    return;
+  }
 
   const buyerCharacterId = $("#business-pos-customer").value;
   const itemId = $("#business-pos-product").value;
