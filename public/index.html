@@ -93,48 +93,49 @@
       </nav>
 
       <div class="screen-area">
-        <section class="game-screen" id="screen-home">
-          <div class="welcome-banner">
-            <div>
-              <p class="eyebrow">TU HISTORIA COMIENZA AQUÍ</p>
-              <h2>Hola, <span id="welcome-name">ciudadano</span>.</h2>
-              <p id="welcome-location" class="banner-subtitle">Prepara tu siguiente paso.</p>
+        <section class="game-screen game-home-screen" id="screen-home">
+          <section class="home-hero" aria-label="Menú principal de CUBA: SISTEMA">
+            <div class="home-hero-top">
+              <span class="home-live-pill"><i></i> MUNDO EN LÍNEA</span>
+              <span class="home-area-pill"><b aria-hidden="true">⌖</b><span id="welcome-location">Consultando tu localidad...</span></span>
             </div>
-            <div class="welcome-symbol" aria-hidden="true">🌴</div>
+            <div class="home-hero-copy">
+              <p class="eyebrow">BIENVENIDO A TU PAÍS</p>
+              <h2>Un país entero<br><em>por descubrir.</em></h2>
+              <p class="home-hero-intro">Hola, <strong id="welcome-name">ciudadano</strong>. Explora barrios, trabaja, crea tu negocio y forma parte de una sociedad que cambia con cada jugador.</p>
+              <div class="home-hero-actions">
+                <button type="button" class="home-primary-action" data-open-screen="map">Explorar Cuba <span aria-hidden="true">→</span></button>
+                <button type="button" class="home-secondary-action" data-open-screen="profile">Mi ciudadano</button>
+              </div>
+            </div>
+            <div class="home-hero-emblem" aria-hidden="true">🌴</div>
+            <div class="home-hero-footer">
+              <span><b>01</b> EXPLORA</span><span><b>02</b> TRABAJA</span><span><b>03</b> TRANSFORMA</span>
+              <span class="home-hero-world">EL MUNDO SIGUE VIVO</span>
+            </div>
+          </section>
+
+          <div class="home-menu-heading">
+            <div><p class="eyebrow">TU VIDA EN EL PAÍS</p><h3>¿Qué quieres hacer hoy?</h3><p class="muted">Todos tus sistemas, en un solo lugar.</p></div>
+            <span class="home-menu-count"><b>08</b> ÁREAS DEL JUEGO</span>
           </div>
 
-          <div class="section-heading">
-            <div><p class="eyebrow">CENTRO DE OPERACIONES</p><h3>Accesos rápidos</h3></div>
-            <span class="muted">Tus herramientas</span>
-          </div>
-          <div class="shortcut-grid">
-            <button type="button" class="shortcut-card" data-open-screen="phone">
-              <span class="shortcut-icon">📱</span><strong>Mi teléfono</strong><small>Dispositivo y aplicaciones</small><span class="card-arrow">→</span>
-            </button>
-            <button type="button" class="shortcut-card" data-open-screen="map">
-              <span class="shortcut-icon">🗺️</span><strong>Explorar el país</strong><small>Provincias y viajes</small><span class="card-arrow">→</span>
-            </button>
-            <button type="button" class="shortcut-card" data-open-screen="profile">
-              <span class="shortcut-icon">🧑</span><strong>Mi ciudadano</strong><small>Identidad y cuenta</small><span class="card-arrow">→</span>
-            </button>
-            <button type="button" class="shortcut-card" data-open-screen="inventory">
-              <span class="shortcut-icon">💰</span><strong>Mi banco</strong><small>Saldo y transferencias</small><span class="card-arrow">→</span>
-            </button>
-            <button type="button" class="shortcut-card" data-open-screen="jobs">
-              <span class="shortcut-icon">🧰</span><strong>Buscar empleo</strong><small>Empresas y vacantes</small><span class="card-arrow">→</span>
-            </button>
-            <button type="button" class="shortcut-card" data-open-screen="market">
-              <span class="shortcut-icon">🛍️</span><strong>Mercado local</strong><small>Tiendas y productos</small><span class="card-arrow">→</span>
-            </button>
-            <button type="button" class="shortcut-card" data-open-screen="businesses">
-              <span class="shortcut-icon">🏢</span><strong>Mi empresa</strong><small>Negocios y empleados</small><span class="card-arrow">→</span>
-            </button>
+          <div class="shortcut-grid home-shortcut-grid">
+            <button type="button" class="shortcut-card" data-open-screen="phone"><span class="shortcut-icon">📱</span><strong>Teléfono</strong><small>Tu dispositivo y aplicaciones</small><span class="card-arrow">↗</span></button>
+            <button type="button" class="shortcut-card" data-open-screen="chat"><span class="shortcut-icon">💬</span><strong>TropiChat</strong><small>Habla con otros ciudadanos</small><span class="card-arrow">↗</span></button>
+            <button type="button" class="shortcut-card" data-open-screen="map"><span class="shortcut-icon">🗺️</span><strong>Explorar el país</strong><small>Provincias, barrios y viajes</small><span class="card-arrow">↗</span></button>
+            <button type="button" class="shortcut-card" data-open-screen="transport"><span class="shortcut-icon">🚌</span><strong>Transporte</strong><small>Rutas, vehículos y movilidad</small><span class="card-arrow">↗</span></button>
+            <button type="button" class="shortcut-card" data-open-screen="market"><span class="shortcut-icon">🛒</span><strong>Mercado</strong><small>Tiendas y productos locales</small><span class="card-arrow">↗</span></button>
+            <button type="button" class="shortcut-card" data-open-screen="jobs"><span class="shortcut-icon">🧰</span><strong>Empleo</strong><small>Consigue trabajo y progresa</small><span class="card-arrow">↗</span></button>
+            <button type="button" class="shortcut-card" data-open-screen="businesses"><span class="shortcut-icon">🏢</span><strong>Empresas</strong><small>Crea y administra negocios</small><span class="card-arrow">↗</span></button>
+            <button type="button" class="shortcut-card" data-open-screen="inventory"><span class="shortcut-icon">💰</span><strong>Economía</strong><small>Banco, dinero e inventario</small><span class="card-arrow">↗</span></button>
           </div>
 
-          <div class="section-heading">
-            <div><p class="eyebrow">ESTADO DEL MUNDO</p><h3>Tu situación</h3></div>
+          <div class="home-section-heading">
+            <div><p class="eyebrow">CONDICIONES DE TU LOCALIDAD</p><h3>Estado del mundo</h3></div>
+            <span class="home-section-live"><i></i> DATOS DEL SERVIDOR</span>
           </div>
-          <div class="status-grid">
+          <div class="status-grid home-status-grid">
             <article class="status-card"><span class="status-label">Ubicación actual</span><strong id="home-location">—</strong><small>Tu último destino guardado</small></article>
             <article class="status-card"><span class="status-label">Dispositivo</span><strong id="home-phone">Móvil Básico</strong><small id="home-battery">Batería consultando...</small></article>
             <article class="status-card"><span class="status-label">Servidor</span><strong id="home-server">Comprobando...</strong><small>Cuenta y progreso sincronizados</small></article>
@@ -142,22 +143,16 @@
             <article class="status-card"><span class="status-label">Red móvil</span><strong id="home-network">Consultando...</strong><small id="home-network-note">Cobertura de la localidad</small></article>
           </div>
 
-          <div class="section-heading">
-            <div><p class="eyebrow">PRESENCIA MULTIJUGADOR</p><h3>Ciudadanos en tu localidad</h3></div>
+          <div class="home-section-heading home-presence-heading">
+            <div><p class="eyebrow">COMUNIDAD MULTIJUGADOR</p><h3>Ciudadanos cerca de ti</h3></div>
             <span class="muted" id="presence-scope">Misma localidad</span>
           </div>
-          <section class="presence-panel" aria-live="polite">
-            <div class="presence-head">
-              <div><strong id="presence-count">—</strong><span> conectados ahora</span></div>
-              <span class="presence-live"><i></i><span id="presence-state">Sincronizando...</span></span>
-            </div>
-            <div class="presence-list" id="players-list">
-              <p class="presence-empty">Consultando jugadores conectados...</p>
-            </div>
+          <section class="presence-panel home-presence-panel" aria-live="polite">
+            <div class="presence-head"><div><strong id="presence-count">—</strong><span> conectados ahora</span></div><span class="presence-live"><i></i><span id="presence-state">Sincronizando...</span></span></div>
+            <div class="presence-list" id="players-list"><p class="presence-empty">Consultando jugadores conectados...</p></div>
             <p class="presence-footnote" id="presence-note">El servidor actualiza la presencia mediante señales periódicas. Solo muestra ciudadanos de tu misma localidad.</p>
           </section>
-
-          <p class="system-note"><span class="note-dot"></span> El mundo está en construcción. Las funciones se activarán por etapas y cada sección se conectará a los datos guardados en el servidor.</p>
+          <p class="system-note"><span class="note-dot"></span> El mundo está en construcción. Las funciones visibles se conectan progresivamente a los datos persistentes del servidor.</p>
         </section>
 
         <section class="game-screen hidden" id="screen-phone">
