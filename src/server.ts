@@ -2168,15 +2168,87 @@ type PowerGenerationFuelProfileRow = {
   tank_capacity_liters: number;
   fuel_quantity_liters: number;
   consumption_liters_per_hour: number;
+  condition_wear_percent_per_hour: number;
   last_settled_at: string;
   status: string;
+  condition_percent: number;
 };
+
+type PowerGenerationFailureInput = {
+  generatorUnitId: string;
+  provinceId: string;
+  localityId: string;
+  failureType: "manual" | "wear" | "overheat" | "fuel_system" | "mechanical" | "electrical";
+  severity: "minor" | "major" | "critical";
+  reason: string;
+  conditionLossPercent: number;
+  requiredWork: number;
+  fuelUnitsPerWork: number;
+  sparePartsUnitsPerWork: number;
+};
+
+function createPowerGenerationIncident(input: PowerGenerationFailureInput) {
+  const existing = db.prepare(`SELECT id, maintenance_order_id FROM power_generation_incidents
+    WHERE generator_unit_id = ? AND status = 'open'`)
+    .get(input.generatorUnitId) as { id: string; maintenance_order_id: string | null } | undefined;
+  if (existing) return { created: false, incidentId: existing.id, orderId: existing.maintenance_order_id };
+
+  const unit = db.prepare("SELECT condition_percent, status, unit_code, name FROM power_generation_units WHERE id = ?")
+    .get(input.generatorUnitId) as {
+      condition_percent: number; status: string; unit_code: string; name: string;
+    } | undefined;
+  if (!unit) throw new Error("GENERATOR_NOT_FOUND");
+  const conditionBefore = Math.max(0, Math.min(100, unit.condition_percent));
+  const conditionAfter = Math.max(0, conditionBefore - Math.max(0, input.conditionLossPercent));
+  const incidentId = randomUUID();
+  const orderId = randomUUID();
+  const timestamp = now();
+  const nextStatus = input.severity === "minor" ? unit.status : "maintenance";
+
+  db.prepare(`UPDATE power_generation_units
+    SET condition_percent = ?, status = ?, updated_at = ?
+    WHERE id = ?`)
+    .run(conditionAfter, nextStatus, timestamp, input.generatorUnitId);
+
+  db.prepare(`INSERT INTO power_generation_incidents
+    (id, generator_unit_id, province_id, locality_id, failure_type, severity, reason,
+     condition_before_percent, condition_after_percent, previous_status,
+     required_work, status, maintenance_order_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`)
+    .run(
+      incidentId, input.generatorUnitId, input.provinceId, input.localityId,
+      input.failureType, input.severity, input.reason.slice(0, 240),
+      conditionBefore, conditionAfter, unit.status, input.requiredWork, orderId, timestamp
+    );
+
+  const priority = input.severity === "critical" ? "emergency"
+    : input.severity === "major" ? "high" : "normal";
+  db.prepare(`INSERT INTO public_enterprise_maintenance_orders
+    (id, company_id, province_id, locality_id, job_id, title, description, priority,
+     required_work, fuel_units_per_work, spare_parts_units_per_work,
+     status, created_at, generator_unit_id, power_generation_incident_id)
+    VALUES (?, 'empresa-electrica', ?, ?, 'operario-electrico', ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)`)
+    .run(
+      orderId, input.provinceId, input.localityId,
+      "Reparación de " + unit.name + " (" + unit.unit_code + ")",
+      input.reason, priority, input.requiredWork, input.fuelUnitsPerWork,
+      input.sparePartsUnitsPerWork, timestamp, input.generatorUnitId, incidentId
+    );
+
+  audit(null, "power_grid.generator_failure_created", {
+    incidentId, orderId, generatorUnitId: input.generatorUnitId,
+    failureType: input.failureType, severity: input.severity,
+    conditionBefore, conditionAfter
+  });
+  return { created: true, incidentId, orderId, conditionBefore, conditionAfter, status: nextStatus };
+}
 
 function settlePowerGenerationFuel(provinceId?: string) {
   const timestamp = now();
   const rows = db.prepare(`SELECT fp.unit_id, fp.province_id, fp.locality_id,
       fp.tank_capacity_liters, fp.fuel_quantity_liters, fp.consumption_liters_per_hour,
-      fp.last_settled_at, u.status
+      fp.condition_wear_percent_per_hour, fp.last_settled_at,
+      u.status, u.condition_percent
     FROM power_generation_fuel_profiles fp
     JOIN power_generation_units u ON u.id = fp.unit_id
     WHERE (? IS NULL OR fp.province_id = ?)
@@ -2196,8 +2268,29 @@ function settlePowerGenerationFuel(provinceId?: string) {
       SET fuel_quantity_liters = ?, last_settled_at = ?, updated_at = ?
       WHERE unit_id = ?`)
       .run(settlement.fuelLiters, timestamp, timestamp, row.unit_id);
-    db.prepare("UPDATE power_generation_units SET fuel_percent = ?, updated_at = ? WHERE id = ?")
-      .run(settlement.fuelPercent, timestamp, row.unit_id);
+
+    const wearApplies = row.status === "online" && row.fuel_quantity_liters > 0;
+    const conditionLoss = wearApplies
+      ? row.condition_wear_percent_per_hour * settlement.elapsedHours
+      : 0;
+    const conditionAfterWear = Math.max(0, row.condition_percent - conditionLoss);
+    db.prepare("UPDATE power_generation_units SET fuel_percent = ?, condition_percent = ?, updated_at = ? WHERE id = ?")
+      .run(settlement.fuelPercent, conditionAfterWear, timestamp, row.unit_id);
+
+    if (wearApplies && conditionAfterWear <= 45) {
+      createPowerGenerationIncident({
+        generatorUnitId: row.unit_id,
+        provinceId: row.province_id,
+        localityId: row.locality_id,
+        failureType: "wear",
+        severity: "major",
+        reason: "Desgaste acumulado: el equipo alcanzó el límite preventivo de condición técnica.",
+        conditionLossPercent: 0,
+        requiredWork: 3,
+        fuelUnitsPerWork: 4,
+        sparePartsUnitsPerWork: 2
+      });
+    }
 
     if (settlement.consumedLiters > 0) {
       db.prepare(`INSERT INTO power_generation_fuel_events
