@@ -1203,6 +1203,44 @@ db.exec(`
     mileage INTEGER NOT NULL DEFAULT 0 CHECK (mileage >= 0),
     created_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS power_fuel_tankers (
+    id TEXT PRIMARY KEY,
+    vehicle_id TEXT NOT NULL UNIQUE REFERENCES fleet_vehicles(id) ON DELETE CASCADE,
+    capacity_liters INTEGER NOT NULL CHECK (capacity_liters BETWEEN 100 AND 1000000),
+    current_province_id TEXT NOT NULL,
+    current_locality_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'available'
+      CHECK (status IN ('available','in_transit','arrived','maintenance')),
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_power_fuel_tankers_location
+    ON power_fuel_tankers(current_province_id, current_locality_id, status);
+
+  CREATE TABLE IF NOT EXISTS power_fuel_delivery_orders (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    generator_unit_id TEXT NOT NULL REFERENCES power_generation_units(id) ON DELETE CASCADE,
+    origin_province_id TEXT NOT NULL,
+    origin_locality_id TEXT NOT NULL,
+    destination_province_id TEXT NOT NULL,
+    destination_locality_id TEXT NOT NULL,
+    quantity_liters INTEGER NOT NULL CHECK (quantity_liters > 0),
+    status TEXT NOT NULL DEFAULT 'pending'
+      CHECK (status IN ('pending','in_transit','arrived','delivered','cancelled')),
+    tanker_id TEXT REFERENCES power_fuel_tankers(id) ON DELETE SET NULL,
+    departure_at TEXT,
+    arrival_at TEXT,
+    delivered_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_power_fuel_delivery_status
+    ON power_fuel_delivery_orders(status, arrival_at);
+  CREATE INDEX IF NOT EXISTS idx_power_fuel_delivery_generator
+    ON power_fuel_delivery_orders(generator_unit_id, status, created_at);
+
   CREATE INDEX IF NOT EXISTS idx_fleet_vehicles_route ON fleet_vehicles(assigned_route_id, status);
   CREATE TABLE IF NOT EXISTS fleet_maintenance (
     id TEXT PRIMARY KEY,
