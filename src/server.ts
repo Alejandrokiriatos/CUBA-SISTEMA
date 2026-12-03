@@ -11,6 +11,7 @@ import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { registerFleetRoutes } from "./fleet.js";
 import { calculateMessageSendDelayMs, calculateTelecomQualityScore, TELECOM_OBSERVATION_SOURCE } from "./telecom-data.js";
+import { calculatePublicEnterpriseOperation } from "./public-enterprise-operations.js";
 
 const app = Fastify({ logger: true, bodyLimit: 16_384 });
 const PORT = Number(process.env.PORT ?? 3000);
@@ -451,6 +452,30 @@ app.get("/api/world/telecom", async (request, reply) => {
   };
 });
 
+app.get("/api/world/public-enterprises", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar las empresas estatales." });
+  const travel = refreshTravel(session.character.id);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+  const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+  const network = getTelecomQualitySnapshot(character.province_id, character.locality_id);
+  return {
+    provinceId: character.province_id,
+    localityId: character.locality_id,
+    inTransit: travel.status === "in_transit",
+    utilities: {
+      electricityAvailable: Boolean(services.electricity_available),
+      mobileNetworkAvailable: Boolean(services.mobile_network_available),
+      networkStatus: network.status,
+      networkQualityScore: network.qualityScore
+    },
+    companies: syncPublicEnterpriseOperations(character.province_id, character.locality_id),
+    updatedAt: now()
+  };
+});
+
 app.get("/api/notifications", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character)
@@ -845,6 +870,76 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
     measurementWindowHours: observation.measurement_window_hours,
     measurementTimeNote: observation.measurement_time_note
   };
+}
+
+function syncPublicEnterpriseOperations(provinceId: string, localityId: string) {
+  const infrastructure = getLocalityInfrastructure(provinceId, localityId);
+  const network = getTelecomQualitySnapshot(provinceId, localityId);
+  const timestamp = now();
+  const operationServices = {
+    electricityAvailable: Boolean(infrastructure.electricity_available),
+    mobileNetworkAvailable: Boolean(infrastructure.mobile_network_available),
+    networkQualityScore: network.qualityScore
+  };
+
+  return PUBLIC_COMPANIES.map((company) => {
+    const operation = calculatePublicEnterpriseOperation(company.id, operationServices);
+    if (!operation) return { ...company, operation: null };
+
+    const previous = db.prepare(`SELECT operating_percent, status
+      FROM public_enterprise_operations
+      WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+      .get(company.id, provinceId, localityId) as {
+        operating_percent: number; status: string;
+      } | undefined;
+
+    db.prepare(`INSERT INTO public_enterprise_operations
+      (company_id, province_id, locality_id, operating_percent, status,
+        electricity_available, mobile_network_available, network_quality_score,
+        restrictions_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(company_id, province_id, locality_id) DO UPDATE SET
+        operating_percent = excluded.operating_percent,
+        status = excluded.status,
+        electricity_available = excluded.electricity_available,
+        mobile_network_available = excluded.mobile_network_available,
+        network_quality_score = excluded.network_quality_score,
+        restrictions_json = excluded.restrictions_json,
+        updated_at = excluded.updated_at`)
+      .run(
+        company.id, provinceId, localityId, operation.operatingPercent, operation.status,
+        operationServices.electricityAvailable ? 1 : 0,
+        operationServices.mobileNetworkAvailable ? 1 : 0,
+        operationServices.networkQualityScore,
+        JSON.stringify(operation.activeRestrictions),
+        timestamp
+      );
+
+    if (previous && (previous.status !== operation.status
+      || previous.operating_percent !== operation.operatingPercent)) {
+      db.prepare(`INSERT INTO public_enterprise_operation_history
+        (id, company_id, province_id, locality_id, previous_percent,
+          current_percent, previous_status, current_status, reason, changed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(
+          randomUUID(), company.id, provinceId, localityId,
+          previous.operating_percent, operation.operatingPercent,
+          previous.status, operation.status, operation.activeRestrictions.join(" "), timestamp
+        );
+    }
+
+    return {
+      ...company,
+      operation: {
+        operatingPercent: operation.operatingPercent,
+        status: operation.status,
+        statusLabel: operation.statusLabel,
+        impactSummary: operation.impactSummary,
+        activeRestrictions: operation.activeRestrictions,
+        updatedAt: timestamp
+      }
+    };
+  });
 }
 
 function processMessageOutbox(characterId: string) {
@@ -1349,6 +1444,9 @@ app.get("/api/jobs", async (request, reply) => {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   const activeShift = db.prepare("SELECT id, started_at, job_id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
     .get(session.character.id) as { id: string; started_at: string; job_id: string } | undefined;
+  const enterpriseOperations = position
+    ? syncPublicEnterpriseOperations(position.province_id, position.locality_id)
+    : [];
   const atWorkplace = position?.province_id === "la-habana" && position.locality_id === "centro-habana";
   const elapsedShiftSeconds = activeShift
     ? Math.max(0, Math.floor((Date.now() - new Date(activeShift.started_at).getTime()) / 1000))
@@ -1366,6 +1464,7 @@ app.get("/api/jobs", async (request, reply) => {
   return {
     companies: PUBLIC_COMPANIES.map((company) => ({
       ...company,
+      operation: enterpriseOperations.find((item) => item.id === company.id)?.operation ?? null,
       jobs: company.jobs.map((job) => {
         const active = db.prepare("SELECT COUNT(*) AS count FROM player_employments WHERE company_id = ? AND job_id = ? AND status = 'active'")
           .get(company.id, job.id) as { count: number };
