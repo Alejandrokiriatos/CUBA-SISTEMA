@@ -355,9 +355,15 @@ async function loadTelecom() {
       ? "—" : Number(quality.downloadMbps).toFixed(1) + " Mbps";
     $("#telecom-latency").textContent = quality.latencyMs === null || quality.latencyMs === undefined
       ? "—" : quality.latencyMs + " ms";
+    const importedAt = quality.importedAt ? new Date(quality.importedAt) : null;
+    const importLabel = importedAt && !Number.isNaN(importedAt.getTime())
+      ? " · Datos descargados del origen: " + importedAt.toLocaleString("es-ES", {
+        day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"
+      })
+      : "";
     $("#telecom-current-source").textContent = quality.source
       ? quality.source + " · " + quality.sampleCount + " pruebas · ventana " + quality.measurementWindowHours
-        + " h. " + quality.measurementTimeNote
+        + " h. " + quality.measurementTimeNote + importLabel
       : "La fuente de medición aún no tiene datos para esta provincia.";
 
     const liveIndex = data.nationalMonitor;
@@ -389,10 +395,14 @@ async function loadTelecom() {
       speed.textContent = province.downloadMbps === null ? "Sin datos" : Number(province.downloadMbps).toFixed(1) + " Mbps";
       top.append(name, speed);
       const detail = document.createElement("small");
+      const provinceImportedAt = province.importedAt ? new Date(province.importedAt) : null;
+      const importTime = provinceImportedAt && !Number.isNaN(provinceImportedAt.getTime())
+        ? " · Descargado " + provinceImportedAt.toLocaleDateString("es-ES", { day: "2-digit", month: "short" })
+        : "";
       detail.textContent = province.downloadMbps === null
         ? "No hay observaciones cargadas"
         : "Subida " + Number(province.uploadMbps).toFixed(1) + " Mbps · "
-          + "Latencia " + province.latencyMs + " ms · " + province.sampleCount + " pruebas";
+          + "Latencia " + province.latencyMs + " ms · " + province.sampleCount + " pruebas" + importTime;
       const bar = document.createElement("div");
       bar.className = "telecom-quality-track";
       const fill = document.createElement("span");
