@@ -1,7 +1,16 @@
+export type PublicEnterpriseResourceInput = {
+  staffingCoveragePercent: number;
+  fuelReservePercent: number;
+  sparePartsPercent: number;
+  equipmentConditionPercent: number;
+  notes?: string;
+};
+
 export type PublicEnterpriseServiceInput = {
   electricityAvailable: boolean;
   mobileNetworkAvailable: boolean;
   networkQualityScore: number | null;
+  resources?: Partial<PublicEnterpriseResourceInput>;
 };
 
 export type PublicEnterpriseOperation = {
@@ -15,6 +24,8 @@ export type PublicEnterpriseOperation = {
   statusLabel: string;
   impactSummary: string;
   activeRestrictions: string[];
+  resourceFactor: number;
+  resources: PublicEnterpriseResourceInput;
 };
 
 /**
@@ -71,10 +82,26 @@ export function calculatePublicEnterpriseOperation(
   const networkFactor = services.mobileNetworkAvailable
     ? measuredNetworkFactor : profile.backupNetworkFactor;
 
+  const resources: PublicEnterpriseResourceInput = {
+    staffingCoveragePercent: Math.max(0, Math.min(100, services.resources?.staffingCoveragePercent ?? 100)),
+    fuelReservePercent: Math.max(0, Math.min(100, services.resources?.fuelReservePercent ?? 100)),
+    sparePartsPercent: Math.max(0, Math.min(100, services.resources?.sparePartsPercent ?? 100)),
+    equipmentConditionPercent: Math.max(0, Math.min(100, services.resources?.equipmentConditionPercent ?? 100)),
+    notes: services.resources?.notes ?? ""
+  };
+  // Resource readiness reduces the service capacity even while utilities are
+  // available. The weights are gameplay balancing controls, not official
+  // Cuban enterprise productivity statistics.
+  const resourceReadiness = resources.staffingCoveragePercent * 0.35
+    + resources.fuelReservePercent * 0.25
+    + resources.sparePartsPercent * 0.2
+    + resources.equipmentConditionPercent * 0.2;
+  const resourceFactor = 0.55 + resourceReadiness / 100 * 0.45;
+  const utilityCapacity = 1
+    - profile.powerDependency * (1 - powerFactor)
+    - profile.networkDependency * (1 - networkFactor);
   const operatingPercent = Math.max(0, Math.min(100, Math.round(
-    (1
-      - profile.powerDependency * (1 - powerFactor)
-      - profile.networkDependency * (1 - networkFactor)) * 100
+    utilityCapacity * resourceFactor * 100
   )));
   const status = operatingPercent >= 92 ? "operational"
     : operatingPercent >= 75 ? "strained"
@@ -91,6 +118,16 @@ export function calculatePublicEnterpriseOperation(
   if (!services.mobileNetworkAvailable) activeRestrictions.push("Sin red móvil: sistemas de control, coordinación y pagos no disponibles.");
   else if (services.networkQualityScore !== null && services.networkQualityScore < 55)
     activeRestrictions.push("Internet lento: las operaciones digitales pueden tardar más.");
+  if (resources.staffingCoveragePercent < 70)
+    activeRestrictions.push("Falta personal para cubrir todas las guardias y turnos.");
+  if (resources.fuelReservePercent < 35)
+    activeRestrictions.push("Reservas de combustible críticas: servicios y desplazamientos limitados.");
+  else if (resources.fuelReservePercent < 60)
+    activeRestrictions.push("Combustible limitado: se priorizan tareas esenciales.");
+  if (resources.sparePartsPercent < 35)
+    activeRestrictions.push("Escasean los repuestos: las reparaciones pueden quedar pendientes.");
+  if (resources.equipmentConditionPercent < 40)
+    activeRestrictions.push("Equipos en mal estado: parte de la capacidad queda fuera de servicio.");
 
   return {
     companyId,
@@ -102,6 +139,8 @@ export function calculatePublicEnterpriseOperation(
     status,
     statusLabel,
     impactSummary: profile.impactSummary,
-    activeRestrictions
+    activeRestrictions,
+    resourceFactor,
+    resources
   };
 }
