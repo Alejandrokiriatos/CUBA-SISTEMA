@@ -4093,6 +4093,8 @@ app.get("/api/contacts", async (request, reply) => {
       (SELECT COUNT(*) FROM player_messages m
         WHERE m.sender_character_id = c.id
           AND m.recipient_character_id = pc.owner_character_id
+          AND m.send_status = 'sent'
+          AND m.delivered_at IS NOT NULL
           AND m.read_at IS NULL) AS unread_count,
       EXISTS(SELECT 1 FROM player_blocks b
         WHERE b.blocker_character_id = pc.owner_character_id
@@ -4303,17 +4305,27 @@ app.get<{ Params: { contactId: string } }>("/api/messages/:contactId", async (re
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!currentCharacter) return reply.code(404).send({ error: "Personaje no encontrado." });
   const network = getLocalityInfrastructure(currentCharacter.province_id, currentCharacter.locality_id);
-  if (!network.mobile_network_available)
-    return reply.code(503).send({ error: "La red móvil está interrumpida en tu localidad. No puedes consultar mensajes ahora." });
+  const networkQuality = getTelecomQualitySnapshot(currentCharacter.province_id, currentCharacter.locality_id);
 
-  const timestamp = now();
-  db.prepare(`UPDATE player_messages
-    SET delivered_at = COALESCE(delivered_at, ?), read_at = ?
-    WHERE sender_character_id = ? AND recipient_character_id = ? AND read_at IS NULL`)
-    .run(timestamp, timestamp, contactId, session.character.id);
+  // Both sides process their durable outboxes. A weak connection delays sending;
+  // a complete outage leaves messages queued until service is restored.
+  processMessageOutbox(session.character.id);
+  processMessageOutbox(contactId);
+
+  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+  const recipientOnline = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
+    .get(session.character.id, cutoff));
+  if (network.mobile_network_available && recipientOnline) {
+    const timestamp = now();
+    db.prepare(`UPDATE player_messages
+      SET delivered_at = COALESCE(delivered_at, ?), read_at = COALESCE(read_at, ?)
+      WHERE sender_character_id = ? AND recipient_character_id = ?
+        AND send_status = 'sent' AND delivered_at IS NULL`)
+      .run(timestamp, timestamp, contactId, session.character.id);
+  }
 
   const messages = db.prepare(`SELECT id, sender_character_id, recipient_character_id, body,
-      sent_at, delivered_at, read_at
+      sent_at, delivered_at, read_at, send_status, send_delay_ms, send_after
     FROM (
       SELECT * FROM player_messages
       WHERE (sender_character_id = ? AND recipient_character_id = ?)
@@ -4324,33 +4336,61 @@ app.get<{ Params: { contactId: string } }>("/api/messages/:contactId", async (re
     ORDER BY sent_at ASC`)
     .all(session.character.id, contactId, contactId, session.character.id) as
     { id: string; sender_character_id: string; recipient_character_id: string; body: string;
-      sent_at: string; delivered_at: string | null; read_at: string | null }[];
+      sent_at: string; delivered_at: string | null; read_at: string | null;
+      send_status: "queued" | "sending" | "sent"; send_delay_ms: number; send_after: string | null }[];
 
   return {
     contactId,
-    messages: messages.map((message) => ({
-      id: message.id,
-      senderId: message.sender_character_id,
-      recipientId: message.recipient_character_id,
-      text: message.body,
-      sentAt: message.sent_at,
-      deliveredAt: message.delivered_at,
-      readAt: message.read_at,
-      outgoing: message.sender_character_id === session.character?.id
-    }))
+    network: {
+      available: Boolean(network.mobile_network_available),
+      status: networkQuality.status,
+      qualityScore: networkQuality.qualityScore,
+      downloadMbps: networkQuality.downloadMbps,
+      latencyMs: networkQuality.latencyMs,
+      powerAffected: networkQuality.powerAffected
+    },
+    messages: messages.map((message) => {
+      const remainingMs = message.send_status === "sending" && message.send_after
+        ? Math.max(0, new Date(message.send_after).getTime() - Date.now())
+        : 0;
+      const status = message.read_at ? "read"
+        : message.delivered_at ? "delivered"
+          : message.send_status;
+      return {
+        id: message.id,
+        senderId: message.sender_character_id,
+        recipientId: message.recipient_character_id,
+        text: message.body,
+        sentAt: message.sent_at,
+        deliveredAt: message.delivered_at,
+        readAt: message.read_at,
+        sendStatus: message.send_status,
+        sendDelayMs: message.send_delay_ms,
+        remainingMs,
+        status,
+        outgoing: message.sender_character_id === session.character?.id
+      };
+    })
   };
 });
 
-app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", async (request, reply) => {
+app.post<{ Body: {
+  recipientId?: string;
+  text?: string;
+  clientMessageId?: string;
+} }>("/api/messages", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
 
   const recipientId = String(request.body?.recipientId ?? "").trim();
   const body = typeof request.body?.text === "string" ? request.body.text.trim() : "";
+  const clientMessageId = String(request.body?.clientMessageId ?? randomUUID()).trim();
   if (!recipientId || recipientId === session.character.id)
     return reply.code(400).send({ error: "Selecciona un contacto válido." });
   if (!body || body.length > 500)
     return reply.code(400).send({ error: "El mensaje debe tener entre 1 y 500 caracteres." });
+  if (clientMessageId.length < 8 || clientMessageId.length > 100)
+    return reply.code(400).send({ error: "No se pudo validar el identificador del mensaje." });
 
   const isContact = db.prepare("SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?")
     .get(session.character.id, recipientId);
@@ -4361,7 +4401,7 @@ app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", asy
   const senderTravel = refreshTravel(session.character.id);
   if (senderTravel.status === "in_transit")
     return reply.code(409).send({ error: "No puedes enviar mensajes mientras estás viajando." });
-  const recipientTravel = refreshTravel(recipientId);
+  refreshTravel(recipientId);
 
   const sender = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
@@ -4369,9 +4409,28 @@ app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", asy
     .get(recipientId) as { province_id: string; locality_id: string } | undefined;
   if (!sender || !recipient) return reply.code(404).send({ error: "No se encontró uno de los personajes." });
 
-  const senderNetwork = getLocalityInfrastructure(sender.province_id, sender.locality_id);
-  if (!senderNetwork.mobile_network_available)
-    return reply.code(503).send({ error: "No hay red móvil disponible en tu localidad." });
+  const existing = db.prepare(`SELECT id, recipient_character_id, body, sent_at, delivered_at,
+      read_at, send_status, send_delay_ms
+    FROM player_messages WHERE sender_character_id = ? AND client_message_id = ?`)
+    .get(session.character.id, clientMessageId) as {
+      id: string; recipient_character_id: string; body: string; sent_at: string;
+      delivered_at: string | null; read_at: string | null;
+      send_status: "queued" | "sending" | "sent"; send_delay_ms: number;
+    } | undefined;
+  if (existing) {
+    if (existing.recipient_character_id !== recipientId || existing.body !== body)
+      return reply.code(409).send({ error: "Este identificador ya se utilizó con otro mensaje." });
+    const status = existing.read_at ? "read"
+      : existing.delivered_at ? "delivered" : existing.send_status;
+    return {
+      ok: true, replayed: true,
+      message: {
+        id: existing.id, recipientId, text: existing.body, sentAt: existing.sent_at,
+        deliveredAt: existing.delivered_at, readAt: existing.read_at,
+        sendStatus: existing.send_status, sendDelayMs: existing.send_delay_ms, status
+      }
+    };
+  }
 
   const rateLimitStart = new Date(Date.now() - 60_000).toISOString();
   const recentMessages = db.prepare("SELECT COUNT(*) AS count FROM player_messages WHERE sender_character_id = ? AND sent_at >= ?")
@@ -4379,32 +4438,54 @@ app.post<{ Body: { recipientId?: string; text?: string } }>("/api/messages", asy
   if (recentMessages.count >= 12)
     return reply.code(429).send({ error: "Has enviado demasiados mensajes. Espera un minuto antes de continuar." });
 
-  const recipientNetwork = recipientTravel.status === "in_transit"
-    ? null
-    : getLocalityInfrastructure(recipient.province_id, recipient.locality_id);
-  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
-  const recipientOnline = recipientTravel.status !== "in_transit"
-    && db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
-      .get(recipientId, cutoff);
-  const deliveredAt = recipientOnline && recipientNetwork?.mobile_network_available ? now() : null;
+  const senderNetwork = getLocalityInfrastructure(sender.province_id, sender.locality_id);
   const messageId = randomUUID();
   const sentAt = now();
-
   db.prepare(`INSERT INTO player_messages
-    (id, sender_character_id, recipient_character_id, body, sent_at, delivered_at)
-    VALUES (?, ?, ?, ?, ?, ?)`)
-    .run(messageId, session.character.id, recipientId, body, sentAt, deliveredAt);
+    (id, sender_character_id, recipient_character_id, body, sent_at,
+      send_status, send_after, send_delay_ms, client_message_id)
+    VALUES (?, ?, ?, ?, ?, ?, NULL, 0, ?)`)
+    .run(
+      messageId,
+      session.character.id,
+      recipientId,
+      body,
+      sentAt,
+      senderNetwork.mobile_network_available ? "sending" : "queued",
+      clientMessageId
+    );
 
-  audit(session.account.id, "message.sent", { messageId, recipientId });
+  if (senderNetwork.mobile_network_available) processMessageOutbox(session.character.id);
+
+  const recipientNetwork = getLocalityInfrastructure(recipient.province_id, recipient.locality_id);
+  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+  const recipientOnline = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
+    .get(recipientId, cutoff));
+  const row = db.prepare("SELECT send_status, send_after, send_delay_ms FROM player_messages WHERE id = ?")
+    .get(messageId) as { send_status: "queued" | "sending" | "sent"; send_after: string | null; send_delay_ms: number };
+  let deliveredAt: string | null = null;
+  if (row.send_status === "sent" && recipientOnline && recipientNetwork.mobile_network_available) {
+    deliveredAt = now();
+    db.prepare("UPDATE player_messages SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL")
+      .run(deliveredAt, messageId);
+  }
+
+  const status = deliveredAt ? "delivered" : row.send_status;
+  audit(session.account.id, "message.sent", {
+    messageId, recipientId, status, sendDelayMs: row.send_delay_ms, clientMessageId
+  });
   return {
     ok: true,
+    replayed: false,
     message: {
       id: messageId,
       recipientId,
       text: body,
       sentAt,
       deliveredAt,
-      status: deliveredAt ? "delivered" : "sent"
+      sendStatus: row.send_status,
+      sendDelayMs: row.send_delay_ms,
+      status
     }
   };
 });
