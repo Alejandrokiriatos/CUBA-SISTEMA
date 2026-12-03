@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { PROVINCE_TELECOM_OBSERVATIONS, TELECOM_OBSERVATION_SOURCE } from "./telecom-data.js";
 
 const filename = resolve(process.env.DATABASE_PATH ?? "data/cuba-sistema.sqlite");
 mkdirSync(dirname(filename), { recursive: true });
@@ -108,6 +109,45 @@ db.exec(`
     PRIMARY KEY (province_id, locality_id)
   );
 `);
+
+// Reference measurements calibrate the province-wide mobile network simulation.
+// Keep source metadata alongside the values so the game never presents these
+// user-initiated samples as a guaranteed or real-time connection speed.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS province_telecom_observations (
+    province_id TEXT PRIMARY KEY,
+    download_mbps REAL NOT NULL CHECK (download_mbps >= 0),
+    upload_mbps REAL NOT NULL CHECK (upload_mbps >= 0),
+    latency_ms INTEGER NOT NULL CHECK (latency_ms >= 0),
+    sample_count INTEGER NOT NULL DEFAULT 0 CHECK (sample_count >= 0),
+    source_name TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    measurement_window_hours INTEGER NOT NULL DEFAULT 168,
+    measurement_time_note TEXT NOT NULL,
+    imported_at TEXT NOT NULL
+  );
+`);
+
+const seedTelecomObservation = db.prepare(`INSERT OR IGNORE INTO province_telecom_observations
+  (province_id, download_mbps, upload_mbps, latency_ms, sample_count,
+    source_name, source_url, measurement_window_hours, measurement_time_note, imported_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+const telecomImportTime = new Date().toISOString();
+for (const observation of PROVINCE_TELECOM_OBSERVATIONS) {
+  seedTelecomObservation.run(
+    observation.provinceId,
+    observation.downloadMbps,
+    observation.uploadMbps,
+    observation.latencyMs,
+    observation.sampleCount,
+    TELECOM_OBSERVATION_SOURCE.name,
+    TELECOM_OBSERVATION_SOURCE.url,
+    TELECOM_OBSERVATION_SOURCE.windowHours,
+    TELECOM_OBSERVATION_SOURCE.timestampNote,
+    telecomImportTime
+  );
+}
+
 
 
 // Accepted contacts and persistent direct messages for the first communications module.
