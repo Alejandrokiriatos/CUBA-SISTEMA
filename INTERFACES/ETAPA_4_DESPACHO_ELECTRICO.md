@@ -1,34 +1,56 @@
 # Etapa 4 — despacho eléctrico provincial
 
-**Estado:** motor de cálculo inicial implementado; integración persistente pendiente.
+**Estado:** motor determinista conectado al cálculo de la red persistente.  
+**Alcance:** simulación del juego; no representa telemetría ni reparto real de la red cubana.
 
-## Qué se añadió
+## Qué quedó implementado
 
-- `src/power-grid-simulation.ts`: cálculo de generación disponible por planta según potencia, combustible, condición del equipo y estado en línea.
-- Despacho determinista de energía por circuitos provinciales.
-- Prioridad para circuitos esenciales y desempate estable por identificador.
-- Suministro parcial, déficit en MW, cobertura provincial y estado por circuito (`normal`, `restricted`, `outage`).
-- Protección ante valores negativos, infinitos o no numéricos.
-- `tests/power-grid-simulation.test.ts`: pruebas de combustible, avería, prioridad, suministro parcial y entradas inválidas.
+- `src/power-grid-simulation.ts`: motor puro de generación y despacho en kW.
+- Cálculo de generación disponible por unidad usando potencia nominal, disponibilidad, combustible, condición del equipo y estado operativo.
+- Despacho de circuitos por prioridad: primero los esenciales (prioridades 1 y 2 en el modelo), luego los demás.
+- Desempate determinista por identificador del circuito.
+- Respaldo local aplicado únicamente a la demanda que no cubra la generación asignada.
+- Resultado por circuito: generación asignada, respaldo utilizado, suministro total, porcentaje y estado (`normal`, `restricted`, `outage`).
+- Integración desde `getPowerGridSnapshot` en `src/server.ts` para el modo `managed`.
+- El motor utiliza los registros persistentes existentes en SQLite: `province_power_grid`, `locality_power_circuits` y `power_generation_units`.
+- Los circuitos con modo manual o rotativo explícito quedan fuera del fondo de despacho gestionado.
+- El snapshot devuelve además generación asignada, respaldo, suministro y déficit provincial para diagnóstico.
 
-## Regla de diseño
+## API administrativa existente
 
-Los valores de potencia, demanda y prioridad son parámetros de simulación configurables. No representan el despacho real de la red cubana. Las observaciones nacionales públicas sirven como contexto y no se reparten artificialmente entre provincias ni circuitos.
+Todas las rutas de administración requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-world-admin-token`.
 
-## Qué falta para considerar terminado el módulo
+- `GET /api/admin/power-grid/state?provinceId=...`: consulta estado provincial, circuitos, unidades y capacidad operativa de empresas públicas.
+- `POST /api/admin/power-grid/province`: configura modo provincial y parámetros de simulación.
+- `POST /api/admin/power-grid/circuit`: configura circuito, prioridad, demanda, respaldo y modo.
+- `POST /api/admin/power-grid/generation-unit`: registra o actualiza una unidad generadora.
 
-1. Persistir plantas, circuitos, demanda y resultados en SQLite.
-2. Conectar el despacho al ciclo del servidor y a la API de servicios por localidad.
-3. Asociar cada localidad a circuitos y cada circuito a una provincia.
-4. Registrar incidencias, mantenimientos, combustible y repuestos.
-5. Aplicar los resultados a viviendas, empresas, antenas y cargadores.
-6. Crear controles administrativos seguros para modificar parámetros y resolver averías.
-7. Ejecutar typecheck, pruebas unitarias y pruebas de integración en un entorno local.
+Los ciudadanos consultan su estado local mediante `GET /api/world/power`. Los cambios de disponibilidad resultantes se guardan en `locality_infrastructure`, generan eventos e incidencias, desconectan cargadores domésticos cuando corresponde y actualizan la operación de las empresas públicas.
 
-## Contrato del motor
+## Reglas de cálculo
 
-La función `dispatchProvincialPower(generators, circuits)` es pura: no accede a la base de datos ni al reloj, y produce el mismo resultado para las mismas entradas. Esto permite probarla y reutilizarla desde el servidor sin introducir diferencias entre salas.
+1. La generación utilizable de cada unidad es su capacidad en kW multiplicada por disponibilidad, combustible y condición técnica.
+2. Las unidades fuera de servicio no aportan generación.
+3. Se atienden primero los circuitos esenciales.
+4. Dentro de cada grupo, la prioridad más alta del motor precede a la siguiente; el servidor traduce la escala administrativa 1–5 para conservar la regla de que 1 es la prioridad más alta.
+5. El respaldo de cada circuito solo cubre la parte restante de su propia demanda; no se cuenta como generación nacional.
+6. La capacidad no utilizada por un circuito pasa al siguiente.
+7. Los mismos datos producen los mismos resultados; no se usa aleatoriedad en el reparto.
+
+## Pruebas añadidas
+
+`tests/power-grid-simulation.test.ts` cubre disponibilidad, combustible, condición, unidades fuera de servicio, prioridad esencial, desempate, respaldo y entradas inválidas.
+
+Las pruebas deben ejecutarse localmente con `npm test` y el proyecto debe superar `npm run typecheck`. No se ha ejecutado GitHub Actions para evitar consumir cuota de CI.
+
+## Limitaciones que permanecen
+
+- Los valores por central, demanda, circuito y prioridad son parámetros de simulación configurables.
+- Las fuentes públicas nacionales y provinciales no permiten deducir la asignación exacta de MW a cada barrio o circuito.
+- La asignación actual es determinista, no un flujo físico de electrones ni una simulación de ingeniería de red.
+- Falta ampliar el sistema con combustible como inventario consumible en el tiempo, mantenimientos programados, averías de unidades, almacenamiento y respaldo compartido.
+- La conexión con agua y saneamiento todavía está pendiente.
 
 ## Próximo bloque
 
-Integrar este motor con SQLite y con el estado de electricidad que ya expone el servidor. Hasta completar esa conexión, las nuevas funciones no modifican todavía los apagones visibles en el juego.
+Conectar el combustible de las unidades a inventarios y órdenes de abastecimiento de las empresas públicas. Después extender los efectos de electricidad a bombeo de agua, refrigeración, antenas y transporte.
