@@ -59,7 +59,7 @@ function finite(value: number): number {
 }
 
 function roundLiters(value: number): number {
-  return Math.round(value * 1000) / 1000;
+  return Math.round(value * 1_000_000) / 1_000_000;
 }
 
 function roundPercent(value: number): number {
