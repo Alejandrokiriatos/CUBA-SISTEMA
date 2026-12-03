@@ -715,7 +715,7 @@ function loadPowerAdminResourceControls() {
   $("#power-admin-resource-notes").value = resources.notes || "";
   $("#power-admin-resource-feedback").textContent = company
     ? "Recursos de " + company.name + " · " + (circuit.localityName || localityId)
-    : "Configura primero un circuito para esta localidad.";
+    : "Sin ajuste guardado: se aplican los niveles base del 100% hasta registrar esta configuración.";
 }
 
 async function loadPowerAdminState() {
