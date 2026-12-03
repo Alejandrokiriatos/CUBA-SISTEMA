@@ -166,6 +166,76 @@ db.exec(`
   );
 `);
 
+// Provincial electric generation, dispatch and locality feeder circuits.
+// Values are gameplay grid inputs unless explicitly sourced later; they must not
+// be presented as current real-world MW telemetry.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS province_power_grid (
+    province_id TEXT PRIMARY KEY,
+    default_mode TEXT NOT NULL DEFAULT 'manual'
+      CHECK (default_mode IN ('manual','rotational','managed')),
+    available_generation_kw REAL NOT NULL DEFAULT 0 CHECK (available_generation_kw >= 0),
+    total_demand_kw REAL NOT NULL DEFAULT 0 CHECK (total_demand_kw >= 0),
+    rotation_cycle_minutes INTEGER NOT NULL DEFAULT 120 CHECK (rotation_cycle_minutes BETWEEN 15 AND 1440),
+    rotation_outage_minutes INTEGER NOT NULL DEFAULT 0 CHECK (rotation_outage_minutes BETWEEN 0 AND 1439),
+    cycle_started_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT ''
+  );
+
+  CREATE TABLE IF NOT EXISTS locality_power_circuits (
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    circuit_code TEXT NOT NULL,
+    mode TEXT NOT NULL DEFAULT 'inherit'
+      CHECK (mode IN ('inherit','manual','rotational','managed')),
+    priority INTEGER NOT NULL DEFAULT 3 CHECK (priority BETWEEN 1 AND 5),
+    demand_kw REAL NOT NULL DEFAULT 0 CHECK (demand_kw >= 0),
+    backup_power_kw REAL NOT NULL DEFAULT 0 CHECK (backup_power_kw >= 0),
+    rotation_offset_minutes INTEGER NOT NULL DEFAULT 0 CHECK (rotation_offset_minutes BETWEEN 0 AND 1439),
+    is_enabled INTEGER NOT NULL DEFAULT 1 CHECK (is_enabled IN (0,1)),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (province_id, locality_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_locality_power_circuits_priority
+    ON locality_power_circuits(province_id, is_enabled, priority, locality_id);
+
+  CREATE TABLE IF NOT EXISTS power_generation_units (
+    id TEXT PRIMARY KEY,
+    province_id TEXT NOT NULL,
+    unit_code TEXT NOT NULL,
+    name TEXT NOT NULL,
+    generation_type TEXT NOT NULL
+      CHECK (generation_type IN ('thermal','hydro','solar','wind','diesel','battery','other')),
+    capacity_kw REAL NOT NULL CHECK (capacity_kw > 0),
+    available_percent REAL NOT NULL DEFAULT 100 CHECK (available_percent BETWEEN 0 AND 100),
+    fuel_percent REAL NOT NULL DEFAULT 100 CHECK (fuel_percent BETWEEN 0 AND 100),
+    condition_percent REAL NOT NULL DEFAULT 100 CHECK (condition_percent BETWEEN 0 AND 100),
+    status TEXT NOT NULL DEFAULT 'online'
+      CHECK (status IN ('online','maintenance','offline')),
+    updated_at TEXT NOT NULL,
+    UNIQUE (province_id, unit_code)
+  );
+  CREATE INDEX IF NOT EXISTS idx_power_generation_units_province
+    ON power_generation_units(province_id, status);
+
+  CREATE TABLE IF NOT EXISTS power_grid_events (
+    id TEXT PRIMARY KEY,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    circuit_code TEXT NOT NULL DEFAULT '',
+    previous_available INTEGER NOT NULL CHECK (previous_available IN (0,1)),
+    current_available INTEGER NOT NULL CHECK (current_available IN (0,1)),
+    mode TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'simulation'
+      CHECK (source IN ('admin','schedule','dispatch')),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_power_grid_events_locality
+    ON power_grid_events(province_id, locality_id, created_at);
+`);
+
 // Reference measurements calibrate the province-wide mobile network simulation.
 // Keep source metadata alongside the values so the game never presents these
 // user-initiated samples as a guaranteed or real-time connection speed.
