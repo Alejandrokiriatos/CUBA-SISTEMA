@@ -2247,6 +2247,49 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(housingWaterBeforeFailure.json().services.water.available, true);
   assert.equal(housingWaterBeforeFailure.json().services.water.status, "stable");
 
+  const configureHouseholdMeter = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/household-meter",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      characterId: generatorTechnicianId,
+      dailyAllocationM3: 0.5
+    }
+  });
+  assert.equal(configureHouseholdMeter.statusCode, 200, configureHouseholdMeter.body);
+  db.prepare("UPDATE housing_water_meters SET last_reading_at = ? WHERE character_id = ?")
+    .run(new Date(Date.now() - 24 * 60 * 60_000).toISOString(), generatorTechnicianId);
+  const householdWaterReading = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(householdWaterReading.statusCode, 200, householdWaterReading.body);
+  assert.ok(Math.abs(householdWaterReading.json().householdMeter.periodConsumptionM3 - 0.5) < 0.01);
+  assert.ok(Math.abs(householdWaterReading.json().householdMeter.cumulativeConsumptionM3 - 0.5) < 0.01);
+  const savedHouseholdReading = db.prepare("SELECT COUNT(*) AS count FROM housing_water_meter_readings WHERE character_id = ?")
+    .get(generatorTechnicianId) as { count: number };
+  assert.equal(savedHouseholdReading.count, 1);
+
+  const disconnectHouseholdWater = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/residence-connection",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: { characterId: generatorTechnicianId, connected: false }
+  });
+  assert.equal(disconnectHouseholdWater.statusCode, 200, disconnectHouseholdWater.body);
+  const disconnectedHouseholdWater = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(disconnectedHouseholdWater.json().residenceConnected, false);
+  assert.equal(disconnectedHouseholdWater.json().waterAvailable, false);
+  assert.equal(disconnectedHouseholdWater.json().network.waterAvailable, true);
+
+  const reconnectHouseholdWater = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/residence-connection",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: { characterId: generatorTechnicianId, connected: true }
+  });
+  assert.equal(reconnectHouseholdWater.statusCode, 200, reconnectHouseholdWater.body);
+  const reconnectedHouseholdWater = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(reconnectedHouseholdWater.json().residenceConnected, true);
+  assert.equal(reconnectedHouseholdWater.json().waterAvailable, true);
+
   const generatorFailure = await app.inject({
     method: "POST",
     url: "/api/admin/power-grid/generation-unit/failure",
