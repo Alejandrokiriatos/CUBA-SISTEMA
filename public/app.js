@@ -199,7 +199,10 @@ $$(".nav-button[data-screen]").forEach((button) => {
     else button.removeAttribute("aria-current");
   });
   if (name === "transport") loadFleetPanel();
-  if (name === "services") loadTelecom();
+  if (name === "services") {
+    loadTelecom();
+    loadPublicEnterprises();
+  }
   if (name === "housing") loadHousing();
   if (name === "chat") loadContacts();
   if (name === "notifications") loadNotifications();
@@ -398,6 +401,108 @@ async function loadTelecom() {
 }
 
 $("#refresh-telecom")?.addEventListener("click", loadTelecom);
+
+let publicEnterpriseState = null;
+
+const PUBLIC_ENTERPRISE_STATUS_LABELS = {
+  operational: "Operativa",
+  strained: "Con dificultades",
+  limited: "Funcionamiento limitado",
+  critical: "Operación crítica",
+  stopped: "Paralizada"
+};
+
+function renderPublicEnterpriseCards(companies, container) {
+  container.replaceChildren();
+  if (!companies?.length) {
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = "No hay datos de operación para las empresas públicas de esta localidad.";
+    container.append(empty);
+    return;
+  }
+
+  for (const company of companies) {
+    const operation = company.operation;
+    const card = document.createElement("article");
+    card.className = "public-enterprise-card";
+    const top = document.createElement("div");
+    top.className = "public-enterprise-top";
+    const copy = document.createElement("div");
+    copy.className = "public-enterprise-copy";
+    const sector = document.createElement("small");
+    sector.textContent = company.sector || "SERVICIO PÚBLICO";
+    const name = document.createElement("strong");
+    name.textContent = company.name;
+    copy.append(sector, name);
+    const badge = document.createElement("span");
+    badge.className = "public-enterprise-status " + (operation?.status || "unknown");
+    badge.textContent = operation?.statusLabel || "Sin datos";
+    top.append(copy, badge);
+
+    const summary = document.createElement("p");
+    summary.className = "public-enterprise-impact";
+    summary.textContent = operation?.impactSummary || company.serviceImpact || company.description || "";
+
+    const meter = document.createElement("div");
+    meter.className = "public-enterprise-meter";
+    const fill = document.createElement("span");
+    const percent = Math.max(0, Math.min(100, Number(operation?.operatingPercent) || 0));
+    fill.style.width = percent + "%";
+    meter.append(fill);
+
+    const meta = document.createElement("div");
+    meta.className = "public-enterprise-meta";
+    const capacity = document.createElement("strong");
+    capacity.textContent = operation ? percent + "% de capacidad operativa simulada" : "Capacidad sin calcular";
+    meta.append(capacity);
+
+    card.append(top, summary, meter, meta);
+    const restrictions = operation?.activeRestrictions || [];
+    if (restrictions.length) {
+      const list = document.createElement("ul");
+      list.className = "public-enterprise-restrictions";
+      for (const restriction of restrictions) {
+        const item = document.createElement("li");
+        item.textContent = restriction;
+        list.append(item);
+      }
+      card.append(list);
+    }
+    container.append(card);
+  }
+}
+
+async function loadPublicEnterprises() {
+  const list = $("#public-enterprise-list");
+  if (!list) return null;
+  const feedback = $("#public-enterprise-feedback");
+  feedback.textContent = "";
+  try {
+    const data = await api("/api/world/public-enterprises");
+    publicEnterpriseState = data;
+    renderPublicEnterpriseCards(data.companies, list);
+    if (data.inTransit) {
+      feedback.textContent = "Estás viajando: el estado mostrado corresponde a tu última ubicación guardada hasta completar el trayecto.";
+    } else {
+      const electricity = data.utilities?.electricityAvailable ? "corriente disponible" : "apagón";
+      const network = data.utilities?.mobileNetworkAvailable
+        ? (data.utilities.networkStatus || "Internet disponible") : "Internet sin señal";
+      feedback.textContent = "Estado compartido de " + electricity + " y " + network + " en esta localidad.";
+    }
+    return data;
+  } catch (error) {
+    list.replaceChildren();
+    const empty = document.createElement("p");
+    empty.className = "presence-empty";
+    empty.textContent = error.message || "No se pudo consultar el funcionamiento de las empresas estatales.";
+    list.append(empty);
+    feedback.textContent = empty.textContent;
+    return null;
+  }
+}
+
+$("#refresh-public-enterprises")?.addEventListener("click", loadPublicEnterprises);
 
 const HOUSING_TENURE_LABELS = {
   assigned: "RESIDENCIA ASIGNADA",
@@ -2120,6 +2225,27 @@ function renderJobs() {
     location.textContent = company.location;
     header.append(location);
     card.append(header);
+
+    const operation = company.operation;
+    if (operation) {
+      const operationRow = document.createElement("div");
+      operationRow.className = "job-enterprise-operation";
+      const label = document.createElement("span");
+      label.textContent = operation.statusLabel + " · " + operation.operatingPercent + "%";
+      const meter = document.createElement("div");
+      meter.className = "public-enterprise-meter";
+      const fill = document.createElement("span");
+      fill.style.width = Math.max(0, Math.min(100, operation.operatingPercent)) + "%";
+      meter.append(fill);
+      operationRow.append(label, meter);
+      card.append(operationRow);
+      if (operation.activeRestrictions?.length) {
+        const restriction = document.createElement("small");
+        restriction.className = "job-enterprise-restriction";
+        restriction.textContent = operation.activeRestrictions.join(" ");
+        card.append(restriction);
+      }
+    }
 
     const impact = document.createElement("p");
     impact.className = "job-service-impact";
