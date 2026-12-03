@@ -246,6 +246,60 @@ const REGION_NAMES = {
   oriente: "Oriente"
 };
 
+// Posiciones ilustrativas para las provincias sobre la carta 2D del archipiélago.
+// Son puntos de navegación de interfaz, no coordenadas cartográficas oficiales.
+const MAP_MARKER_POSITIONS = {
+  "pinar-del-rio": [12, 49],
+  "artemisa": [23, 49],
+  "la-habana": [30, 52],
+  "mayabeque": [36, 55],
+  "matanzas": [44, 56],
+  "villa-clara": [54, 59],
+  "cienfuegos": [56, 65],
+  "sancti-spiritus": [62, 62],
+  "ciego-de-avila": [68, 64],
+  "camaguey": [75, 66],
+  "las-tunas": [81, 66],
+  "granma": [84, 73],
+  "holguin": [88, 68],
+  "santiago-de-cuba": [92, 75],
+  "guantanamo": [96, 75],
+  "isla-de-la-juventud": [20, 78]
+};
+
+function renderMapMarkers() {
+  const layer = $("#map-markers");
+  if (!layer) return;
+  layer.replaceChildren();
+
+  worldCatalog.forEach((province) => {
+    const position = MAP_MARKER_POSITIONS[province.id];
+    if (!position) return;
+    const selected = $("#province-select").value === province.id;
+    const marker = document.createElement("button");
+    marker.type = "button";
+    marker.className = "map-marker" + (selected ? " selected" : "");
+    marker.style.left = position[0] + "%";
+    marker.style.top = position[1] + "%";
+    marker.setAttribute("aria-label", "Seleccionar " + province.name);
+    marker.setAttribute("aria-pressed", String(selected));
+    marker.title = province.name;
+    const dot = document.createElement("span");
+    dot.className = "map-marker-dot";
+    const name = document.createElement("span");
+    name.className = "map-marker-name";
+    name.textContent = province.name;
+    marker.append(dot, name);
+    marker.addEventListener("click", () => {
+      $("#province-select").value = province.id;
+      activeRegion = province.region;
+      renderLocalities();
+      renderProvinceNavigator();
+    });
+    layer.append(marker);
+  });
+}
+
 function renderProvinceNavigator() {
   const regions = ["occidente", "centro", "oriente"];
   const regionTabs = $("#region-tabs");
@@ -270,6 +324,7 @@ function renderProvinceNavigator() {
     regionTabs.append(button);
   }
 
+  renderMapMarkers();
   $("#province-count").textContent = worldCatalog.length + " territorios";
   const list = $("#province-list");
   list.replaceChildren();
