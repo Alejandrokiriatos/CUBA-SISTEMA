@@ -115,7 +115,7 @@ function updateCitizen(session) {
 }
 
 function initials(value) {
-  return String(value || "CS").trim().split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase() || "CS";
+  return String(value || "CD").trim().split(/\s+/).slice(0, 2).map((part) => part[0] || "").join("").toUpperCase() || "CD";
 }
 
 async function enterGame(session) {
