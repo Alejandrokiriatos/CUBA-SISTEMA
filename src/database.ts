@@ -323,6 +323,19 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_work_contributions_incident
     ON player_work_contributions(incident_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS player_notifications (
+    id TEXT PRIMARY KEY,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    category TEXT NOT NULL CHECK (category IN ('electricity', 'mobile_network')),
+    type TEXT NOT NULL CHECK (type IN ('service_outage', 'service_restored')),
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    read_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_player_notifications_inbox
+    ON player_notifications(character_id, read_at, created_at);
 `);
 
 
