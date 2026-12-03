@@ -441,6 +441,41 @@ async function loadPowerGrid() {
       : (power.outageReason || "El suministro está interrumpido.");
     reason.classList.toggle("is-outage", !power.electricityAvailable);
 
+    const national = data.nationalReference || {};
+    const observations = national.observations || [];
+    const latest = observations[0];
+    const formatMw = (value) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(value) + " MW";
+    if (latest) {
+      $("#national-power-date").textContent = latest.date;
+      $("#national-power-available").textContent = formatMw(latest.peakAvailableMw);
+      $("#national-power-demand").textContent = formatMw(latest.peakDemandMw);
+      $("#national-power-deficit").textContent = formatMw(latest.peakDeficitMw);
+      $("#national-power-affected").textContent = formatMw(latest.forecastAffectedMw);
+    } else {
+      $("#national-power-date").textContent = "Sin registros";
+      for (const id of ["national-power-available", "national-power-demand", "national-power-deficit", "national-power-affected"]) {
+        $("#" + id).textContent = "—";
+      }
+    }
+    const nationalHistory = $("#national-power-history");
+    nationalHistory.replaceChildren();
+    for (const observation of observations) {
+      const row = document.createElement("div");
+      row.className = "national-power-history-row";
+      const date = document.createElement("strong");
+      date.textContent = observation.date;
+      const detail = document.createElement("small");
+      detail.textContent = "Disponible " + formatMw(observation.peakAvailableMw)
+        + " · Demanda " + formatMw(observation.peakDemandMw)
+        + " · Afectación " + formatMw(observation.forecastAffectedMw);
+      row.append(date, detail);
+      nationalHistory.append(row);
+    }
+    const source = national.source;
+    $("#national-power-source").textContent = source
+      ? source.name + ". " + (latest?.sourceNote || "") + " " + source.caveat
+      : "No hay una observación nacional de referencia cargada.";
+
     const units = $("#power-grid-units");
     units.replaceChildren();
     if (!power.generationUnits?.length) {
