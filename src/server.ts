@@ -5764,6 +5764,31 @@ app.setNotFoundHandler((request, reply) => {
 });
 
 if (process.env.NODE_ENV !== "test") {
+  // Grid schedules run independently of citizen requests. The latest phase is
+  // also recalculated on login/heartbeat after a server restart.
+  const powerGridScheduler = setInterval(() => {
+    try {
+      const scheduledCircuits = db.prepare(`SELECT c.province_id, c.locality_id
+        FROM locality_power_circuits c
+        LEFT JOIN province_power_grid g ON g.province_id = c.province_id
+        WHERE c.is_enabled = 0
+          OR c.mode IN ('rotational', 'managed')
+          OR (c.mode = 'inherit' AND g.default_mode IN ('rotational', 'managed'))`)
+        .all() as { province_id: string; locality_id: string }[];
+      for (const circuit of scheduledCircuits) {
+        try {
+          syncLocalityPowerState(circuit.province_id, circuit.locality_id);
+        } catch (error) {
+          app.log.error({ error, provinceId: circuit.province_id, localityId: circuit.locality_id },
+            "No se pudo actualizar el circuito eléctrico programado");
+        }
+      }
+    } catch (error) {
+      app.log.error(error, "Falló el ciclo de despacho eléctrico");
+    }
+  }, 30_000);
+  powerGridScheduler.unref();
+
   try {
     await app.listen({ port: PORT, host: "0.0.0.0" });
   } catch (error) {
