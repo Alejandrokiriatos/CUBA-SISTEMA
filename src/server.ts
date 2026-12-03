@@ -816,9 +816,12 @@ app.post<{ Body: {
   if (current.electricity_available && !electricityAvailable) {
     db.prepare(`INSERT OR IGNORE INTO locality_service_incidents
       (id, province_id, locality_id, service_type, title, description, required_work, completed_work, status, created_at)
-      VALUES (?, ?, ?, 'electricity', ?, ?, 3, 0, 'open', ?)`)
-      .run(randomUUID(), provinceId, localityId, "Avería en la red eléctrica",
-        reason || "Interrupción del suministro eléctrico.", timestamp);
+      VALUES (?, ?, ?, 'electricity', ?, ?, ?, 0, 'open', ?)`)
+      .run(
+        randomUUID(), provinceId, localityId, "Avería en la red eléctrica",
+        reason || "Interrupción del suministro eléctrico.",
+        getPublicServiceRepairWorkRequirement(provinceId, localityId, "electricity"), timestamp
+      );
     notifyLocalityCharacters(provinceId, localityId, "electricity", "outage", reason, timestamp);
   } else if (!current.electricity_available && electricityAvailable) {
     db.prepare("UPDATE locality_service_incidents SET status = 'resolved', resolved_at = ? WHERE province_id = ? AND locality_id = ? AND service_type = 'electricity' AND status = 'open'")
@@ -836,9 +839,12 @@ app.post<{ Body: {
 
     db.prepare(`INSERT OR IGNORE INTO locality_service_incidents
       (id, province_id, locality_id, service_type, title, description, required_work, completed_work, status, created_at)
-      VALUES (?, ?, ?, 'mobile_network', ?, ?, 3, 0, 'open', ?)`)
-      .run(randomUUID(), provinceId, localityId, "Avería en la red móvil",
-        reason || "Interrupción de la conectividad móvil.", timestamp);
+      VALUES (?, ?, ?, 'mobile_network', ?, ?, ?, 0, 'open', ?)`)
+      .run(
+        randomUUID(), provinceId, localityId, "Avería en la red móvil",
+        reason || "Interrupción de la conectividad móvil.",
+        getPublicServiceRepairWorkRequirement(provinceId, localityId, "mobile_network"), timestamp
+      );
     notifyLocalityCharacters(provinceId, localityId, "mobile_network", "outage", reason, timestamp);
   } else if (!current.mobile_network_available && mobileNetworkAvailable) {
     db.prepare("UPDATE locality_service_incidents SET status = 'resolved', resolved_at = ? WHERE province_id = ? AND locality_id = ? AND service_type = 'mobile_network' AND status = 'open'")
@@ -1514,8 +1520,11 @@ function syncLocalityPowerState(provinceId: string, localityId: string) {
   if (previousAvailable && !nextAvailable) {
     db.prepare(`INSERT INTO locality_service_incidents
       (id, province_id, locality_id, service_type, title, description, required_work, completed_work, status, created_at)
-      VALUES (?, ?, ?, 'electricity', ?, ?, 3, 0, 'open', ?)`)
-      .run(randomUUID(), provinceId, localityId, "Corte eléctrico programado o despacho limitado", reason, timestamp);
+      VALUES (?, ?, ?, 'electricity', ?, ?, ?, 0, 'open', ?)`)
+      .run(
+        randomUUID(), provinceId, localityId, "Corte eléctrico programado o despacho limitado",
+        reason, getPublicServiceRepairWorkRequirement(provinceId, localityId, "electricity"), timestamp
+      );
     notifyLocalityCharacters(provinceId, localityId, "electricity", "outage", reason, timestamp);
   } else if (!previousAvailable && nextAvailable) {
     db.prepare(`UPDATE locality_service_incidents
