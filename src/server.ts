@@ -2393,9 +2393,17 @@ function settlePowerGenerationFuel(provinceId?: string) {
       WHERE unit_id = ?`)
       .run(settlement.fuelLiters, timestamp, timestamp, row.unit_id);
 
-    const wearApplies = row.status === "online" && row.fuel_quantity_liters > 0;
+    const operatingHours = row.status === "online" && row.fuel_quantity_liters > 0
+      ? Math.min(
+        settlement.elapsedHours,
+        row.consumption_liters_per_hour > 0
+          ? row.fuel_quantity_liters / row.consumption_liters_per_hour
+          : settlement.elapsedHours
+      )
+      : 0;
+    const wearApplies = operatingHours > 0;
     const conditionLoss = wearApplies
-      ? row.condition_wear_percent_per_hour * settlement.elapsedHours
+      ? row.condition_wear_percent_per_hour * operatingHours
       : 0;
     const conditionAfterWear = Math.max(0, row.condition_percent - conditionLoss);
     db.prepare("UPDATE power_generation_units SET fuel_percent = ?, condition_percent = ?, updated_at = ? WHERE id = ?")
