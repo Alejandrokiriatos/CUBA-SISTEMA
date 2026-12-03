@@ -1,57 +1,60 @@
-# Etapa 4 — despacho eléctrico provincial
+# Etapa 4 — infraestructura eléctrica nacional
 
-**Estado:** motor determinista conectado al cálculo de la red persistente.  
-**Alcance:** simulación del juego; no representa telemetría ni reparto real de la red cubana.
+**Estado:** despacho provincial integrado; combustible de generadores persistente.  
+**Alcance:** simulación jugable del país. Las cifras configurables no se presentan como telemetría real ni como reparto real de la red cubana.
 
-## Qué quedó implementado
+## Motor de generación y distribución
 
-- `src/power-grid-simulation.ts`: motor puro de generación y despacho en kW.
-- `src/power-grid-fuel.ts`: cálculo determinista del consumo de combustible por tanque y tiempo transcurrido.
-- Cálculo de generación disponible por unidad usando potencia nominal, disponibilidad, combustible, condición del equipo y estado operativo.
-- Despacho de circuitos por prioridad: primero los esenciales (prioridades 1 y 2 en el modelo), luego los demás.
-- Desempate determinista por identificador del circuito.
-- Respaldo local aplicado únicamente a la demanda que no cubra la generación asignada.
-- Resultado por circuito: generación asignada, respaldo utilizado, suministro total, porcentaje y estado (`normal`, `restricted`, `outage`).
-- Integración desde `getPowerGridSnapshot` en `src/server.ts` para el modo `managed`.
-- El motor utiliza los registros persistentes existentes en SQLite: `province_power_grid`, `locality_power_circuits` y `power_generation_units`.
-- Los circuitos con modo manual o rotativo explícito quedan fuera del fondo de despacho gestionado.
-- El snapshot devuelve además generación asignada, respaldo, suministro y déficit provincial para diagnóstico.
+- `src/power-grid-simulation.ts` calcula generación utilizable y distribuye kW entre circuitos.
+- Cada unidad aporta según capacidad, disponibilidad, combustible, condición técnica y estado operativo.
+- El servidor ordena circuitos esenciales primero y respeta prioridades administrativas.
+- El respaldo local solo cubre la parte restante de la demanda de su circuito.
+- Cada circuito devuelve generación asignada, respaldo usado, suministro total, porcentaje y estado.
+- Los cálculos son deterministas: los mismos datos producen el mismo despacho.
+- El motor está conectado a `getPowerGridSnapshot` en `src/server.ts`. Los modos manual y rotativo conservan su lógica propia; el modo gestionado utiliza el despacho compartido.
 
-## API administrativa existente
+## Combustible persistente de generadores
 
-Todas las rutas de administración requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-world-admin-token`.
+- `src/power-grid-fuel.ts` liquida el consumo por tiempo transcurrido.
+- SQLite guarda los tanques en `power_generation_fuel_profiles`.
+- Los repostajes y consumos se registran en `power_generation_fuel_events`.
+- La ruta protegida `POST /api/admin/power-grid/generation-fuel-profile` configura el tanque y puede transferir combustible desde el almacén de la Empresa Eléctrica.
+- El almacén se descuenta en la misma transacción que aumenta el tanque del generador.
+- Las claves idempotentes evitan que repetir una solicitud de repostaje vuelva a descontar y acreditar el mismo combustible.
+- Los generadores en línea consumen litros por hora. Los que están fuera de servicio o en mantenimiento no consumen.
+- Un ciclo del servidor liquida los tanques cada 30 segundos, aunque no haya jugadores conectados. Al volver de una parada, el cálculo recupera hasta siete días y nunca consume más combustible del disponible.
+- El porcentaje de combustible usado en el cálculo de generación se deriva del tanque persistente cuando hay un perfil configurado.
 
-- `GET /api/admin/power-grid/state?provinceId=...`: consulta estado provincial, circuitos, unidades y capacidad operativa de empresas públicas.
-- `POST /api/admin/power-grid/province`: configura modo provincial y parámetros de simulación.
-- `POST /api/admin/power-grid/circuit`: configura circuito, prioridad, demanda, respaldo y modo.
-- `POST /api/admin/power-grid/generation-unit`: registra o actualiza una unidad generadora.
+## API administrativa
 
-Los ciudadanos consultan su estado local mediante `GET /api/world/power`. Los cambios de disponibilidad resultantes se guardan en `locality_infrastructure`, generan eventos e incidencias, desconectan cargadores domésticos cuando corresponde y actualizan la operación de las empresas públicas.
+Todas las rutas requieren `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`.
 
-## Reglas de cálculo
+| Ruta | Función |
+|---|---|
+| `GET /api/admin/power-grid/state?provinceId=...` | Consulta red provincial, circuitos, unidades, tanques y operación de empresas públicas. |
+| `POST /api/admin/power-grid/province` | Configura el modo y los parámetros provinciales. |
+| `POST /api/admin/power-grid/circuit` | Configura circuito, demanda, prioridad, respaldo y modo. |
+| `POST /api/admin/power-grid/generation-unit` | Registra o actualiza una unidad generadora. |
+| `POST /api/admin/power-grid/generation-fuel-profile` | Configura tanque, consumo horario y repostaje desde el almacén estatal. |
 
-1. La generación utilizable de cada unidad es su capacidad en kW multiplicada por disponibilidad, combustible y condición técnica.
-2. Las unidades fuera de servicio no aportan generación.
-3. Se atienden primero los circuitos esenciales.
-4. Dentro de cada grupo, la prioridad más alta del motor precede a la siguiente; el servidor traduce la escala administrativa 1–5 para conservar la regla de que 1 es la prioridad más alta.
-5. El respaldo de cada circuito solo cubre la parte restante de su propia demanda; no se cuenta como generación nacional.
-6. La capacidad no utilizada por un circuito pasa al siguiente.
-7. Los mismos datos producen los mismos resultados; no se usa aleatoriedad en el reparto.
+Los ciudadanos consultan el resultado local mediante `GET /api/world/power`. Cuando cambia la disponibilidad, el servidor actualiza `locality_infrastructure`, registra eventos e incidencias, desconecta cargadores domésticos si hay apagón y recalcula las operaciones de las empresas públicas afectadas.
 
 ## Pruebas añadidas
 
-`tests/power-grid-simulation.test.ts` cubre disponibilidad, combustible, condición, unidades fuera de servicio, prioridad esencial, desempate, respaldo y entradas inválidas.
+- `tests/power-grid-simulation.test.ts`: unidades, combustible, condición, prioridad esencial, desempate, respaldo y entradas inválidas.
+- `tests/power-grid-fuel.test.ts`: consumo por tiempo, unidad apagada, tanque vacío, límite de recuperación y marcas temporales futuras.
+- `tests/server.integration.test.ts`: transferencia de combustible, repetición idempotente, saldo del almacén y consumo del tanque.
 
-Las pruebas deben ejecutarse localmente con `npm test` y el proyecto debe superar `npm run typecheck`. No se ha ejecutado GitHub Actions para evitar consumir cuota de CI.
+Se hizo una comprobación local aislada de compilación estricta y aserciones para los dos módulos puros de cálculo. **No se ha ejecutado el conjunto completo del repositorio** (`npm test` ni `npm run typecheck`). Tampoco se inició GitHub Actions para no consumir cuota de CI.
 
-## Limitaciones que permanecen
+## Límites actuales
 
-- Los valores por central, demanda, circuito y prioridad son parámetros de simulación configurables.
-- Las fuentes públicas nacionales y provinciales no permiten deducir la asignación exacta de MW a cada barrio o circuito.
-- La asignación actual es determinista, no un flujo físico de electrones ni una simulación de ingeniería de red.
-- Falta ampliar el sistema con combustible como inventario consumible en el tiempo, mantenimientos programados, averías de unidades, almacenamiento y respaldo compartido.
-- La conexión con agua y saneamiento todavía está pendiente.
+- La capacidad, demanda, prioridad y consumo horario de combustible son parámetros configurables de simulación.
+- Los datos públicos disponibles no permiten inferir la asignación exacta de generación por vivienda, barrio o circuito.
+- El repostaje ya mueve combustible desde el almacén al tanque, pero todavía no existen camiones cisterna, rutas, depósitos intermedios ni órdenes automáticas de suministro.
+- Faltan mantenimiento programado y averías temporizadas de centrales, almacenamiento eléctrico compartido, respaldo doméstico y medición individual por contador.
+- Falta extender los efectos eléctricos a bombeo de agua, refrigeración, antenas y transporte.
 
-## Próximo bloque
+## Siguiente bloque de la etapa 4
 
-Conectar el combustible de las unidades a inventarios y órdenes de abastecimiento de las empresas públicas. Después extender los efectos de electricidad a bombeo de agua, refrigeración, antenas y transporte.
+Construir la logística de combustible: órdenes de suministro, flota cisterna, capacidad de carga, rutas, tiempos de entrega, descarga en depósitos y reposición verificable del almacén. Después conectaremos las afectaciones eléctricas con agua, telecomunicaciones y comercios.
