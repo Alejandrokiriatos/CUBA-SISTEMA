@@ -66,7 +66,14 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - Las órdenes aparecen en el sistema de empleo y requieren turno activo, materiales del almacén estatal y aportaciones de trabajo.
 - Al completar la reparación se recupera la condición anterior a la avería, se restablece el estado operativo anterior y se recalcula la electricidad local.
 - Las averías, el estado y la orden asociada quedan guardados en SQLite y se consultan desde el panel administrativo.
-- Los cambios de disponibilidad se reflejan en `locality_infrastructure`, crean eventos/incidencias y afectan cargadores y empresas públicas.
+- El agua se simula por localidad con depósitos, fuente, demanda diaria, bombas, respaldo eléctrico y condición de tuberías.
+- Los apagones detienen el bombeo principal; el respaldo puede mantener una producción parcial y la reserva se consume mientras la localidad demanda agua.
+- Las transiciones de presión y disponibilidad quedan registradas en SQLite y se consultan en `GET /api/world/water`.
+- La pantalla de vivienda muestra disponibilidad, presión, volumen almacenado y contador doméstico.
+- Cada vivienda conserva su contador en SQLite; la asignación diaria por hogar es configurable, y el historial guarda consumo y presión en cada lectura.
+- La conexión o desconexión de acometidas y los límites de asignación se controlan mediante rutas administrativas protegidas.
+- La disponibilidad y presión del agua afectan además la capacidad operativa de las cuatro empresas públicas y agregan restricciones cuando hay apagón de acueducto.
+- Los cambios de electricidad se reflejan en `locality_infrastructure`, crean eventos/incidencias y afectan cargadores y empresas públicas.
 - API protegida para consultar los servicios de la localidad actual y API ciudadana para consultar el estado eléctrico provincial/local.
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
