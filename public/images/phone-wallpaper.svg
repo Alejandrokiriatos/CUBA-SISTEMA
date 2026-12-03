@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 820" role="img" aria-labelledby="title desc">
+<title id="title">Barrio tropical de CUBA: SISTEMA</title>
+<desc id="desc">Ilustración caricaturesca de una calle cubana junto al mar, con casas coloridas, palmeras, flores y un automóvil clásico.</desc>
+<defs>
+ <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#2988d4"/><stop offset=".48" stop-color="#f5a46f"/><stop offset="1" stop-color="#f6ce8c"/></linearGradient>
+ <linearGradient id="sea" x2="0" y2="1"><stop stop-color="#66d0ca"/><stop offset="1" stop-color="#287d83"/></linearGradient>
+ <linearGradient id="road" x2="0" y2="1"><stop stop-color="#9a7a65"/><stop offset="1" stop-color="#4f5261"/></linearGradient>
+ <linearGradient id="turquoise" x2="0" y2="1"><stop stop-color="#5be0d1"/><stop offset="1" stop-color="#218c91"/></linearGradient>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="8" stdDeviation="7" flood-color="#173c53" flood-opacity=".35"/></filter>
+ <pattern id="stars" width="70" height="90" patternUnits="userSpaceOnUse"><circle cx="12" cy="21" r="2" fill="#fff" opacity=".28"/><circle cx="55" cy="67" r="2.5" fill="#fff" opacity=".2"/></pattern>
+</defs>
+<rect width="480" height="820" fill="url(#sky)"/>
+<circle cx="368" cy="196" r="55" fill="#ffe2a5" opacity=".86"/>
+<path d="M0 335 70 282 130 315 215 250 280 300 360 236 480 300V480H0Z" fill="#607f66" opacity=".58"/>
+<path d="M0 398 80 350 150 375 232 318 300 366 397 311 480 360V530H0Z" fill="#315d57" opacity=".78"/>
+<rect y="445" width="480" height="170" fill="url(#sea)"/>
+<path d="M0 489q55-19 112 0t112 0 112 0 144 0M0 548q70-18 140 0t140 0 200 0" fill="none" stroke="#e0fff0" stroke-width="4" opacity=".34"/>
+<!-- town skyline -->
+<g filter="url(#shadow)" stroke="#654c48" stroke-width="5" stroke-linejoin="round">
+ <g transform="translate(-18 300)">
+  <path d="M0 105 0 24 95 -4 190 26V230H0Z" fill="#f3bf70"/>
+  <path d="M-8 26 96 -29 199 23 189 42 95 5 0 45Z" fill="#b85d4d"/>
+  <path d="M22 76h35v64H22zM88 61h39v62H88zM147 76h30v63h-30z" fill="#467e82"/>
+  <path d="M73 230v-80h48v80" fill="#7d493b"/>
+  <path d="M0 154h190" stroke="#f8dfa8" stroke-width="8"/>
+ </g>
+ <g transform="translate(300 324)">
+  <path d="M0 100V24L82 -7 166 24V210H0Z" fill="#e58e71"/>
+  <path d="M-8 24 82 -37 175 22 164 44 82 0 0 44Z" fill="#8d554d"/>
+  <path d="M19 72h31v61H19zM70 56h32v61H70zM123 73h27v60h-27z" fill="#4a8790"/>
+  <path d="M65 210v-75h43v75" fill="#633e3b"/>
+  <path d="M0 145h166" stroke="#f5d6a0" stroke-width="8"/>
+ </g>
+ <g transform="translate(138 385)">
+  <path d="M0 76V4L82 -28 165 3V152H0Z" fill="#efd5a1"/>
+  <path d="M-7 5 82 -54 173 4 163 23 82 -15 0 25Z" fill="#9e5747"/>
+  <path d="M20 50h32v50H20zM70 34h30v52H70zM120 51h26v48h-26z" fill="#4d8181"/>
+  <path d="M65 152V94h40v58" fill="#74483b"/>
+ </g>
+</g>
+<!-- Cuban flag -->
+<g transform="translate(54 365)" filter="url(#shadow)">
+ <path d="M0 0v134" stroke="#493f43" stroke-width="6"/>
+ <path d="M4 10 92 25 4 45Z" fill="#e54f52"/>
+ <path d="M4 10 92 25 4 45Z" fill="none" stroke="#fff4dd" stroke-width="2"/>
+ <path d="m22 27 9-3-7-7-1 8-7-2Z" fill="#fff5df"/>
+</g>
+<!-- palm trees -->
+<g fill="none" stroke-linecap="round">
+ <path d="M250 500Q234 385 270 285" stroke="#79533c" stroke-width="14"/>
+ <path d="M270 286q-78-63-126-36M270 286q-42-99-9-143M270 286q21-99 94-118M270 286q83-62 125-24M270 286q93-3 123 48" stroke="#3b8054" stroke-width="17"/>
+ <path d="M405 497Q412 400 393 329" stroke="#79533c" stroke-width="12"/>
+ <path d="M393 329q-62-44-101-21M393 329q-38-77-15-117M393 329q23-80 80-91M393 329q62-42 91-5M393 329q77-2 86 39" stroke="#3b8054" stroke-width="14"/>
+</g>
+<!-- sidewalk and street -->
+<path d="M0 586 480 560V820H0Z" fill="#d9b17c"/>
+<path d="M0 655 480 627V820H0Z" fill="url(#road)"/>
+<path d="M22 736 459 710" fill="none" stroke="#f6d69d" stroke-width="4" stroke-dasharray="30 25"/>
+<!-- planters + flowers -->
+<g filter="url(#shadow)">
+ <path d="M20 614h67l-9 58H29Z" fill="#d67b55" stroke="#754c3b" stroke-width="4"/>
+ <path d="M27 614q26-66 45 0M42 614q-20-45-37-47M53 614q11-68 48-72" fill="none" stroke="#398459" stroke-width="8" stroke-linecap="round"/>
+ <g fill="#ef6b9b"><circle cx="39" cy="545" r="10"/><circle cx="57" cy="535" r="11"/><circle cx="75" cy="548" r="9"/><circle cx="30" cy="558" r="7"/></g>
+</g>
+<!-- classic car -->
+<g transform="translate(180 652)" filter="url(#shadow)" stroke="#234a58" stroke-width="6" stroke-linejoin="round">
+ <path d="M0 53 20 20 62 3h83l44 30 19 29v34H0Z" fill="url(#turquoise)"/>
+ <path d="M65 5 53 43h112l-26-38Z" fill="#bce9e4"/>
+ <path d="M80 9v32M20 54h186" stroke="#baf4e5" stroke-width="5"/>
+ <circle cx="42" cy="105" r="20" fill="#293d4d"/><circle cx="166" cy="105" r="20" fill="#293d4d"/>
+ <circle cx="42" cy="105" r="8" fill="#c6d9cd"/><circle cx="166" cy="105" r="8" fill="#c6d9cd"/>
+ <rect x="4" y="58" width="15" height="13" rx="5" fill="#fff0b3" stroke="none"/>
+ <rect x="190" y="58" width="13" height="13" rx="5" fill="#e56d59" stroke="none"/>
+</g>
+<!-- floating clouds -->
+<g fill="#fff6e8" opacity=".78"><path d="M56 126q8-30 37-30 24 0 35 23 26-4 31 22H47q-17-2-12-19 4-13 21-13Z"/><path d="M290 90q6-23 27-23 18 0 27 18 20-4 26 18h-99q-15-2-10-15 4-10 15-10Z"/></g>
+<rect width="480" height="820" fill="url(#stars)" opacity=".55"/>
+</svg>
