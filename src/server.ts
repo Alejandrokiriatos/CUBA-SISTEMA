@@ -5095,7 +5095,8 @@ app.get("/api/jobs/tasks", async (request, reply) => {
     }[];
 
   const maintenanceRows = db.prepare(`SELECT id, company_id, job_id, title, description, priority,
-      required_work, completed_work, fuel_units_per_work, spare_parts_units_per_work, created_at
+      required_work, completed_work, fuel_units_per_work, spare_parts_units_per_work, created_at,
+      generator_unit_id, power_generation_incident_id
     FROM public_enterprise_maintenance_orders
     WHERE province_id = ? AND locality_id = ? AND source_incident_id IS NULL
       AND status IN ('open','in_progress')
@@ -5105,6 +5106,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       id: string; company_id: string; job_id: string; title: string; description: string;
       priority: string; required_work: number; completed_work: number;
       fuel_units_per_work: number; spare_parts_units_per_work: number; created_at: string;
+      generator_unit_id: string | null; power_generation_incident_id: string | null;
     }[];
   const maintenanceOrders = maintenanceRows.map((order) => {
     const usedByIncident = shift
@@ -5132,6 +5134,8 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       progressPercent: Math.min(100, Math.round(order.completed_work / order.required_work * 100)),
       fuelUnitsPerWork: order.fuel_units_per_work,
       sparePartsUnitsPerWork: order.spare_parts_units_per_work,
+      generatorUnitId: order.generator_unit_id,
+      powerGenerationIncidentId: order.power_generation_incident_id,
       canContribute, reason, createdAt: order.created_at
     };
   });
@@ -5211,6 +5215,7 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
       id: string; company_id: string; province_id: string; locality_id: string; job_id: string;
       title: string; required_work: number; completed_work: number;
       fuel_units_per_work: number; spare_parts_units_per_work: number;
+      generator_unit_id: string | null; power_generation_incident_id: string | null;
     } | undefined;
   if (!order) return reply.code(404).send({ error: "La orden no está disponible." });
   if (employment.company_id !== order.company_id || employment.job_id !== order.job_id
