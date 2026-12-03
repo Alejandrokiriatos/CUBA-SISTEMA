@@ -239,35 +239,6 @@ db.exec(`
     ON province_power_observations(province_id, date DESC);
 `);
 
-// Daily provincial reports collected from each local Empresa Eléctrica.
-// These records are source observations, not a circuit-by-circuit live status.
-db.exec(`
-  CREATE TABLE IF NOT EXISTS province_power_observations (
-    province_id TEXT NOT NULL,
-    report_date TEXT NOT NULL,
-    province_name TEXT NOT NULL,
-    source_name TEXT NOT NULL DEFAULT '',
-    max_outage_mw REAL,
-    max_outage_time TEXT,
-    latest_outage_mw REAL,
-    latest_outage_time TEXT,
-    latest_served_mw REAL,
-    latest_served_time TEXT,
-    service_hours_min REAL,
-    service_hours_max REAL,
-    circuits_affected INTEGER,
-    average_outage TEXT,
-    longest_outage_circuit TEXT,
-    longest_outage_duration TEXT,
-    highlights TEXT NOT NULL DEFAULT '',
-    source_posts TEXT NOT NULL DEFAULT '',
-    imported_at TEXT NOT NULL,
-    PRIMARY KEY (province_id, report_date)
-  );
-  CREATE INDEX IF NOT EXISTS idx_province_power_observations_date
-    ON province_power_observations(province_id, report_date DESC);
-`);
-
 // Provincial electric generation, dispatch and locality feeder circuits.
 // Values are gameplay grid inputs unless explicitly sourced later; they must not
 // be presented as current real-world MW telemetry.
