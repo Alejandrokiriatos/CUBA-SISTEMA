@@ -182,6 +182,20 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(bulletinDuringOutage.json().events[0].category, "mobile_network");
   assert.equal(bulletinDuringOutage.json().events[0].status, "open");
 
+  const aliceAlerts = await request("GET", "/api/notifications", alice.cookie);
+  const bobAlerts = await request("GET", "/api/notifications", bob.cookie);
+  assert.equal(aliceAlerts.statusCode, 200);
+  assert.equal(aliceAlerts.json().unreadCount, 1);
+  assert.equal(aliceAlerts.json().notifications[0].type, "service_outage");
+  assert.equal(bobAlerts.json().unreadCount, 1, "Every citizen in the affected locality receives the outage notice.");
+  const markAliceAlertRead = await request(
+    "POST",
+    "/api/notifications/" + aliceAlerts.json().notifications[0].id + "/read",
+    alice.cookie
+  );
+  assert.equal(markAliceAlertRead.statusCode, 200);
+  assert.equal((await request("GET", "/api/notifications", alice.cookie)).json().unreadCount, 0);
+
   const blockedMessage = await request("POST", "/api/messages", alice.cookie, {
     recipientId: bob.session.character.id,
     text: "Este mensaje debe esperar a que vuelva la red."
@@ -206,6 +220,12 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(bulletinAfterRestore.json().activeCount, 0);
   assert.equal(bulletinAfterRestore.json().events[0].status, "resolved");
   assert.equal(bulletinAfterRestore.json().events[0].title, "Red móvil restablecida");
+  const aliceAlertsAfterRestore = await request("GET", "/api/notifications", alice.cookie);
+  assert.equal(aliceAlertsAfterRestore.json().unreadCount, 1);
+  assert.equal(aliceAlertsAfterRestore.json().notifications[0].type, "service_restored");
+  const markAllAliceAlertsRead = await request("POST", "/api/notifications/read-all", alice.cookie);
+  assert.equal(markAllAliceAlertsRead.statusCode, 200);
+  assert.equal((await request("GET", "/api/notifications", alice.cookie)).json().unreadCount, 0);
 
   const report = await request("POST", "/api/reports", alice.cookie, {
     reportedCharacterId: bob.session.character.id,
