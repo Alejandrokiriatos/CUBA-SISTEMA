@@ -10,6 +10,7 @@ import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { registerFleetRoutes } from "./fleet.js";
+import { calculateMessageSendDelayMs, calculateTelecomQualityScore, TELECOM_OBSERVATION_SOURCE } from "./telecom-data.js";
 
 const app = Fastify({ logger: true, bodyLimit: 16_384 });
 const PORT = Number(process.env.PORT ?? 3000);
@@ -509,6 +510,138 @@ function getLocalityInfrastructure(provinceId: string, localityId: string): Loca
   }
   if (!row) throw new Error("No se pudo consultar la infraestructura de la localidad.");
   return row;
+}
+
+type ProvinceTelecomObservationRow = {
+  province_id: string;
+  download_mbps: number;
+  upload_mbps: number;
+  latency_ms: number;
+  sample_count: number;
+  source_name: string;
+  source_url: string;
+  measurement_window_hours: number;
+  measurement_time_note: string;
+  imported_at: string;
+};
+
+function getProvinceTelecomObservation(provinceId: string): ProvinceTelecomObservationRow | null {
+  return db.prepare("SELECT * FROM province_telecom_observations WHERE province_id = ?")
+    .get(provinceId) as ProvinceTelecomObservationRow | undefined ?? null;
+}
+
+function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
+  const observation = getProvinceTelecomObservation(provinceId);
+  const infrastructure = getLocalityInfrastructure(provinceId, localityId);
+  if (!observation) {
+    return {
+      available: Boolean(infrastructure.mobile_network_available),
+      status: infrastructure.mobile_network_available ? "Sin mediciones" : "Sin conexión",
+      qualityScore: null,
+      downloadMbps: null,
+      uploadMbps: null,
+      latencyMs: null,
+      sampleCount: 0,
+      powerAffected: !Boolean(infrastructure.electricity_available),
+      source: TELECOM_OBSERVATION_SOURCE.name,
+      sourceUrl: TELECOM_OBSERVATION_SOURCE.url,
+      measurementWindowHours: TELECOM_OBSERVATION_SOURCE.windowHours,
+      measurementTimeNote: TELECOM_OBSERVATION_SOURCE.timestampNote
+    };
+  }
+
+  const measuredScore = calculateTelecomQualityScore({
+    provinceId,
+    downloadMbps: observation.download_mbps,
+    uploadMbps: observation.upload_mbps,
+    latencyMs: observation.latency_ms,
+    sampleCount: observation.sample_count
+  });
+  const powerAffected = !Boolean(infrastructure.electricity_available);
+  const qualityScore = powerAffected ? Math.round(measuredScore * 0.82) : measuredScore;
+  const available = Boolean(infrastructure.mobile_network_available);
+  const status = !available ? "Sin conexión"
+    : powerAffected ? "Degradada por apagón"
+      : qualityScore < 30 ? "Muy lenta"
+        : qualityScore < 55 ? "Lenta"
+          : qualityScore < 75 ? "Regular"
+            : "Estable";
+
+  return {
+    available,
+    status,
+    qualityScore,
+    downloadMbps: observation.download_mbps,
+    uploadMbps: observation.upload_mbps,
+    latencyMs: observation.latency_ms,
+    sampleCount: observation.sample_count,
+    powerAffected,
+    source: observation.source_name,
+    sourceUrl: observation.source_url,
+    measurementWindowHours: observation.measurement_window_hours,
+    measurementTimeNote: observation.measurement_time_note
+  };
+}
+
+function processMessageOutbox(characterId: string) {
+  const travel = refreshTravel(characterId);
+  if (travel.status === "in_transit") return { queued: 0, sending: 0, sent: 0 };
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(characterId) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return { queued: 0, sending: 0, sent: 0 };
+
+  const infrastructure = getLocalityInfrastructure(character.province_id, character.locality_id);
+  if (!infrastructure.mobile_network_available) {
+    const counts = db.prepare(`SELECT
+        SUM(CASE WHEN send_status = 'queued' THEN 1 ELSE 0 END) AS queued,
+        SUM(CASE WHEN send_status = 'sending' THEN 1 ELSE 0 END) AS sending
+      FROM player_messages WHERE sender_character_id = ? AND delivered_at IS NULL`)
+      .get(characterId) as { queued: number | null; sending: number | null };
+    return { queued: counts.queued ?? 0, sending: counts.sending ?? 0, sent: 0 };
+  }
+
+  const observation = getProvinceTelecomObservation(character.province_id);
+  if (!observation) return { queued: 0, sending: 0, sent: 0 };
+  const measured = {
+    provinceId: character.province_id,
+    downloadMbps: observation.download_mbps,
+    uploadMbps: observation.upload_mbps,
+    latencyMs: observation.latency_ms,
+    sampleCount: observation.sample_count
+  };
+  const powerPenalty = infrastructure.electricity_available ? 1 : 1.45;
+  const queue = db.prepare(`SELECT id FROM player_messages
+    WHERE sender_character_id = ? AND send_status = 'queued'
+    ORDER BY sent_at ASC LIMIT 40`)
+    .all(characterId) as { id: string }[];
+  const timestamp = now();
+
+  for (const message of queue) {
+    const delayMs = Math.round(calculateMessageSendDelayMs(measured) * powerPenalty);
+    const sendAfter = new Date(Date.now() + delayMs).toISOString();
+    db.prepare(`UPDATE player_messages
+      SET send_status = 'sending', send_after = ?, send_delay_ms = ?
+      WHERE id = ? AND send_status = 'queued'`)
+      .run(sendAfter, delayMs, message.id);
+  }
+
+  db.prepare(`UPDATE player_messages
+    SET send_status = 'sent'
+    WHERE sender_character_id = ? AND send_status = 'sending'
+      AND send_after IS NOT NULL AND send_after <= ?`)
+    .run(characterId, timestamp);
+
+  const counts = db.prepare(`SELECT
+      SUM(CASE WHEN send_status = 'queued' THEN 1 ELSE 0 END) AS queued,
+      SUM(CASE WHEN send_status = 'sending' THEN 1 ELSE 0 END) AS sending,
+      SUM(CASE WHEN send_status = 'sent' AND delivered_at IS NULL THEN 1 ELSE 0 END) AS sent
+    FROM player_messages WHERE sender_character_id = ?`)
+    .get(characterId) as { queued: number | null; sending: number | null; sent: number | null };
+  return {
+    queued: counts.queued ?? 0,
+    sending: counts.sending ?? 0,
+    sent: counts.sent ?? 0
+  };
 }
 
 const LOCAL_ATM_LOCATIONS = [
