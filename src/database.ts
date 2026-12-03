@@ -85,7 +85,63 @@ db.exec(`
 `);
 
 
-// Initial home charger. Later stages will add public charging stations and grid outages.
+// Each citizen has one persistent primary residence. Location changes are
+// recorded as moves instead of silently changing the character's physical position.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS housing_residences (
+    id TEXT PRIMARY KEY,
+    character_id TEXT NOT NULL UNIQUE REFERENCES characters(id) ON DELETE CASCADE,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    neighborhood TEXT NOT NULL DEFAULT 'Zona inicial',
+    street_name TEXT NOT NULL DEFAULT 'Dirección pendiente',
+    street_number TEXT NOT NULL DEFAULT 'S/N',
+    building_name TEXT NOT NULL DEFAULT '',
+    apartment TEXT NOT NULL DEFAULT '1',
+    dwelling_type TEXT NOT NULL DEFAULT 'apartment'
+      CHECK (dwelling_type IN ('apartment','house','room')),
+    tenure_type TEXT NOT NULL DEFAULT 'assigned'
+      CHECK (tenure_type IN ('assigned','owned','rented','family')),
+    power_meter_id TEXT NOT NULL UNIQUE,
+    water_connected INTEGER NOT NULL DEFAULT 1 CHECK (water_connected IN (0,1)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_housing_residence_location
+    ON housing_residences(province_id, locality_id);
+
+  CREATE TABLE IF NOT EXISTS housing_residence_history (
+    id TEXT PRIMARY KEY,
+    residence_id TEXT NOT NULL REFERENCES housing_residences(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    from_province_id TEXT NOT NULL,
+    from_locality_id TEXT NOT NULL,
+    from_address TEXT NOT NULL,
+    to_province_id TEXT NOT NULL,
+    to_locality_id TEXT NOT NULL,
+    to_address TEXT NOT NULL,
+    changed_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_housing_history_character
+    ON housing_residence_history(character_id, changed_at);
+`);
+
+db.exec(`
+  INSERT OR IGNORE INTO housing_residences
+    (id, character_id, province_id, locality_id, neighborhood, street_name,
+      street_number, building_name, apartment, dwelling_type, tenure_type,
+      power_meter_id, water_connected, created_at, updated_at)
+  SELECT
+    lower(hex(randomblob(16))), id, province_id, locality_id,
+    'Zona inicial', 'Dirección pendiente', 'S/N', '', '1',
+    'apartment', 'assigned', 'MTR-' || substr(lower(hex(randomblob(16))), 1, 12),
+    1, created_at, created_at
+  FROM characters;
+`);
+
+
+// Initial home charger. Its eligibility is checked against the citizen's
+// active housing_residences record, not a hard-coded starter locality.
 db.exec(`
   CREATE TABLE IF NOT EXISTS player_phone_charging (
     character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
