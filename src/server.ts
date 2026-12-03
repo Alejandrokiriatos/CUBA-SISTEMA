@@ -1280,8 +1280,18 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
     sampleCount: observation.sample_count
   });
   const powerAffected = !Boolean(infrastructure.electricity_available);
-  const qualityScore = powerAffected ? Math.round(measuredScore * 0.82) : measuredScore;
+  const baseQualityScore = powerAffected ? Math.round(measuredScore * 0.82) : measuredScore;
   const available = Boolean(infrastructure.mobile_network_available);
+  const telecomOperation = calculatePublicEnterpriseOperation("telecomunicaciones", {
+    electricityAvailable: Boolean(infrastructure.electricity_available),
+    mobileNetworkAvailable: available,
+    networkQualityScore: baseQualityScore
+  });
+  // A weakened public telecom operator adds congestion on top of measured provincial speed.
+  const telecomEfficiencyFactor = telecomOperation
+    ? 0.8 + telecomOperation.operatingPercent / 500
+    : 1;
+  const qualityScore = Math.round(baseQualityScore * telecomEfficiencyFactor);
   const status = !available ? "Sin conexión"
     : powerAffected ? "Degradada por apagón"
       : qualityScore < 30 ? "Muy lenta"
@@ -1303,6 +1313,23 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
     measurementWindowHours: observation.measurement_window_hours,
     measurementTimeNote: observation.measurement_time_note
   };
+}
+
+function getPublicServiceRepairWorkRequirement(
+  provinceId: string,
+  localityId: string,
+  service: "electricity" | "mobile_network"
+): number {
+  const infrastructure = getLocalityInfrastructure(provinceId, localityId);
+  const network = getTelecomQualitySnapshot(provinceId, localityId);
+  const companyId = service === "electricity" ? "empresa-electrica" : "telecomunicaciones";
+  const operation = calculatePublicEnterpriseOperation(companyId, {
+    electricityAvailable: Boolean(infrastructure.electricity_available),
+    mobileNetworkAvailable: Boolean(infrastructure.mobile_network_available),
+    networkQualityScore: network.qualityScore
+  });
+  const capacity = operation?.operatingPercent ?? 100;
+  return 3 + (capacity < 70 ? 1 : 0) + (capacity < 45 ? 1 : 0);
 }
 
 type ProvincePowerGridRow = {
