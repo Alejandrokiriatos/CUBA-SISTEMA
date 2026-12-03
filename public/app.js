@@ -189,7 +189,7 @@ $("#notifications-read-all")?.addEventListener("click", async () => {
 });
 
 function setScreen(name) {
-  const available = ["home", "phone", "map", "transport", "jobs", "chat", "market", "businesses", "inventory", "profile", "more", "services", "notifications"];
+  const available = ["home", "phone", "map", "transport", "jobs", "chat", "market", "businesses", "inventory", "profile", "more", "services", "housing", "notifications"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
 $$(".nav-button[data-screen]").forEach((button) => {
@@ -200,6 +200,7 @@ $$(".nav-button[data-screen]").forEach((button) => {
   });
   if (name === "transport") loadFleetPanel();
   if (name === "services") loadTelecom();
+  if (name === "housing") loadHousing();
   if (name === "chat") loadContacts();
   if (name === "notifications") loadNotifications();
   if (name === "market") loadMarket();
@@ -397,6 +398,152 @@ async function loadTelecom() {
 }
 
 $("#refresh-telecom")?.addEventListener("click", loadTelecom);
+
+const HOUSING_TENURE_LABELS = {
+  assigned: "RESIDENCIA ASIGNADA",
+  owned: "VIVIENDA PROPIA",
+  rented: "ALQUILER",
+  family: "VIVIENDA FAMILIAR"
+};
+const HOUSING_TYPE_LABELS = {
+  apartment: "Apartamento",
+  house: "Casa",
+  room: "Habitación"
+};
+let housingState = null;
+
+function resolveLocationName(provinceId, localityId) {
+  const province = worldCatalog.find((item) => item.id === provinceId);
+  const locality = province?.localities?.find((item) => item.id === localityId);
+  return (locality?.name || localityId) + " · " + (province?.name || provinceId);
+}
+
+async function loadHousing() {
+  const historyList = $("#housing-history-list");
+  try {
+    const data = await api("/api/housing");
+    housingState = data;
+    const home = data.residence;
+    $("#housing-address-title").textContent = home.address || "Dirección pendiente";
+    $("#housing-location").textContent = home.neighborhood + " · " + home.localityName + " · " + home.provinceName;
+    $("#housing-tenure").textContent = HOUSING_TENURE_LABELS[home.tenureType] || home.tenureType.toUpperCase();
+    $("#housing-type").textContent = HOUSING_TYPE_LABELS[home.dwellingType] || home.dwellingType;
+    $("#housing-meter").textContent = home.powerMeterId;
+    $("#housing-neighborhood").textContent = home.neighborhood;
+
+    const services = data.services || {};
+    $("#housing-electricity").textContent = services.electricityAvailable ? "Disponible" : "Apagón";
+    $("#housing-electricity-note").textContent = services.electricityAvailable
+      ? "Suministro activo en la dirección registrada"
+      : (services.outageReason || "El suministro del hogar está interrumpido");
+    const quality = services.networkQuality || {};
+    $("#housing-network").textContent = services.mobileNetworkAvailable
+      ? (quality.status || "Disponible") : "Sin señal";
+    $("#housing-network-note").textContent = quality.downloadMbps !== null && quality.downloadMbps !== undefined
+      ? Number(quality.downloadMbps).toFixed(1) + " Mbps observados · " + quality.latencyMs + " ms de latencia"
+      : "Sin mediciones provinciales";
+    $("#housing-charger").textContent = data.charger?.isCharging ? "Cargando" : data.charger?.canCharge ? "Disponible" : "Desconectado";
+    $("#housing-charger-note").textContent = data.charger?.reason || "Estado del cargador doméstico";
+    $("#housing-water").textContent = home.waterConnected ? "Conectada" : "Sin conexión";
+
+    $("#housing-neighborhood-input").value = home.neighborhood || "";
+    $("#housing-street-input").value = home.streetName || "";
+    $("#housing-number-input").value = home.streetNumber || "";
+    $("#housing-building-input").value = home.buildingName || "";
+    $("#housing-apartment-input").value = home.apartment || "";
+    $("#housing-type-input").value = home.dwellingType || "apartment";
+
+    const isMoving = !data.homeIsCurrentLocation && data.canMoveResidence;
+    $("#housing-move-confirm-wrap").classList.toggle("hidden", !isMoving);
+    $("#housing-move-confirm").checked = false;
+    $("#housing-move-hint").textContent = isMoving
+      ? "Tu domicilio está en " + home.localityName + ". Ahora estás en "
+        + data.currentLocation.localityName + ". Confirma para trasladar aquí tu residencia principal y el cargador doméstico."
+      : data.travelStatus === "in_transit"
+        ? "La gestión del domicilio se habilita cuando llegues a tu destino."
+        : "Puedes corregir los datos de tu domicilio registrado. Para mudarte, primero viaja a la localidad de destino.";
+    $("#housing-save").textContent = isMoving ? "Confirmar mudanza →" : "Guardar domicilio →";
+
+    historyList.replaceChildren();
+    const history = data.history || [];
+    if (!history.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "Todavía no has cambiado tu residencia. Esta es tu primera vivienda registrada.";
+      historyList.append(empty);
+    } else {
+      for (const move of history) {
+        const row = document.createElement("article");
+        row.className = "housing-history-row";
+        const heading = document.createElement("strong");
+        heading.textContent = resolveLocationName(move.toProvinceId, move.toLocalityId);
+        const details = document.createElement("small");
+        const date = new Date(move.changedAt);
+        details.textContent = move.fromAddress + " → " + move.toAddress + " · "
+          + resolveLocationName(move.fromProvinceId, move.fromLocalityId)
+          + " · " + (Number.isNaN(date.getTime()) ? move.changedAt : date.toLocaleString("es-ES", {
+            day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"
+          }));
+        row.append(heading, details);
+        historyList.append(row);
+      }
+    }
+    $("#housing-feedback").textContent = "";
+    return data;
+  } catch (error) {
+    $("#housing-address-title").textContent = "Vivienda no disponible";
+    if (historyList) {
+      historyList.replaceChildren();
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = error.message || "No se pudo consultar tu dirección.";
+      historyList.append(empty);
+    }
+    $("#housing-feedback").textContent = error.message || "No se pudo consultar tu vivienda.";
+    return null;
+  }
+}
+
+$("#refresh-housing")?.addEventListener("click", loadHousing);
+
+$("#housing-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!housingState) return;
+  const isMoving = !housingState.homeIsCurrentLocation && housingState.canMoveResidence;
+  if (isMoving && !$("#housing-move-confirm").checked) {
+    $("#housing-feedback").textContent = "Confirma la mudanza para trasladar tu residencia a la ubicación actual.";
+    return;
+  }
+
+  const button = $("#housing-save");
+  button.disabled = true;
+  $("#housing-feedback").style.color = "var(--muted)";
+  $("#housing-feedback").textContent = isMoving ? "Registrando tu mudanza..." : "Guardando el domicilio...";
+  try {
+    const result = await api("/api/housing/residence", {
+      method: "PATCH",
+      body: JSON.stringify({
+        neighborhood: $("#housing-neighborhood-input").value,
+        streetName: $("#housing-street-input").value,
+        streetNumber: $("#housing-number-input").value,
+        buildingName: $("#housing-building-input").value,
+        apartment: $("#housing-apartment-input").value,
+        dwellingType: $("#housing-type-input").value,
+        moveResidence: isMoving
+      })
+    });
+    $("#housing-feedback").style.color = "var(--mint)";
+    $("#housing-feedback").textContent = result.moved
+      ? "Mudanza registrada. Tu nueva vivienda ya está vinculada a esta localidad."
+      : "Dirección actualizada correctamente.";
+    await Promise.allSettled([loadHousing(), loadPhone(), loadServices()]);
+  } catch (error) {
+    $("#housing-feedback").style.color = "var(--danger)";
+    $("#housing-feedback").textContent = error.message || "No se pudo guardar el domicilio.";
+  } finally {
+    button.disabled = false;
+  }
+});
 
 function formatWorldEventDate(value) {
   const date = new Date(value);
