@@ -3028,9 +3028,12 @@ async function openPhoneChat(contactId = null) {
 
 async function refreshMiBarrio() {
   try {
-    socialState = await api("/api/social");
+    const nextState = await api("/api/social");
+    if (activePhoneApp !== "mibarrio") return;
+    socialState = nextState;
     renderMiBarrio();
   } catch (error) {
+    if (activePhoneApp !== "mibarrio") return;
     const info = $("#phone-app-info");
     info.replaceChildren();
     const message = document.createElement("p");
