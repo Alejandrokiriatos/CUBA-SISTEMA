@@ -1698,10 +1698,16 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
       .get(provinceId) as { total: number };
     const distributionDemandKw = provinceDemandKw > 0
       ? provinceDemandKw : circuitDemandTotal.total;
-    const allocatedGenerationKw = distributionDemandKw > 0 && demandKw > 0
-      ? availableGenerationKw * (demandKw / distributionDemandKw)
-      : availableGenerationKw;
-    const suppliedKw = Math.min(demandKw, allocatedGenerationKw + backupPowerKw);
+    allocatedGenerationKw = demandKw > 0
+      ? Math.min(demandKw, distributionDemandKw > 0
+        ? availableGenerationKw * (demandKw / distributionDemandKw)
+        : availableGenerationKw)
+      : 0;
+    backupSupplyKw = Math.min(
+      Math.max(0, demandKw - allocatedGenerationKw),
+      backupPowerKw
+    );
+    suppliedKw = Math.min(demandKw, allocatedGenerationKw + backupSupplyKw);
     circuitSupplyPercent = scheduledOutage ? 0
       : demandKw <= 0 ? 100
         : Math.max(0, Math.min(100, Math.round(suppliedKw / demandKw * 100)));
@@ -1725,15 +1731,25 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
         locality_id: string; circuit_code: string; priority: number;
         demand_kw: number; backup_power_kw: number;
       }[];
-    const dispatch = dispatchProvincialPower(
-      units.map((unit) => ({
+    const dispatchGenerators = units.length
+      ? units.map((unit) => ({
         id: unit.id,
         capacityKw: unit.capacity_kw,
         availablePercent: unit.available_percent,
         fuelPercent: unit.fuel_percent,
         equipmentConditionPercent: unit.condition_percent,
         online: unit.status === "online"
-      })),
+      }))
+      : (availableGenerationKw > 0 ? [{
+        id: provinceId + "-configured-generation",
+        capacityKw: availableGenerationKw,
+        availablePercent: 100,
+        fuelPercent: 100,
+        equipmentConditionPercent: 100,
+        online: true
+      }] : []);
+    const dispatch = dispatchProvincialPower(
+      dispatchGenerators,
       dispatchCircuits.map((entry) => ({
         id: entry.locality_id,
         demandKw: entry.demand_kw,
