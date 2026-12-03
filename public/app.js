@@ -201,6 +201,7 @@ $$(".nav-button[data-screen]").forEach((button) => {
   if (name === "transport") loadFleetPanel();
   if (name === "services") {
     loadTelecom();
+    loadPowerGrid();
     loadPublicEnterprises();
   }
   if (name === "housing") loadHousing();
@@ -401,6 +402,105 @@ async function loadTelecom() {
 }
 
 $("#refresh-telecom")?.addEventListener("click", loadTelecom);
+
+function formatPowerKw(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return "—";
+  const number = Number(value);
+  return new Intl.NumberFormat("es-ES", { maximumFractionDigits: 1 }).format(number) + " kW";
+}
+
+async function loadPowerGrid() {
+  const reason = $("#power-grid-reason");
+  try {
+    const data = await api("/api/world/power");
+    const power = data.power || {};
+    $("#power-grid-location").textContent =
+      (data.location?.localityName || data.location?.localityId || "Localidad")
+      + " · " + (data.location?.provinceName || data.location?.provinceId || "");
+    $("#power-grid-state").textContent = power.electricityAvailable ? "Con corriente" : "Sin corriente";
+    $("#power-grid-state").classList.toggle("power-available", Boolean(power.electricityAvailable));
+    $("#power-grid-state").classList.toggle("power-unavailable", !power.electricityAvailable);
+    $("#power-grid-circuit").textContent = power.circuitCode || "Sin circuito";
+    $("#power-grid-generation").textContent = power.configured
+      ? formatPowerKw(power.availableGenerationKw) : "Sin configurar";
+    $("#power-grid-demand").textContent = power.configured
+      ? formatPowerKw(power.demandKw) : "Sin configurar";
+    const supply = Math.max(0, Math.min(100, Number(power.supplyPercent) || 0));
+    $("#power-grid-supply").textContent = supply + "%";
+    $("#power-grid-supply-fill").style.width = supply + "%";
+    $("#power-grid-mode").textContent = "Modo: " + (power.controlMode || "Control manual");
+    $("#power-grid-next-change").textContent = power.estimatedNextChangeAt
+      ? "Próximo cambio: " + new Date(power.estimatedNextChangeAt).toLocaleTimeString("es-ES", {
+        hour: "2-digit", minute: "2-digit"
+      })
+      : "Próximo cambio: sin horario";
+    reason.textContent = power.electricityAvailable
+      ? power.configured
+        ? power.mode === "rotational" ? "El circuito está dentro de su tramo energizado del ciclo." : "El circuito recibe suministro en este momento."
+        : "La localidad todavía utiliza el control eléctrico manual anterior."
+      : (power.outageReason || "El suministro está interrumpido.");
+    reason.classList.toggle("is-outage", !power.electricityAvailable);
+
+    const units = $("#power-grid-units");
+    units.replaceChildren();
+    if (!power.generationUnits?.length) {
+      const empty = document.createElement("small");
+      empty.className = "presence-empty";
+      empty.textContent = "Todavía no hay unidades generadoras registradas para esta provincia.";
+      units.append(empty);
+    } else {
+      for (const unit of power.generationUnits) {
+        const row = document.createElement("div");
+        row.className = "power-grid-unit";
+        const copy = document.createElement("div");
+        copy.className = "power-grid-unit-copy";
+        const name = document.createElement("strong");
+        name.textContent = unit.name + " · " + unit.code;
+        const detail = document.createElement("small");
+        detail.textContent = unit.type.toUpperCase() + " · " + formatPowerKw(unit.capacityKw)
+          + " · combustible " + unit.fuelPercent + "% · condición " + unit.conditionPercent + "%";
+        copy.append(name, detail);
+        const state = document.createElement("span");
+        state.className = "power-unit-state " + unit.status;
+        state.textContent = unit.status === "online" ? "EN LÍNEA"
+          : unit.status === "maintenance" ? "MANTENIMIENTO" : "FUERA DE SERVICIO";
+        row.append(copy, state);
+        units.append(row);
+      }
+    }
+
+    const history = $("#power-grid-history");
+    history.replaceChildren();
+    if (!data.eventHistory?.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "Todavía no hay cambios registrados en este circuito.";
+      history.append(empty);
+    } else {
+      for (const event of data.eventHistory) {
+        const row = document.createElement("article");
+        row.className = "power-grid-history-row";
+        const title = document.createElement("strong");
+        title.textContent = event.currentAvailable ? "Suministro restablecido" : "Interrupción del suministro";
+        const detail = document.createElement("small");
+        const when = new Date(event.createdAt);
+        detail.textContent = event.reason + " · " + (Number.isNaN(when.getTime())
+          ? event.createdAt : when.toLocaleString("es-ES", {
+            day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"
+          }));
+        row.append(title, detail);
+        history.append(row);
+      }
+    }
+    return data;
+  } catch (error) {
+    $("#power-grid-state").textContent = "Sin datos";
+    $("#power-grid-reason").textContent = error.message || "No se pudo consultar la red eléctrica.";
+    return null;
+  }
+}
+
+$("#refresh-power-grid")?.addEventListener("click", loadPowerGrid);
 
 let publicEnterpriseState = null;
 
