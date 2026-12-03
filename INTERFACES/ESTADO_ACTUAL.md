@@ -54,7 +54,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 La ruta administrativa `POST /api/admin/locality-services` solo se habilita cuando se define `WORLD_ADMIN_TOKEN` en el entorno del servidor. Exige ese valor en la cabecera `x-world-admin-token`; no se expone el control a cuentas normales.
 
-**Pendiente:** calendario y duración de apagones, generación y plantas eléctricas, baterías de respaldo, mantenimiento, empresas/jugadores proveedores, calidad de cobertura por zonas y consumo de datos.
+**Pendiente:** telemetría real de generación y fallos por central, mapas de cobertura por antena/barrio, consumo de datos por aplicación, respaldo doméstico y medición de consumo por contador. El despacho de circuitos, la señal local y las capacidades en kW aún son parámetros de simulación; los reportes públicos nacionales/provinciales no revelan el circuito exacto de cada vivienda.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
@@ -172,10 +172,10 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Las averías de electricidad o red móvil generan incidencias compartidas por localidad.
 - Un operario eléctrico puede reparar incidencias eléctricas y un técnico de telecomunicaciones puede reparar incidencias de red móvil.
 - Cada turno de al menos un minuto permite aportar un punto de trabajo; una misma jornada solo puede contribuir una vez.
-- Al alcanzar tres aportaciones de trabajadores, el servidor cierra la incidencia y restablece el servicio para todos los jugadores de esa localidad.
+- Cada turno de al menos un minuto aporta un punto como máximo una vez por turno. El trabajo requerido se calcula entre 3 y 5 puntos según la capacidad operativa de la empresa pública responsable: una empresa debilitada tarda más en reparar. Al completar el trabajo, el servicio se restablece para todos los jugadores de la localidad.
 - La interfaz muestra averías abiertas, progreso comunitario, disponibilidad del trabajador y resultado de la reparación.
 
-**Pendiente:** tareas laborales con variedad de objetivos, formación/certificados, ascensos, turnos de NPC y efectos del trabajo sobre comercios y transporte. La duración acelerada, los tres puntos de reparación y el salario mensual son reglas provisionales del prototipo y deberán balancearse.
+**Pendiente:** tareas laborales con variedad de objetivos, formación/certificados, ascensos, turnos de NPC y efectos del trabajo sobre comercios y transporte. La duración acelerada, la escala de 3–5 puntos de reparación y el salario mensual son reglas provisionales del prototipo y deberán balancearse.
 
 ### Mercado local y abastecimiento — etapa 8, parcial
 - Catálogo inicial de tiendas de barrio, farmacia comunitaria y ferretería.
@@ -349,6 +349,9 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 
 ### Internet y mensajería
 - Las velocidades de referencia provinciales usan observaciones agregadas de siete días, con número de pruebas, descarga, subida y latencia.
+- El servidor vuelve a consultar la página provincial de Cuba Internet Monitor/CubaPK cada seis horas, interpreta las 16 provincias y actualiza las mediciones guardadas. Requiere al menos 12 filas válidas y solo actualiza provincias que coinciden con el catálogo; una descarga fallida o una página incompleta conserva los últimos datos válidos.
+- La fuente publica una ventana móvil de 168 horas, sin timestamp exacto por medición. El juego conserva la cantidad de pruebas y no presenta la hora de descarga como hora de medición.
+- La capacidad de la empresa estatal de telecomunicaciones añade congestión a la calidad calculada. Los mensajes sufren retrasos y las incidencias de red requieren 3–5 puntos de trabajo según la capacidad de la empresa pública.
 - El estado nacional se actualiza desde CubaPK cuando el monitor está disponible; conserva el último valor válido y controla la frecuencia de consultas.
 - TropiChat aplica un retardo simulado a los mensajes según la calidad provincial, latencia, apagón y lectura nacional. Los mensajes permanecen en cola cuando no hay señal, batería o conexión válida y reanudan el envío al recuperar el servicio.
 - Se conservan los estados de cola, envío, enviado, entregado y leído, además de idempotencia para no duplicar mensajes al reintentar.
