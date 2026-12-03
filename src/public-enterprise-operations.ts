@@ -161,3 +161,44 @@ export function calculatePublicEnterpriseOperation(
     resources
   };
 }
+
+
+export type PublicEnterpriseStaffingProfile = {
+  requiredStaffCount: number;
+  npcDayStaffCount: number;
+  npcNightStaffCount: number;
+  dayShiftStartHour: number;
+  dayShiftEndHour: number;
+};
+
+export const PUBLIC_ENTERPRISE_STAFFING_DEFAULTS: Record<string, PublicEnterpriseStaffingProfile> = {
+  "empresa-electrica": { requiredStaffCount: 8, npcDayStaffCount: 4, npcNightStaffCount: 3, dayShiftStartHour: 6, dayShiftEndHour: 18 },
+  "telecomunicaciones": { requiredStaffCount: 6, npcDayStaffCount: 3, npcNightStaffCount: 2, dayShiftStartHour: 6, dayShiftEndHour: 18 },
+  "comercio-abastecimiento": { requiredStaffCount: 8, npcDayStaffCount: 4, npcNightStaffCount: 2, dayShiftStartHour: 6, dayShiftEndHour: 18 },
+  "transporte-provincial": { requiredStaffCount: 6, npcDayStaffCount: 3, npcNightStaffCount: 2, dayShiftStartHour: 5, dayShiftEndHour: 23 }
+};
+
+export function calculatePublicEnterpriseStaffing(input: {
+  requiredStaffCount: number;
+  npcStaffOnDutyCount: number;
+  playerEmployeesCount: number;
+  playerOnShiftCount: number;
+  staffingCeilingPercent?: number;
+}) {
+  const safeInt = (value: number, fallback: number) => Number.isFinite(value) ? Math.floor(value) : fallback;
+  const requiredStaffCount = Math.max(1, Math.min(100, safeInt(input.requiredStaffCount, 1)));
+  const npcStaffOnDutyCount = Math.max(0, Math.min(requiredStaffCount, safeInt(input.npcStaffOnDutyCount, 0)));
+  const playerEmployeesCount = Math.max(0, safeInt(input.playerEmployeesCount, 0));
+  const playerOnShiftCount = Math.max(0, Math.min(playerEmployeesCount, safeInt(input.playerOnShiftCount, 0)));
+  const staffingCeilingPercent = Math.max(0, Math.min(100, safeInt(input.staffingCeilingPercent ?? 100, 100)));
+  const staffOnDutyCount = Math.min(requiredStaffCount, npcStaffOnDutyCount + playerOnShiftCount);
+  const physicalCoveragePercent = Math.round(staffOnDutyCount / requiredStaffCount * 100);
+  return {
+    requiredStaffCount, npcStaffOnDutyCount, playerEmployeesCount, playerOnShiftCount,
+    playerOffShiftCount: Math.max(0, playerEmployeesCount - playerOnShiftCount),
+    staffOnDutyCount, remainingStaffCount: Math.max(0, requiredStaffCount - staffOnDutyCount),
+    physicalCoveragePercent,
+    staffingCoveragePercent: Math.min(staffingCeilingPercent, physicalCoveragePercent),
+    staffingCeilingPercent
+  };
+}

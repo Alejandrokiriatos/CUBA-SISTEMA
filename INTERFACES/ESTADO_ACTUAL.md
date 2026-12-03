@@ -186,6 +186,9 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - El servidor impide duplicar un pago al intentar finalizar el mismo turno dos veces.
 - La interfaz muestra situación laboral, vacantes, plazas, solicitudes, estado del turno y confirmación de nómina.
 - Acceso a Empleo desde el menú principal, accesos rápidos y aplicación del teléfono.
+- La cobertura de las empresas públicas se calcula por localidad contando empleados contratados, jugadores con turno activo y guardias NPC diurnas/nocturnas.
+- El tope administrativo limita la cobertura efectiva, pero no reemplaza trabajadores reales.
+- Las guardias NPC mantienen capacidad básica sin jugadores trabajando; ahora son un recuento automático, no NPC visibles ni personajes con rutas 3D.
 - Las averías de electricidad o red móvil generan incidencias compartidas por localidad.
 - Un operario eléctrico puede reparar incidencias eléctricas y un técnico de telecomunicaciones puede reparar incidencias de red móvil.
 - Cada turno de al menos un minuto aporta un punto como máximo una vez por turno. El trabajo requerido se calcula entre 3 y 5 puntos según la capacidad operativa de la empresa pública responsable: una empresa debilitada tarda más en reparar. Al completar el trabajo, el servicio se restablece para todos los jugadores de la localidad.

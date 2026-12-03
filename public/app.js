@@ -756,7 +756,7 @@ function loadPowerAdminResourceControls() {
     entry.localityId === localityId && entry.companyId === companyId
   );
   const resources = company?.resources || savedResource || {};
-  $("#power-admin-resource-staffing").value = resources.staffingCoveragePercent ?? 100;
+  $("#power-admin-resource-staffing").value = resources.staffingCeilingPercent ?? resources.staffingCoveragePercent ?? 100;
   $("#power-admin-resource-fuel").value = resources.fuelReservePercent ?? 100;
   $("#power-admin-resource-spares").value = resources.sparePartsPercent ?? 100;
   $("#power-admin-resource-equipment").value = resources.equipmentConditionPercent ?? 100;
@@ -1122,10 +1122,21 @@ function renderPublicEnterpriseCards(companies, container) {
 
     card.append(top, summary, meter, meta);
     const resources = operation?.resources;
+    const staffing = company.staffing || operation?.staffing;
+    if (staffing) {
+      const staffingLine = document.createElement("small");
+      staffingLine.className = "public-enterprise-resource-line";
+      staffingLine.textContent = "Guardia " + staffing.shiftLabel + ": "
+        + staffing.staffOnDutyCount + "/" + staffing.requiredStaffCount
+        + " · NPC " + staffing.npcStaffOnDutyCount
+        + " · jugadores en turno " + staffing.playerOnShiftCount
+        + " · empleados " + staffing.playerEmployeesCount;
+      card.append(staffingLine);
+    }
     if (resources) {
       const resourceLine = document.createElement("small");
       resourceLine.className = "public-enterprise-resource-line";
-      resourceLine.textContent = "Personal " + resources.staffingCoveragePercent
+      resourceLine.textContent = "Cobertura efectiva " + resources.staffingCoveragePercent
         + "% · combustible " + resources.fuelReservePercent
         + "% · repuestos " + resources.sparePartsPercent
         + "% · equipos " + resources.equipmentConditionPercent + "%";

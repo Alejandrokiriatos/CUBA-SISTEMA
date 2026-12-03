@@ -532,6 +532,27 @@ db.exec(`
 
 
 
+// Abstract day/night standby rosters for public enterprises.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS public_enterprise_staffing (
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    required_staff_count INTEGER NOT NULL DEFAULT 6 CHECK (required_staff_count BETWEEN 1 AND 100),
+    npc_day_staff_count INTEGER NOT NULL DEFAULT 3 CHECK (npc_day_staff_count BETWEEN 0 AND 100),
+    npc_night_staff_count INTEGER NOT NULL DEFAULT 2 CHECK (npc_night_staff_count BETWEEN 0 AND 100),
+    day_shift_start_hour INTEGER NOT NULL DEFAULT 6 CHECK (day_shift_start_hour BETWEEN 0 AND 23),
+    day_shift_end_hour INTEGER NOT NULL DEFAULT 18 CHECK (day_shift_end_hour BETWEEN 0 AND 23),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(company_id, province_id, locality_id),
+    CHECK (npc_day_staff_count <= required_staff_count),
+    CHECK (npc_night_staff_count <= required_staff_count),
+    CHECK (day_shift_start_hour <> day_shift_end_hour)
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_enterprise_staffing_locality
+    ON public_enterprise_staffing(province_id, locality_id, company_id);
+`);
+
 // Accepted contacts and persistent direct messages for the first communications module.
 db.exec(`
   CREATE TABLE IF NOT EXISTS player_contacts (

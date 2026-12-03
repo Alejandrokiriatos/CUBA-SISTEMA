@@ -257,7 +257,9 @@ El estado de los servicios públicos forma parte de la simulación compartida de
 - El transporte provincial añade demora y consumo de combustible cuando la capacidad operativa está degradada; deja de aceptar pasajeros cuando la empresa estatal está paralizada.
 - Las reparaciones de los servicios estatales tampoco tienen un esfuerzo fijo: el servidor calcula entre 3 y 5 puntos según la capacidad de la empresa eléctrica o de telecomunicaciones que atiende la incidencia.
 - La aplicación Servicios muestra el circuito local, la generación configurada, la demanda, los eventos, el estado de las unidades generadoras y la capacidad de las empresas públicas.
-- Cada empresa estatal tiene controles persistentes por provincia y localidad para cobertura de personal, reserva de combustible, repuestos y condición de equipos. Los valores iniciales son 100% para mantener el funcionamiento base hasta que administración configure recursos.
+- La cobertura efectiva se calcula por localidad con empleados contratados, jugadores con turno activo y guardias NPC programadas de día/noche.
+- El control administrativo de personal funciona como tope máximo de cobertura; las guardias NPC son una abstracción automática en segundo plano, no personajes visibles ni rutinas 3D.
+- Los porcentajes de combustible y repuestos siguen siendo controles de simulación, no almacenes consumibles.
 - Cambiar los recursos recalcula la capacidad operativa de la empresa y sus restricciones. Sin personal, la empresa se detiene; sin combustible, el transporte no puede sacar vehículos; el mal estado de equipos y la falta de repuestos limitan los servicios técnicos.
 - La pantalla Servicios incluye un formulario administrativo para ajustar esos cuatro niveles por empresa/localidad y un historial persistente de cambios. Son parámetros de simulación, no inventarios reales medidos.
 

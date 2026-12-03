@@ -22,7 +22,11 @@ import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { registerFleetRoutes } from "./fleet.js";
 import { calculateMessageSendDelayMs, calculateTelecomQualityScore, parseProvinceTelecomPage, TELECOM_OBSERVATION_SOURCE } from "./telecom-data.js";
-import { calculatePublicEnterpriseOperation } from "./public-enterprise-operations.js";
+import {
+  calculatePublicEnterpriseOperation,
+  calculatePublicEnterpriseStaffing,
+  PUBLIC_ENTERPRISE_STAFFING_DEFAULTS
+} from "./public-enterprise-operations.js";
 
 const app = Fastify({ logger: true, bodyLimit: 16_384 });
 const PORT = Number(process.env.PORT ?? 3000);
@@ -968,7 +972,8 @@ app.post<{ Body: {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`)
       .run(
         randomUUID(), companyId, provinceId, localityId,
-        previous.staffingCoveragePercent, staffing,
+        previous.staffingCoveragePercent,
+        getPublicEnterpriseStaffingState(companyId, provinceId, localityId, Number(staffing)).staffingCoveragePercent,
         previous.fuelReservePercent, fuel,
         previous.sparePartsPercent, spares,
         previous.equipmentConditionPercent, equipment,
@@ -1035,6 +1040,7 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
       companyId: row.company_id,
       localityId: row.locality_id,
       staffingCoveragePercent: row.staffing_coverage_percent,
+      staffingCeilingPercent: row.staffing_coverage_percent,
       fuelReservePercent: row.fuel_reserve_percent,
       sparePartsPercent: row.spare_parts_percent,
       equipmentConditionPercent: row.equipment_condition_percent,
@@ -2104,20 +2110,75 @@ function getPublicEnterpriseOperation(companyId: string, provinceId: string, loc
     .find((company) => company.id === companyId)?.operation ?? null;
 }
 
+type PublicEnterpriseStaffingConfigRow = {
+  required_staff_count: number; npc_day_staff_count: number; npc_night_staff_count: number;
+  day_shift_start_hour: number; day_shift_end_hour: number; updated_at: string;
+};
+type PublicEnterpriseStaffingState = ReturnType<typeof calculatePublicEnterpriseStaffing> & {
+  npcDayStaffCount: number; npcNightStaffCount: number;
+  dayShiftStartHour: number; dayShiftEndHour: number;
+  shiftLabel: "Día" | "Noche"; updatedAt: string;
+};
 type PublicEnterpriseResourceState = {
-  staffingCoveragePercent: number;
-  fuelReservePercent: number;
-  sparePartsPercent: number;
-  equipmentConditionPercent: number;
-  notes: string;
-  updatedAt: string | null;
+  staffingCoveragePercent: number; staffingCeilingPercent: number;
+  fuelReservePercent: number; sparePartsPercent: number; equipmentConditionPercent: number;
+  notes: string; updatedAt: string | null;
 };
 
-function getPublicEnterpriseResourceState(
-  companyId: string,
-  provinceId: string,
-  localityId: string
-): PublicEnterpriseResourceState {
+function ensurePublicEnterpriseStaffingConfig(companyId: string, provinceId: string, localityId: string): PublicEnterpriseStaffingConfigRow {
+  const defaults = PUBLIC_ENTERPRISE_STAFFING_DEFAULTS[companyId] ?? {
+    requiredStaffCount: 6, npcDayStaffCount: 3, npcNightStaffCount: 2,
+    dayShiftStartHour: 6, dayShiftEndHour: 18
+  };
+  db.prepare(`INSERT OR IGNORE INTO public_enterprise_staffing
+    (company_id, province_id, locality_id, required_staff_count, npc_day_staff_count,
+      npc_night_staff_count, day_shift_start_hour, day_shift_end_hour, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(companyId, provinceId, localityId, defaults.requiredStaffCount,
+      defaults.npcDayStaffCount, defaults.npcNightStaffCount,
+      defaults.dayShiftStartHour, defaults.dayShiftEndHour, now());
+  const row = db.prepare(`SELECT required_staff_count, npc_day_staff_count, npc_night_staff_count,
+      day_shift_start_hour, day_shift_end_hour, updated_at
+    FROM public_enterprise_staffing WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+    .get(companyId, provinceId, localityId) as PublicEnterpriseStaffingConfigRow | undefined;
+  if (!row) throw new Error("No se pudo consultar la plantilla de la empresa pública.");
+  return row;
+}
+
+function getPublicEnterpriseStaffingState(companyId: string, provinceId: string, localityId: string, staffingCeilingPercent = 100): PublicEnterpriseStaffingState {
+  const config = ensurePublicEnterpriseStaffingConfig(companyId, provinceId, localityId);
+  const hour = Number(new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Havana", hour: "2-digit", hourCycle: "h23"
+  }).format(new Date()));
+  const isDayShift = config.day_shift_start_hour < config.day_shift_end_hour
+    ? hour >= config.day_shift_start_hour && hour < config.day_shift_end_hour
+    : hour >= config.day_shift_start_hour || hour < config.day_shift_end_hour;
+  const npcStaffOnDutyCount = isDayShift ? config.npc_day_staff_count : config.npc_night_staff_count;
+  const playerCounts = db.prepare(`SELECT
+      COUNT(DISTINCT pe.character_id) AS employee_count,
+      COUNT(DISTINCT CASE WHEN ws.id IS NOT NULL THEN pe.character_id END) AS on_shift_count
+    FROM player_employments pe
+    JOIN characters c ON c.id = pe.character_id
+    LEFT JOIN player_work_shifts ws
+      ON ws.character_id = pe.character_id AND ws.company_id = pe.company_id AND ws.status = 'active'
+    WHERE pe.company_id = ? AND pe.status = 'active'
+      AND c.province_id = ? AND c.locality_id = ?`)
+    .get(companyId, provinceId, localityId) as { employee_count: number; on_shift_count: number };
+  return {
+    ...calculatePublicEnterpriseStaffing({
+      requiredStaffCount: config.required_staff_count,
+      npcStaffOnDutyCount,
+      playerEmployeesCount: playerCounts.employee_count,
+      playerOnShiftCount: playerCounts.on_shift_count,
+      staffingCeilingPercent
+    }),
+    npcDayStaffCount: config.npc_day_staff_count, npcNightStaffCount: config.npc_night_staff_count,
+    dayShiftStartHour: config.day_shift_start_hour, dayShiftEndHour: config.day_shift_end_hour,
+    shiftLabel: isDayShift ? "Día" : "Noche", updatedAt: config.updated_at
+  };
+}
+
+function getPublicEnterpriseResourceState(companyId: string, provinceId: string, localityId: string, staffing?: PublicEnterpriseStaffingState): PublicEnterpriseResourceState {
   const row = db.prepare(`SELECT staffing_coverage_percent, fuel_reserve_percent,
       spare_parts_percent, equipment_condition_percent, notes, updated_at
     FROM public_enterprise_resource_controls
@@ -2127,16 +2188,17 @@ function getPublicEnterpriseResourceState(
       spare_parts_percent: number; equipment_condition_percent: number;
       notes: string; updated_at: string;
     } | undefined;
+  const staffingCeilingPercent = row?.staffing_coverage_percent ?? 100;
+  const liveStaffing = staffing ?? getPublicEnterpriseStaffingState(companyId, provinceId, localityId, staffingCeilingPercent);
   return {
-    staffingCoveragePercent: row?.staffing_coverage_percent ?? 100,
+    staffingCoveragePercent: liveStaffing.staffingCoveragePercent,
+    staffingCeilingPercent,
     fuelReservePercent: row?.fuel_reserve_percent ?? 100,
     sparePartsPercent: row?.spare_parts_percent ?? 100,
     equipmentConditionPercent: row?.equipment_condition_percent ?? 100,
-    notes: row?.notes ?? "",
-    updatedAt: row?.updated_at ?? null
+    notes: row?.notes ?? "", updatedAt: row?.updated_at ?? null
   };
 }
-
 function consumePublicEnterpriseFuelReserve(
   provinceId: string,
   localityId: string,
@@ -2161,7 +2223,7 @@ function consumePublicEnterpriseFuelReserve(
       updated_at = excluded.updated_at`)
     .run(
       companyId, provinceId, localityId,
-      previous.staffingCoveragePercent, nextFuelPercent,
+      previous.staffingCeilingPercent, nextFuelPercent,
       previous.sparePartsPercent, previous.equipmentConditionPercent,
       previous.notes || "Consumo automático de combustible por operación de transporte.",
       timestamp
@@ -2206,12 +2268,13 @@ function syncPublicEnterpriseOperations(provinceId: string, localityId: string) 
   };
 
   return PUBLIC_COMPANIES.map((company) => {
-    const resources = getPublicEnterpriseResourceState(company.id, provinceId, localityId);
+    const staffing = getPublicEnterpriseStaffingState(company.id, provinceId, localityId);
+    const resources = getPublicEnterpriseResourceState(company.id, provinceId, localityId, staffing);
     const operation = calculatePublicEnterpriseOperation(company.id, {
       ...operationServices,
       resources
     });
-    if (!operation) return { ...company, operation: null, resources };
+    if (!operation) return { ...company, operation: null, resources, staffing };
 
     const previous = db.prepare(`SELECT operating_percent, status
       FROM public_enterprise_operations
@@ -2264,6 +2327,7 @@ function syncPublicEnterpriseOperations(provinceId: string, localityId: string) 
         impactSummary: operation.impactSummary,
         activeRestrictions: operation.activeRestrictions,
         resourceFactor: operation.resourceFactor,
+         staffing,
         resources: {
           staffingCoveragePercent: operation.resources.staffingCoveragePercent,
           fuelReservePercent: operation.resources.fuelReservePercent,
@@ -2274,7 +2338,8 @@ function syncPublicEnterpriseOperations(provinceId: string, localityId: string) 
         },
         updatedAt: timestamp
       },
-      resources
+      resources,
+      staffing
     };
   });
 }
