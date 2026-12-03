@@ -1675,7 +1675,7 @@ async function refreshProvincialPowerFeed(force = false) {
 
 async function getLiveTelecomIndex(force = false) {
   if (process.env.NODE_ENV === "test") return null;
-  if (!force && liveTelecomIndexCache && Date.now() - liveTelecomIndexCheckedAt < 5 * 60 * 1000)
+  if (!force && liveTelecomIndexCheckedAt > 0 && Date.now() - liveTelecomIndexCheckedAt < 5 * 60 * 1000)
     return liveTelecomIndexCache;
   liveTelecomIndexCheckedAt = Date.now();
   try {
@@ -2149,6 +2149,8 @@ app.post("/api/presence/heartbeat", async (request, reply) => {
     .get(identity.id) as { id: string; province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
+  syncLocalityPowerState(character.province_id, character.locality_id);
+
   db.prepare(`INSERT INTO player_presence (character_id, province_id, locality_id, last_seen)
     VALUES (?, ?, ?, ?)
     ON CONFLICT(character_id) DO UPDATE SET
@@ -2310,6 +2312,8 @@ app.get("/api/jobs", async (request, reply) => {
   const travelStatus = refreshTravel(session.character.id);
   const position = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (position) syncLocalityPowerState(position.province_id, position.locality_id);
+  await getLiveTelecomIndex();
   const activeShift = db.prepare("SELECT id, started_at, job_id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
     .get(session.character.id) as { id: string; started_at: string; job_id: string } | undefined;
   const enterpriseOperations = position
