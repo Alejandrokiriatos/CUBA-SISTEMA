@@ -1557,7 +1557,7 @@ const LIVE_TELECOM_INDEX_URL = "https://internet.cubapk.com/indice";
 let nationalPowerFeedCheckedAt = 0;
 let provincialTelecomFeedCheckedAt = 0;
 let liveTelecomIndexCheckedAt = 0;
-let liveTelecomIndexCache: {
+type LiveTelecomIndexCache = {
   status: string;
   index: number | null;
   downloadMbps: number | null;
@@ -1566,7 +1566,25 @@ let liveTelecomIndexCache: {
   source: string;
   sourceUrl: string;
   retrievedAt: string;
-} | null = null;
+};
+
+const savedTelecomIndex = db.prepare("SELECT status, index_value, download_mbps, latency_ms, source_updated_text, source_name, source_url, retrieved_at FROM national_telecom_observations WHERE id = 'cuba'")
+  .get() as {
+    status: string; index_value: number | null; download_mbps: number | null;
+    latency_ms: number | null; source_updated_text: string | null;
+    source_name: string; source_url: string; retrieved_at: string;
+  } | undefined;
+
+let liveTelecomIndexCache: LiveTelecomIndexCache | null = savedTelecomIndex ? {
+  status: savedTelecomIndex.status,
+  index: savedTelecomIndex.index_value,
+  downloadMbps: savedTelecomIndex.download_mbps,
+  latencyMs: savedTelecomIndex.latency_ms,
+  sourceUpdatedText: savedTelecomIndex.source_updated_text,
+  source: savedTelecomIndex.source_name,
+  sourceUrl: savedTelecomIndex.source_url,
+  retrievedAt: savedTelecomIndex.retrieved_at
+} : null;
 
 function findDatedPowerRows(value: unknown, depth = 0): Record<string, any>[] {
   if (depth > 5 || !value || typeof value !== "object") return [];
@@ -1871,6 +1889,29 @@ async function getLiveTelecomIndex(force = false) {
       sourceUrl: LIVE_TELECOM_INDEX_URL,
       retrievedAt: now()
     };
+    db.prepare(`INSERT INTO national_telecom_observations
+      (id, status, index_value, download_mbps, latency_ms, source_updated_text,
+        source_name, source_url, retrieved_at)
+      VALUES ('cuba', ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        status = excluded.status,
+        index_value = excluded.index_value,
+        download_mbps = excluded.download_mbps,
+        latency_ms = excluded.latency_ms,
+        source_updated_text = excluded.source_updated_text,
+        source_name = excluded.source_name,
+        source_url = excluded.source_url,
+        retrieved_at = excluded.retrieved_at`)
+      .run(
+        liveTelecomIndexCache.status,
+        liveTelecomIndexCache.index,
+        liveTelecomIndexCache.downloadMbps,
+        liveTelecomIndexCache.latencyMs,
+        liveTelecomIndexCache.sourceUpdatedText,
+        liveTelecomIndexCache.source,
+        liveTelecomIndexCache.sourceUrl,
+        liveTelecomIndexCache.retrievedAt
+      );
     return liveTelecomIndexCache;
   } catch (error) {
     console.warn("[CubaDrak] No se pudo actualizar el indicador nacional de Internet:", error);
