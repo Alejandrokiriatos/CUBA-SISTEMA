@@ -933,7 +933,14 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
         supplyPercent: snapshot.supplyPercent,
         scheduledOutage: snapshot.scheduledOutage,
         outageReason: snapshot.outageReason,
-        estimatedNextChangeAt: snapshot.estimatedNextChangeAt
+        estimatedNextChangeAt: snapshot.estimatedNextChangeAt,
+        publicEnterprises: syncPublicEnterpriseOperations(provinceId, circuit.locality_id).map((company) => ({
+          id: company.id,
+          name: company.name,
+          operatingPercent: company.operation?.operatingPercent ?? null,
+          statusLabel: company.operation?.statusLabel ?? "Sin datos",
+          activeRestrictions: company.operation?.activeRestrictions ?? []
+        }))
       };
     }),
     generationUnits: units.map((unit) => ({
