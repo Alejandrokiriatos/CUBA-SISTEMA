@@ -51,12 +51,33 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(firstAliceHeartbeat.statusCode, 200);
   assert.equal(firstBobHeartbeat.statusCode, 200);
 
+  db.prepare(`INSERT INTO province_power_observations
+    (date, province_id, province_name, source_name, max_outage_mw, max_outage_time,
+      share_of_national_pct, latest_outage_mw, latest_outage_time, latest_served_mw,
+      latest_served_time, service_hours_min, service_hours_max, circuits_affected,
+      average_outage, longest_outage_circuit, longest_outage_duration,
+      highlights_json, source_posts_json, feed_updated_at, imported_at)
+    VALUES (?, 'la-habana', 'La Habana', 'Empresa Eléctrica de La Habana',
+      810, '20:00', 18.5, 720, '15:00', 940, '14:30', 8, 10, 12,
+      '7 horas', 'Circuito H-12', '4 horas', ?, ?, ?, ?)`)
+    .run(
+      "2026-12-02", JSON.stringify(["Afectación elevada durante el horario pico."]),
+      JSON.stringify(["https://example.com/parte-prueba"]),
+      new Date().toISOString(), new Date().toISOString()
+    );
+
   const powerDashboard = await request("GET", "/api/world/power", alice.cookie);
   assert.equal(powerDashboard.statusCode, 200, powerDashboard.body);
   assert.equal(powerDashboard.json().nationalReference.observations[0].date, "2026-12-02");
   assert.equal(powerDashboard.json().nationalReference.observations[0].peakAvailableMw, 1135);
   assert.equal(powerDashboard.json().nationalReference.observations[0].peakDemandMw, 2800);
   assert.equal(powerDashboard.json().nationalReference.observations[0].forecastAffectedMw, 1695);
+  assert.equal(powerDashboard.json().provincialReference.provinceId, "la-habana");
+  assert.equal(powerDashboard.json().provincialReference.coverageAvailable, true);
+  assert.equal(powerDashboard.json().provincialReference.records[0].date, "2026-12-02");
+  assert.equal(powerDashboard.json().provincialReference.records[0].maxOutageMw, 810);
+  assert.equal(powerDashboard.json().provincialReference.records[0].serviceHoursMin, 8);
+  assert.match(powerDashboard.json().provincialReference.source.caveat, /no sumar ni ordenar provincias/i);
 
   const telecomDashboard = await request("GET", "/api/world/telecom", alice.cookie);
   assert.equal(telecomDashboard.statusCode, 200, telecomDashboard.body);
