@@ -265,6 +265,45 @@ db.exec(`
 
 // National SEN reference data, kept separate from the simulated province/circuit
 // allocation so national forecasts are never presented as exact local schedules.
+// Local water distribution is coupled to the same locality electricity state.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS locality_water_infrastructure (
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    source_name TEXT NOT NULL DEFAULT 'Fuente local',
+    source_capacity_m3_day REAL NOT NULL DEFAULT 0 CHECK (source_capacity_m3_day >= 0),
+    daily_demand_m3 REAL NOT NULL DEFAULT 0 CHECK (daily_demand_m3 >= 0),
+    storage_capacity_m3 REAL NOT NULL DEFAULT 0 CHECK (storage_capacity_m3 >= 0),
+    stored_volume_m3 REAL NOT NULL DEFAULT 0 CHECK (stored_volume_m3 >= 0),
+    pump_power_kw REAL NOT NULL DEFAULT 0 CHECK (pump_power_kw >= 0),
+    backup_power_kw REAL NOT NULL DEFAULT 0 CHECK (backup_power_kw >= 0),
+    energy_kwh_per_m3 REAL NOT NULL DEFAULT 1 CHECK (energy_kwh_per_m3 > 0),
+    network_condition_percent REAL NOT NULL DEFAULT 100 CHECK (network_condition_percent BETWEEN 0 AND 100),
+    last_status TEXT NOT NULL DEFAULT 'unconfigured'
+      CHECK (last_status IN ('unconfigured','stable','low_pressure','restricted','outage')),
+    last_settled_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (province_id, locality_id),
+    CHECK (stored_volume_m3 <= storage_capacity_m3)
+  );
+  CREATE INDEX IF NOT EXISTS idx_locality_water_status
+    ON locality_water_infrastructure(province_id, last_status, locality_id);
+
+  CREATE TABLE IF NOT EXISTS locality_water_events (
+    id TEXT PRIMARY KEY,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    previous_status TEXT NOT NULL,
+    current_status TEXT NOT NULL,
+    pressure_percent INTEGER NOT NULL CHECK (pressure_percent BETWEEN 0 AND 100),
+    reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_locality_water_events
+    ON locality_water_events(province_id, locality_id, created_at DESC);
+`);
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS national_power_observations (
     date TEXT PRIMARY KEY,
