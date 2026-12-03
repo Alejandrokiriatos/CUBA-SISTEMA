@@ -66,7 +66,8 @@ test("network condition and storage limits are respected", () => {
   });
   assert.equal(result.dailyProductionCapacityM3, 300);
   assert.equal(result.storedVolumeM3, 20);
-  assert.equal(result.waterPressurePercent, 64);
+  assert.equal(result.waterPressurePercent, 42);
+  assert.equal(result.supplyCoveragePercent, 64);
 });
 
 test("invalid values cannot create water or negative reservoir volume", () => {
