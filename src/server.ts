@@ -226,6 +226,7 @@ app.get("/api/housing", async (request, reply) => {
   if (!homePlace) return reply.code(500).send({ error: "La dirección de tu vivienda no coincide con el catálogo del país." });
   syncLocalityPowerState(home.province_id, home.locality_id);
   const power = getLocalityInfrastructure(home.province_id, home.locality_id);
+  const water = getLocalityWaterSnapshot(home.province_id, home.locality_id);
   const currentPlace = findLocality(character.province_id, character.locality_id);
   const charger = updatePhoneBattery(session.character.id);
   const history = db.prepare(`SELECT from_province_id, from_locality_id, from_address,
@@ -274,6 +275,15 @@ app.get("/api/housing", async (request, reply) => {
       electricityAvailable: Boolean(power.electricity_available),
       mobileNetworkAvailable: Boolean(power.mobile_network_available),
       networkQuality: getTelecomQualitySnapshot(home.province_id, home.locality_id),
+      water: {
+        connected: Boolean(home.water_connected),
+        available: water.configured ? Boolean(water.waterAvailable) && Boolean(home.water_connected) : null,
+        status: water.status,
+        pressurePercent: water.waterPressurePercent,
+        supplyCoveragePercent: water.supplyCoveragePercent,
+        storedVolumeM3: water.storedVolumeM3,
+        updatedAt: water.updatedAt
+      },
       outageReason: power.outage_reason,
       updatedAt: power.updated_at
     },
