@@ -171,7 +171,6 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Acceso a Empleo desde el menú principal, accesos rápidos y aplicación del teléfono.
 - Las averías de electricidad o red móvil generan incidencias compartidas por localidad.
 - Un operario eléctrico puede reparar incidencias eléctricas y un técnico de telecomunicaciones puede reparar incidencias de red móvil.
-- Cada turno de al menos un minuto permite aportar un punto de trabajo; una misma jornada solo puede contribuir una vez.
 - Cada turno de al menos un minuto aporta un punto como máximo una vez por turno. El trabajo requerido se calcula entre 3 y 5 puntos según la capacidad operativa de la empresa pública responsable: una empresa debilitada tarda más en reparar. Al completar el trabajo, el servicio se restablece para todos los jugadores de la localidad.
 - La interfaz muestra averías abiertas, progreso comunitario, disponibilidad del trabajador y resultado de la reparación.
 
@@ -343,12 +342,14 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 ### Datos publicados de electricidad
 - Se conserva un histórico nacional de partes de la Unión Eléctrica con MW disponibles, demanda máxima, déficit y afectación prevista.
 - El servidor intenta refrescar el parte nacional desde El Alambique aproximadamente cada hora y mantiene los últimos datos válidos si la fuente no responde.
+- Un ciclo automático del servidor revisa las fuentes públicas cada cinco minutos, incluso sin jugadores conectados; cada importador conserva su propia ventana de caché y mantiene los últimos datos válidos si el origen falla.
 - Se importa también el conjunto diario de las empresas eléctricas provinciales. Se guarda por provincia y fecha: máxima afectación, último dato de carga/afectación, horas de servicio, circuitos y comentarios.
 - La interfaz muestra exclusivamente el historial de la provincia actual; no ordena ni suma provincias, porque las observaciones pueden corresponder a diferentes horas y métodos de reporte. Pinar del Río y Guantánamo no tienen registros en el conjunto público consultado.
 - El parte provincial refleja publicaciones del día anterior y de la mañana del día de la fecha hasta la hora de corte que indica la fuente. No es telemetría instantánea de la casa del jugador.
 
 ### Internet y mensajería
 - Las velocidades de referencia provinciales usan observaciones agregadas de siete días, con número de pruebas, descarga, subida y latencia.
+- La tabla provincial se refresca desde la página de Cuba Internet Monitor/CubaPK cada seis horas; el índice nacional se consulta cada cinco minutos. La hora de importación se guarda separada de la ventana de medición y no se presenta como hora exacta de las pruebas.
 - El servidor vuelve a consultar la página provincial de Cuba Internet Monitor/CubaPK cada seis horas, interpreta las 16 provincias y actualiza las mediciones guardadas. Requiere al menos 12 filas válidas y solo actualiza provincias que coinciden con el catálogo; una descarga fallida o una página incompleta conserva los últimos datos válidos.
 - La fuente publica una ventana móvil de 168 horas, sin timestamp exacto por medición. El juego conserva la cantidad de pruebas y no presenta la hora de descarga como hora de medición.
 - La capacidad de la empresa estatal de telecomunicaciones añade congestión a la calidad calculada. Los mensajes sufren retrasos y las incidencias de red requieren 3–5 puntos de trabajo según la capacidad de la empresa pública.
