@@ -51,15 +51,18 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 ### Electricidad y red móvil — etapa 4, parcial
 - Estado persistente de electricidad y red móvil por localidad.
-- Las localidades nuevas empiezan con ambos servicios disponibles.
-- API protegida para consultar los servicios de la localidad actual.
-- Herramienta administrativa protegida para simular una interrupción o restauración de electricidad/red móvil.
-- Un apagón detiene la carga doméstica y la interfaz refleja el estado del servicio.
-- La señal del teléfono distingue conexión con el servidor y disponibilidad de la red móvil simulada.
+- Tablas SQLite persistentes para redes provinciales, circuitos locales, unidades generadoras y eventos de cambio de suministro.
+- API administrativa protegida para configurar provincia, circuitos y unidades generadoras.
+- Motor determinista de despacho en kW integrado en el servidor para el modo gestionado.
+- El despacho considera disponibilidad, combustible y condición de cada unidad generadora.
+- Los circuitos esenciales reciben prioridad; los circuitos explícitamente manuales o rotativos no consumen la asignación del modo gestionado.
+- Cada circuito calcula generación asignada, respaldo local, porcentaje de suministro y estado.
+- Los cambios de disponibilidad se reflejan en `locality_infrastructure`, crean eventos/incidencias y afectan cargadores y empresas públicas.
+- API protegida para consultar los servicios de la localidad actual y API ciudadana para consultar el estado eléctrico provincial/local.
 
-La ruta administrativa `POST /api/admin/locality-services` solo se habilita cuando se define `WORLD_ADMIN_TOKEN` en el entorno del servidor. Exige ese valor en la cabecera `x-world-admin-token`; no se expone el control a cuentas normales.
+La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** telemetría real de generación y fallos por central, mapas de cobertura por antena/barrio, consumo de datos por aplicación, respaldo doméstico y medición de consumo por contador. El despacho de circuitos, la señal local y las capacidades en kW aún son parámetros de simulación; los reportes públicos nacionales/provinciales no revelan el circuito exacto de cada vivienda.
+**Pendiente:** conectar consumo de combustible a inventarios y logística, mantenimientos/averías temporizadas de centrales, almacenamiento compartido, respaldo doméstico, medición por contador, mapa de cobertura por antena/barrio y efectos detallados sobre agua, refrigeración y transporte. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
