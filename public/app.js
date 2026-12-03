@@ -360,6 +360,23 @@ async function loadTelecom() {
         + " h. " + quality.measurementTimeNote
       : "La fuente de medición aún no tiene datos para esta provincia.";
 
+    const liveIndex = data.nationalMonitor;
+    $("#national-telecom-status").textContent = liveIndex?.status || "Sin datos en vivo";
+    $("#national-telecom-index").textContent = liveIndex?.index === null || liveIndex?.index === undefined
+      ? "—" : liveIndex.index + "/100";
+    $("#national-telecom-download").textContent = liveIndex?.downloadMbps === null || liveIndex?.downloadMbps === undefined
+      ? "—" : Number(liveIndex.downloadMbps).toFixed(1) + " Mbps";
+    $("#national-telecom-latency").textContent = liveIndex?.latencyMs === null || liveIndex?.latencyMs === undefined
+      ? "—" : Math.round(liveIndex.latencyMs) + " ms";
+    $("#national-telecom-updated").textContent = liveIndex?.sourceUpdatedText
+      ? "Fuente: " + liveIndex.sourceUpdatedText
+      : liveIndex?.retrievedAt
+        ? "Consultado " + new Date(liveIndex.retrievedAt).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" })
+        : "Conexión de datos no disponible";
+    $("#national-telecom-source").textContent = liveIndex
+      ? liveIndex.source + ". Índice compuesto nacional, actualización anunciada cada cinco minutos; no representa una medición de tu barrio."
+      : "No se pudo obtener la lectura nacional en vivo. Se mantienen las mediciones provinciales de la ventana de siete días.";
+
     list.replaceChildren();
     for (const province of data.provinces || []) {
       const card = document.createElement("article");
