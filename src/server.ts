@@ -716,12 +716,25 @@ app.post<{ Body: {
     for (const character of localCharacters) deliverIncomingMessages(character.id);
   }
 
+  const publicEnterpriseOperations = syncPublicEnterpriseOperations(provinceId, localityId);
   audit(null, "locality.infrastructure_changed", {
-    provinceId, localityId, electricityAvailable, mobileNetworkAvailable, reason
+    provinceId, localityId, electricityAvailable, mobileNetworkAvailable, reason,
+    publicEnterpriseOperations: publicEnterpriseOperations.map((item) => ({
+      companyId: item.id,
+      operatingPercent: item.operation?.operatingPercent,
+      status: item.operation?.status
+    }))
   });
 
   return {
     ok: true, provinceId, localityId, electricityAvailable, mobileNetworkAvailable,
+    publicEnterpriseOperations: publicEnterpriseOperations.map((item) => ({
+      companyId: item.id,
+      name: item.name,
+      operatingPercent: item.operation?.operatingPercent,
+      status: item.operation?.status,
+      statusLabel: item.operation?.statusLabel
+    })),
     outageReason: reason, updatedAt: timestamp
   };
 });
