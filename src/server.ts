@@ -18,6 +18,7 @@ import {
 } from "./phone-data.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 import { settlePowerFuelTank } from "./power-grid-fuel.js";
+import { advanceWaterNetwork } from "./water-system.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
@@ -2163,6 +2164,145 @@ function getLocalityInfrastructure(provinceId: string, localityId: string): Loca
   }
   if (!row) throw new Error("No se pudo consultar la infraestructura de la localidad.");
   return row;
+}
+
+type LocalityWaterRow = {
+  province_id: string;
+  locality_id: string;
+  source_name: string;
+  source_capacity_m3_day: number;
+  daily_demand_m3: number;
+  storage_capacity_m3: number;
+  stored_volume_m3: number;
+  pump_power_kw: number;
+  backup_power_kw: number;
+  energy_kwh_per_m3: number;
+  network_condition_percent: number;
+  last_status: "unconfigured" | "stable" | "low_pressure" | "restricted" | "outage";
+  last_settled_at: string;
+  updated_at: string;
+  notes: string;
+};
+
+function getLocalityWaterSnapshot(provinceId: string, localityId: string) {
+  const row = db.prepare(`SELECT * FROM locality_water_infrastructure
+    WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId) as LocalityWaterRow | undefined;
+  if (!row) {
+    return {
+      configured: false,
+      provinceId,
+      localityId,
+      waterAvailable: null,
+      status: "unconfigured",
+      waterPressurePercent: null,
+      supplyCoveragePercent: null,
+      storedVolumeM3: null,
+      storageCapacityM3: null,
+      dailyProductionCapacityM3: null,
+      dailyDemandM3: null,
+      backupActive: false,
+      electricityAvailable: Boolean(getLocalityInfrastructure(provinceId, localityId).electricity_available),
+      sourceName: null,
+      updatedAt: null,
+      events: []
+    };
+  }
+
+  const timestamp = now();
+  const electricity = getLocalityInfrastructure(provinceId, localityId);
+  const settledAt = Date.parse(row.last_settled_at);
+  const elapsedHours = Number.isFinite(settledAt)
+    ? Math.max(0, (Date.parse(timestamp) - settledAt) / 3_600_000)
+    : 0;
+  const state = advanceWaterNetwork({
+    storageCapacityM3: row.storage_capacity_m3,
+    storedVolumeM3: row.stored_volume_m3,
+    sourceCapacityM3PerDay: row.source_capacity_m3_day,
+    dailyDemandM3: row.daily_demand_m3,
+    pumpPowerKw: row.pump_power_kw,
+    backupPowerKw: row.backup_power_kw,
+    energyKwhPerM3: row.energy_kwh_per_m3,
+    networkConditionPercent: row.network_condition_percent,
+    electricityAvailable: Boolean(electricity.electricity_available),
+    elapsedHours
+  });
+
+  db.prepare(`UPDATE locality_water_infrastructure
+    SET stored_volume_m3 = ?, last_status = ?, last_settled_at = ?, updated_at = ?
+    WHERE province_id = ? AND locality_id = ?`)
+    .run(state.storedVolumeM3, state.status, timestamp, timestamp, provinceId, localityId);
+
+  if (row.last_status !== state.status) {
+    const reason = state.status === "outage"
+      ? "La reserva se agotó y no hay bombeo disponible."
+      : state.status === "restricted" || state.status === "low_pressure"
+        ? (!electricity.electricity_available && !state.backupActive
+          ? "El bombeo está detenido por la falta de electricidad y la red consume la reserva."
+          : "La capacidad de bombeo o el estado de las tuberías limita el suministro.")
+        : "El servicio de agua recuperó presión y capacidad de suministro.";
+    db.prepare(`INSERT INTO locality_water_events
+      (id, province_id, locality_id, previous_status, current_status,
+       pressure_percent, reason, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(randomUUID(), provinceId, localityId, row.last_status, state.status,
+        state.waterPressurePercent, reason, timestamp);
+  }
+
+  const events = db.prepare(`SELECT previous_status, current_status, pressure_percent, reason, created_at
+    FROM locality_water_events
+    WHERE province_id = ? AND locality_id = ?
+    ORDER BY created_at DESC LIMIT 8`)
+    .all(provinceId, localityId) as {
+      previous_status: string; current_status: string; pressure_percent: number;
+      reason: string; created_at: string;
+    }[];
+
+  return {
+    configured: true,
+    provinceId,
+    localityId,
+    sourceName: row.source_name,
+    waterAvailable: state.waterAvailable,
+    status: state.status,
+    waterPressurePercent: state.waterPressurePercent,
+    supplyCoveragePercent: state.supplyCoveragePercent,
+    storedVolumeM3: state.storedVolumeM3,
+    storageCapacityM3: row.storage_capacity_m3,
+    dailyProductionCapacityM3: state.dailyProductionCapacityM3,
+    dailyDemandM3: state.dailyDemandM3,
+    producedM3SinceUpdate: state.producedM3,
+    deliveredM3SinceUpdate: state.deliveredM3,
+    unmetDemandM3SinceUpdate: state.unmetDemandM3,
+    backupActive: state.backupActive,
+    electricityAvailable: Boolean(electricity.electricity_available),
+    networkConditionPercent: row.network_condition_percent,
+    pumpPowerKw: row.pump_power_kw,
+    backupPowerKw: row.backup_power_kw,
+    updatedAt: timestamp,
+    events: events.map((event) => ({
+      previousStatus: event.previous_status,
+      currentStatus: event.current_status,
+      pressurePercent: event.pressure_percent,
+      reason: event.reason,
+      createdAt: event.created_at
+    }))
+  };
+}
+
+function settleConfiguredWaterNetworks() {
+  const rows = db.prepare(`SELECT province_id, locality_id
+    FROM locality_water_infrastructure
+    ORDER BY province_id, locality_id`)
+    .all() as { province_id: string; locality_id: string }[];
+  for (const row of rows) {
+    try {
+      getLocalityWaterSnapshot(row.province_id, row.locality_id);
+    } catch (error) {
+      app.log.error({ error, provinceId: row.province_id, localityId: row.locality_id },
+        "No se pudo actualizar la red local de agua");
+    }
+  }
 }
 
 type ProvinceTelecomObservationRow = {
