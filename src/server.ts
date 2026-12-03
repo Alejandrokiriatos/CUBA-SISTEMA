@@ -76,6 +76,13 @@ app.post<{ Body: { email?: string; password?: string } }>("/api/auth/register", 
       .run(characterId, accountId, "Nuevo ciudadano", "la-habana", "centro-habana", timestamp);
     db.prepare("INSERT INTO player_phones (character_id, model_id, battery_percent, last_battery_update, is_powered_on) VALUES (?, ?, 100, ?, 1)")
       .run(characterId, "basico-01", timestamp);
+    db.prepare(`INSERT INTO housing_residences
+      (id, character_id, province_id, locality_id, neighborhood, street_name,
+        street_number, building_name, apartment, dwelling_type, tenure_type,
+        power_meter_id, water_connected, created_at, updated_at)
+      VALUES (?, ?, 'la-habana', 'centro-habana', 'Centro Habana',
+        'Dirección pendiente', 'S/N', '', '1', 'apartment', 'assigned', ?, 1, ?, ?)`)
+      .run(randomUUID(), characterId, "MTR-" + randomUUID().slice(0, 12).toUpperCase(), timestamp, timestamp);
     audit(accountId, "account.registered");
     audit(accountId, "character.created", { characterId });
   });
@@ -177,6 +184,196 @@ app.get("/api/world/location", async (request, reply) => {
   const place = findLocality(character.province_id, character.locality_id);
   if (!place) return reply.code(500).send({ error: "La ubicación guardada no existe en el catálogo." });
   return { province: place.province, locality: place.locality };
+});
+
+app.get("/api/housing", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar tu vivienda." });
+
+  const travel = refreshTravel(session.character.id);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  const home = db.prepare("SELECT * FROM housing_residences WHERE character_id = ?")
+    .get(session.character.id) as {
+      id: string; province_id: string; locality_id: string; neighborhood: string;
+      street_name: string; street_number: string; building_name: string; apartment: string;
+      dwelling_type: string; tenure_type: string; power_meter_id: string;
+      water_connected: number; created_at: string; updated_at: string;
+    } | undefined;
+  if (!character || !home) return reply.code(404).send({ error: "No se encontró tu ficha de vivienda." });
+
+  const { findLocality } = await import("./world-data.js");
+  const homePlace = findLocality(home.province_id, home.locality_id);
+  if (!homePlace) return reply.code(500).send({ error: "La dirección de tu vivienda no coincide con el catálogo del país." });
+  const power = getLocalityInfrastructure(home.province_id, home.locality_id);
+  const currentPlace = findLocality(character.province_id, character.locality_id);
+  const charger = updatePhoneBattery(session.character.id);
+  const history = db.prepare(`SELECT from_province_id, from_locality_id, from_address,
+      to_province_id, to_locality_id, to_address, changed_at
+    FROM housing_residence_history
+    WHERE character_id = ?
+    ORDER BY changed_at DESC LIMIT 8`)
+    .all(session.character.id) as {
+      from_province_id: string; from_locality_id: string; from_address: string;
+      to_province_id: string; to_locality_id: string; to_address: string; changed_at: string;
+    }[];
+
+  const address = [home.street_name, home.street_number, home.building_name, home.apartment ? "Apto. " + home.apartment : ""]
+    .filter(Boolean).join(", ");
+  const homeIsCurrentLocation = character.province_id === home.province_id && character.locality_id === home.locality_id;
+  return {
+    residence: {
+      id: home.id,
+      provinceId: home.province_id,
+      provinceName: homePlace.province.name,
+      localityId: home.locality_id,
+      localityName: homePlace.locality.name,
+      neighborhood: home.neighborhood,
+      streetName: home.street_name,
+      streetNumber: home.street_number,
+      buildingName: home.building_name,
+      apartment: home.apartment,
+      address,
+      dwellingType: home.dwelling_type,
+      tenureType: home.tenure_type,
+      powerMeterId: home.power_meter_id,
+      waterConnected: Boolean(home.water_connected),
+      updatedAt: home.updated_at,
+      createdAt: home.created_at
+    },
+    currentLocation: {
+      provinceId: character.province_id,
+      localityId: character.locality_id,
+      provinceName: currentPlace?.province.name ?? character.province_id,
+      localityName: currentPlace?.locality.name ?? character.locality_id
+    },
+    homeIsCurrentLocation,
+    canMoveResidence: travel.status !== "in_transit" && !homeIsCurrentLocation,
+    travelStatus: travel.status,
+    services: {
+      electricityAvailable: Boolean(power.electricity_available),
+      mobileNetworkAvailable: Boolean(power.mobile_network_available),
+      networkQuality: getTelecomQualitySnapshot(home.province_id, home.locality_id),
+      outageReason: power.outage_reason,
+      updatedAt: power.updated_at
+    },
+    charger: {
+      isCharging: Boolean(charger.is_charging),
+      canCharge: Boolean(charger.can_charge),
+      batteryPercent: Math.round(charger.battery_percent * 10) / 10,
+      reason: charger.charge_reason
+    },
+    history: history.map((item) => ({
+      fromProvinceId: item.from_province_id,
+      fromLocalityId: item.from_locality_id,
+      fromAddress: item.from_address,
+      toProvinceId: item.to_province_id,
+      toLocalityId: item.to_locality_id,
+      toAddress: item.to_address,
+      changedAt: item.changed_at
+    }))
+  };
+});
+
+app.patch<{ Body: {
+  neighborhood?: string;
+  streetName?: string;
+  streetNumber?: string;
+  buildingName?: string;
+  apartment?: string;
+  dwellingType?: string;
+  moveResidence?: boolean;
+} }>("/api/housing/residence", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para gestionar tu vivienda." });
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes gestionar una mudanza mientras viajas." });
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const home = db.prepare("SELECT * FROM housing_residences WHERE character_id = ?")
+    .get(session.character.id) as {
+      id: string; province_id: string; locality_id: string;
+      neighborhood: string; street_name: string; street_number: string;
+      building_name: string; apartment: string; dwelling_type: string; tenure_type: string;
+    } | undefined;
+  if (!home) return reply.code(404).send({ error: "No se encontró tu vivienda. Contacta con administración." });
+
+  const neighborhood = String(request.body?.neighborhood ?? "").trim().replace(/\s+/g, " ");
+  const streetName = String(request.body?.streetName ?? "").trim().replace(/\s+/g, " ");
+  const streetNumber = String(request.body?.streetNumber ?? "").trim();
+  const buildingName = String(request.body?.buildingName ?? "").trim().replace(/\s+/g, " ");
+  const apartment = String(request.body?.apartment ?? "").trim();
+  const dwellingType = String(request.body?.dwellingType ?? "apartment");
+  const moving = home.province_id !== character.province_id || home.locality_id !== character.locality_id;
+
+  const validText = (value: string, min: number, max: number) =>
+    value.length >= min && value.length <= max && !/[<>\u0000-\u001f]/.test(value);
+  if (!validText(neighborhood, 2, 50))
+    return reply.code(400).send({ error: "El barrio debe tener entre 2 y 50 caracteres." });
+  if (!validText(streetName, 2, 60))
+    return reply.code(400).send({ error: "La calle debe tener entre 2 y 60 caracteres." });
+  if (!validText(streetNumber, 1, 12) || /[<>\u0000-\u001f]/.test(streetNumber))
+    return reply.code(400).send({ error: "El número de la vivienda no es válido." });
+  if (buildingName.length > 60 || /[<>\u0000-\u001f]/.test(buildingName))
+    return reply.code(400).send({ error: "El nombre del edificio no puede superar 60 caracteres." });
+  if (apartment.length < 1 || apartment.length > 12 || /[<>\u0000-\u001f]/.test(apartment))
+    return reply.code(400).send({ error: "El apartamento o interior no es válido." });
+  if (!["apartment", "house", "room"].includes(dwellingType))
+    return reply.code(400).send({ error: "Selecciona un tipo de vivienda válido." });
+  if (moving && request.body?.moveResidence !== true)
+    return reply.code(409).send({ error: "Has llegado a otra localidad. Confirma que deseas trasladar tu residencia a tu ubicación actual." });
+
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(character.province_id, character.locality_id))
+    return reply.code(400).send({ error: "La localidad actual no existe en el catálogo." });
+
+  const timestamp = now();
+  const oldAddress = [home.street_name, home.street_number, home.building_name, home.apartment ? "Apto. " + home.apartment : ""]
+    .filter(Boolean).join(", ");
+  const newAddress = [streetName, streetNumber, buildingName, apartment ? "Apto. " + apartment : ""]
+    .filter(Boolean).join(", ");
+  const saveResidence = db.transaction(() => {
+    if (moving || oldAddress !== newAddress || home.neighborhood !== neighborhood) {
+      db.prepare(`INSERT INTO housing_residence_history
+        (id, residence_id, character_id, from_province_id, from_locality_id,
+          from_address, to_province_id, to_locality_id, to_address, changed_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(randomUUID(), home.id, session.character!.id, home.province_id, home.locality_id,
+          oldAddress, character.province_id, character.locality_id, newAddress, timestamp);
+    }
+    db.prepare(`UPDATE housing_residences
+      SET province_id = ?, locality_id = ?, neighborhood = ?, street_name = ?,
+        street_number = ?, building_name = ?, apartment = ?, dwelling_type = ?, updated_at = ?
+      WHERE character_id = ?`)
+      .run(character.province_id, character.locality_id, neighborhood, streetName, streetNumber,
+        buildingName, apartment, dwellingType, timestamp, session.character!.id);
+    if (moving) {
+      db.prepare("UPDATE player_phone_charging SET is_charging = 0, updated_at = ? WHERE character_id = ?")
+        .run(timestamp, session.character!.id);
+    }
+  });
+  saveResidence();
+
+  audit(session.account.id, moving ? "housing.residence_moved" : "housing.address_updated", {
+    previousProvinceId: home.province_id,
+    previousLocalityId: home.locality_id,
+    provinceId: character.province_id,
+    localityId: character.locality_id,
+    address: newAddress
+  });
+  return {
+    ok: true,
+    moved: moving,
+    provinceId: character.province_id,
+    localityId: character.locality_id,
+    address: newAddress,
+    updatedAt: timestamp
+  };
 });
 
 app.get("/api/world/services", async (request, reply) => {
@@ -791,11 +988,14 @@ function updatePhoneBattery(characterId: string) {
   const travelStatus = refreshTravel(characterId);
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(characterId) as { province_id: string; locality_id: string } | undefined;
+  const residence = db.prepare("SELECT province_id, locality_id FROM housing_residences WHERE character_id = ?")
+    .get(characterId) as { province_id: string; locality_id: string } | undefined;
   const atStarterHome = travelStatus.status !== "in_transit"
-    && character?.province_id === "la-habana"
-    && character.locality_id === "centro-habana";
-  const infrastructure = character
-    ? getLocalityInfrastructure(character.province_id, character.locality_id)
+    && Boolean(character && residence)
+    && character!.province_id === residence!.province_id
+    && character!.locality_id === residence!.locality_id;
+  const infrastructure = residence
+    ? getLocalityInfrastructure(residence.province_id, residence.locality_id)
     : null;
   const powerAvailable = Boolean(infrastructure?.electricity_available);
   const charger = db.prepare("SELECT is_charging FROM player_phone_charging WHERE character_id = ?")
@@ -834,7 +1034,7 @@ function updatePhoneBattery(characterId: string) {
     charge_reason: travelStatus.status === "in_transit"
       ? "No puedes cargar mientras estás viajando."
       : !atStarterHome
-        ? "Por ahora solo puedes cargar en tu vivienda inicial de Centro Habana."
+        ? "Debes estar en tu residencia registrada para utilizar el cargador doméstico."
         : !powerAvailable
           ? "Apagón: el suministro eléctrico de tu localidad está interrumpido."
           : remaining >= 100
