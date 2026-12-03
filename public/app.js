@@ -1685,7 +1685,10 @@ async function loadFleetPanel() {
             method: "POST",
             body: JSON.stringify({})
           });
-          feedback.textContent = "¡Viaje iniciado! Llegada estimada: " + new Date(result.arrivalAt).toLocaleTimeString() + ".";
+          feedback.textContent = "¡Viaje iniciado! Llegada estimada: "
+            + new Date(result.arrivalAt).toLocaleTimeString()
+            + ". Reserva de combustible estatal restante: "
+            + Number(result.enterpriseFuelReserveRemainingPercent ?? 100) + "%.";
           await Promise.allSettled([loadTravel(), loadWorld(), loadServices(), syncPresence()]);
           await loadFleetPanel();
         } catch (error) {
