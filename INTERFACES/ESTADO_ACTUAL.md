@@ -245,6 +245,7 @@ Se inició una renovación visual de la aplicación para que se perciba como un 
 - Inicio con panel ilustrado, accesos rápidos, estado del mundo y presencia.
 - Nueva carta ilustrada 2D del archipiélago con marcadores clicables de provincias.
 - Integración de transporte y flotas dentro de la navegación del juego; la ruta antigua `/flotas.html` redirige al módulo integrado.
+- Menú principal renovado con portada ilustrada del barrio, accesos rápidos a ocho áreas del juego, indicadores de localidad/servicios y presencia multijugador; diseño adaptable a escritorio y móvil.
 - Rediseño visual compartido para teléfono, chat, empleo, empresas, mercado, economía, banco e inventario.
 - Animaciones de transición, pulsos de estado y microinteracciones; se respeta `prefers-reduced-motion`.
 - Actualización del caché PWA para entregar los nuevos estilos e ilustraciones.
