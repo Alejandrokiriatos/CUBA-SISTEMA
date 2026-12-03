@@ -1,5 +1,6 @@
 /* CUBA: SISTEMA — interfaz móvil arcade-caribeña inspirada en la referencia del usuario.
    El skin se aplica en pantallas táctiles; la lógica y las rutas API permanecen intactas. */
+.mobile-game-nav{display:none}
 @media(max-width:820px){
  :root{
   --mobile-ink:#172a3a;--mobile-blue:#1689ed;--mobile-blue-dark:#0969bd;
