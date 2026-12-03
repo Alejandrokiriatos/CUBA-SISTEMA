@@ -43,7 +43,7 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Cambio de nombre del personaje.
 - Catálogo inicial de 16 territorios (15 provincias y la Isla de la Juventud).
 - Selección de localidad y viajes con tiempo controlado por el servidor.
-- Teléfono CS OS adaptado a móvil, con fondo de barrio ilustrado, ocho iconos SVG caricaturescos, pantalla de bloqueo y batería persistente.
+- Teléfono CD OS adaptado a móvil, con fondo de barrio ilustrado, ocho iconos SVG caricaturescos, pantalla de bloqueo y batería persistente.
 - TropiChat: aplicación de mensajes privados de texto conectada al chat existente.
 - MiBarrio: red social de amistades sin fotos ni vídeos; permite enviar/aceptar solicitudes solo a contactos guardados y abrir conversaciones en TropiChat.
 - Servicios compartidos de electricidad y red móvil por localidad; los apagones desconectan la carga.
@@ -64,7 +64,7 @@ La mensajería directa, el banco/ATM, las entregas de inventario, las solicitude
 
 ## Teléfono móvil y aplicaciones sociales
 
-En el CS OS del juego hay dos aplicaciones con identidad propia:
+En el CD OS del juego hay dos aplicaciones con identidad propia:
 
 - **TropiChat:** abre las conversaciones privadas ya guardadas por el servidor.
 - **MiBarrio:** enseña las personas de la agenda para solicitar amistad, aceptar solicitudes entrantes y abrir un chat. Solo ofrece texto; no incluye carga de fotos, vídeos o archivos.
