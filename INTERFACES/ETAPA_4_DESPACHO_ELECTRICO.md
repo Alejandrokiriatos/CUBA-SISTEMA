@@ -82,7 +82,7 @@ La ruta de descarga no permite superar la capacidad del tanque. Las órdenes pen
 - `tests/power-grid-fuel.test.ts`: consumo por tiempo, unidad apagada, tanque vacío, límite de recuperación y marcas temporales futuras.
 - `tests/server.integration.test.ts`: transferencia directa, consumo del tanque, cisterna registrada, orden idempotente, descuento del almacén, llegada, descarga, avería de central, reparación por trabajador y desgaste preventivo automático.
 
-Se hizo una comprobación local aislada de compilación estricta y aserciones para los dos módulos puros de cálculo. **No se ha ejecutado el conjunto completo del repositorio** (`npm test` ni `npm run typecheck`). Tampoco se inició GitHub Actions para no consumir cuota de CI.
+La comprobación local aislada previa cubrió solamente los dos módulos puros de cálculo. **Las nuevas rutas del servidor, las migraciones y las pruebas de integración añadidas en este bloque todavía no se han ejecutado**; tampoco se ha ejecutado el conjunto completo del repositorio (`npm test` ni `npm run typecheck`). No se inició GitHub Actions para evitar consumir cuota de CI.
 
 ## Límites actuales
 
