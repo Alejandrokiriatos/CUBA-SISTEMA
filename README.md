@@ -231,3 +231,47 @@ El nombre público del videojuego es **Cuba Drak**. El identificador histórico 
 El boletín local de Cuba Drak ya consume las incidencias compartidas del servidor y refleja el paso de avería activa a servicio restablecido. Las notificaciones push del sistema operativo y un periódico nacional con acontecimientos de todas las provincias siguen pendientes.
 
 Los avisos del servidor se guardan por personaje en SQLite; no son notificaciones push del sistema operativo. El dispositivo debe volver a conectarse para consultar la bandeja.
+
+
+## Electricidad nacional, Internet y empresas estatales
+
+El estado de los servicios públicos forma parte de la simulación compartida del país. No se trata de tarjetas decorativas: sus indicadores se conectan a operaciones del mercado, el transporte, el empleo y la mensajería.
+
+- La red eléctrica dispone de un modelo de despacho provincial con tres modos: control manual, cortes rotativos por tiempo y despacho administrado por generación disponible.
+- Los circuitos locales pueden tener código, prioridad de suministro, demanda simulada, respaldo, desfase de rotación y habilitación individual.
+- Las unidades generadoras tienen tipo, capacidad simulada, disponibilidad, combustible, condición y estado operativo. El servidor calcula la potencia disponible de las unidades y la reparte entre circuitos por prioridad.
+- Los cortes rotativos se recalculan cada 30 segundos aunque no haya ciudadanos conectados; además, se actualizan al consultar servicios o al enviar el heartbeat del jugador. Tras reiniciar el servidor se recupera la fase a partir de la hora persistida del ciclo.
+- Las variaciones de corriente detienen cargadores domésticos, generan incidencias y avisos, y actualizan la capacidad operativa de las empresas públicas de la localidad.
+- El mercado público limita compras cuando la empresa estatal de comercio funciona con capacidad reducida y se paraliza si su capacidad simulada cae por debajo del umbral operativo.
+- El transporte provincial añade demora y consumo de combustible cuando la capacidad operativa está degradada; deja de aceptar pasajeros cuando la empresa estatal está paralizada.
+- La aplicación Servicios muestra el circuito local, la generación configurada, la demanda, los eventos, el estado de las unidades generadoras y la capacidad de las empresas públicas.
+
+### Datos reales y simulación: límites explícitos
+
+- Las velocidades por provincia usan observaciones agregadas de pruebas de usuarios en una ventana publicada de 168 horas. No son una medición continua de cada barrio ni una garantía de velocidad en cada teléfono. Fuente: Cuba Internet Monitor / CubaPK.
+- La pantalla incluye una lectura nacional dinámica del Índice de Apertura de Internet, descarga y latencia obtenida desde CubaPK cuando el origen está disponible. El servidor conserva el último valor válido y vuelve a intentar la consulta si el origen falla.
+- Los partes diarios nacionales de la Unión Eléctrica se importan desde El Alambique y conservan sus cifras en MW: generación disponible, demanda, déficit y afectación prevista.
+- También se importan los partes de cada empresa eléctrica provincial desde El Alambique. El panel presenta el historial de la provincia del ciudadano y no compara ni suma provincias, porque las horas de reporte y metodologías no son idénticas. Pinar del Río y Guantánamo no tienen filas públicas en ese conjunto.
+- Los datos nacionales y provinciales son observaciones o previsiones publicadas, no la asignación exacta de energía a cada circuito. Los parámetros locales en kW, calendarios y repartos por prioridad son reglas de simulación que configura la administración; no deben confundirse con telemetría real de centrales o circuitos cubanos.
+
+### Administración de la red eléctrica
+
+Las operaciones administrativas requieren `WORLD_ADMIN_TOKEN` y el encabezado `x-world-admin-token`:
+
+- `GET /api/admin/power-grid/state?provinceId=la-habana` — consultar despacho, circuitos y unidades generadoras de una provincia.
+- `POST /api/admin/power-grid/province` — configurar modo provincial, generación disponible y demanda de simulación, duración del ciclo y tramo de corte.
+- `POST /api/admin/power-grid/circuit` — crear o actualizar el circuito de una localidad, su prioridad, demanda, respaldo y calendario.
+- `POST /api/admin/power-grid/generation-unit` — registrar o actualizar una unidad generadora, su capacidad, combustible, condición y estado.
+- `GET /api/world/power` — consultar estado del circuito y reportes reales nacionales/provinciales.
+- `GET /api/world/telecom` — consultar observaciones provinciales y el índice nacional de Internet.
+
+La pantalla de Servicios incluye controles de administración protegidos. La clave se mantiene solo en la memoria de la página y no se guarda en el repositorio ni en el almacenamiento persistente del navegador.
+
+### Mi Vivienda
+
+La aplicación **Mi Vivienda** guarda el domicilio principal del personaje, barrio, calle, número, edificio, apartamento y tipo de vivienda. La pantalla muestra el estado de electricidad, conectividad, cargador doméstico y conexión de agua, así como el historial de cambios de residencia.
+
+- `GET /api/housing` — consultar dirección, servicios del domicilio, cargador y últimos movimientos.
+- `PATCH /api/housing/residence` — actualizar la dirección; cambiar de localidad exige confirmar la mudanza después de llegar al destino.
+
+La residencia determina dónde funciona el cargador doméstico. Todavía faltan contratos de alquiler y propiedad, compra de casas, pagos de renta, contadores de consumo, facturas de agua y electricidad, y gestión de averías dentro de edificios.
