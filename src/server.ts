@@ -3481,6 +3481,133 @@ app.post<{ Body: { targetCharacterId?: string } }>("/api/contacts", async (reque
   return { ok: true, contact: { id: target.id, displayName: target.display_name } };
 });
 
+// MiBarrio: friend requests are available only for citizens already saved in the player's contacts.
+app.get("/api/social", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+  const contacts = db.prepare(`SELECT c.id, c.display_name, p.last_seen,
+      EXISTS(
+        SELECT 1 FROM player_social_friendships f
+        WHERE f.status = 'accepted'
+          AND ((f.requester_character_id = ? AND f.target_character_id = c.id)
+            OR (f.requester_character_id = c.id AND f.target_character_id = ?))
+      ) AS is_friend,
+      EXISTS(
+        SELECT 1 FROM player_social_friendships f
+        WHERE f.requester_character_id = ? AND f.target_character_id = c.id AND f.status = 'pending'
+      ) AS request_sent,
+      EXISTS(
+        SELECT 1 FROM player_social_friendships f
+        WHERE f.requester_character_id = c.id AND f.target_character_id = ? AND f.status = 'pending'
+      ) AS request_received
+    FROM player_contacts pc
+    JOIN characters c ON c.id = pc.contact_character_id
+    LEFT JOIN player_presence p ON p.character_id = c.id AND p.last_seen >= ?
+    WHERE pc.owner_character_id = ?
+    ORDER BY c.display_name COLLATE NOCASE`)
+    .all(
+      session.character.id, session.character.id,
+      session.character.id, session.character.id,
+      cutoff, session.character.id
+    ) as {
+      id: string;
+      display_name: string;
+      last_seen: string | null;
+      is_friend: number;
+      request_sent: number;
+      request_received: number;
+    }[];
+
+  const mapped = contacts.map((contact) => ({
+    id: contact.id,
+    displayName: contact.display_name,
+    online: Boolean(contact.last_seen),
+    isFriend: Boolean(contact.is_friend),
+    requestSent: Boolean(contact.request_sent),
+    requestReceived: Boolean(contact.request_received)
+  }));
+
+  return {
+    contacts: mapped,
+    friends: mapped.filter((contact) => contact.isFriend),
+    incomingRequests: mapped.filter((contact) => contact.requestReceived),
+    outgoingRequests: mapped.filter((contact) => contact.requestSent)
+  };
+});
+
+app.post<{ Body: { friendCharacterId?: string } }>("/api/social/friends", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const friendId = String(request.body?.friendCharacterId ?? "").trim();
+  if (!friendId || friendId === session.character.id)
+    return reply.code(400).send({ error: "Selecciona un contacto válido." });
+
+  const savedContact = db.prepare(
+    "SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?"
+  ).get(session.character.id, friendId);
+  if (!savedContact)
+    return reply.code(403).send({ error: "Solo puedes agregar como amigo a alguien que ya esté en tu agenda." });
+
+  const friend = db.prepare("SELECT display_name FROM characters WHERE id = ?").get(friendId) as
+    { display_name: string } | undefined;
+  if (!friend) return reply.code(404).send({ error: "No se encontró ese ciudadano." });
+
+  const timestamp = now();
+  const reciprocalRequest = db.prepare(`SELECT 1 FROM player_social_friendships
+    WHERE requester_character_id = ? AND target_character_id = ? AND status = 'pending'`)
+    .get(friendId, session.character.id);
+
+  if (reciprocalRequest) {
+    db.prepare(`UPDATE player_social_friendships
+      SET status = 'accepted', responded_at = ?
+      WHERE requester_character_id = ? AND target_character_id = ? AND status = 'pending'`)
+      .run(timestamp, friendId, session.character.id);
+    audit(session.account.id, "social.friendship_accepted", { friendCharacterId: friendId });
+    return { ok: true, status: "accepted", friend: { id: friendId, displayName: friend.display_name } };
+  }
+
+  const existing = db.prepare("SELECT status FROM player_social_friendships WHERE requester_character_id = ? AND target_character_id = ?")
+    .get(session.character.id, friendId) as { status: string } | undefined;
+  if (existing?.status === "accepted")
+    return reply.code(409).send({ error: "Este ciudadano ya es tu amigo en MiBarrio." });
+  if (existing?.status === "pending")
+    return reply.code(409).send({ error: "Ya enviaste una solicitud a este ciudadano." });
+
+  db.prepare(`INSERT INTO player_social_friendships
+    (requester_character_id, target_character_id, status, created_at, responded_at)
+    VALUES (?, ?, 'pending', ?, NULL)
+    ON CONFLICT(requester_character_id, target_character_id) DO UPDATE SET
+      status = 'pending', created_at = excluded.created_at, responded_at = NULL`)
+    .run(session.character.id, friendId, timestamp);
+
+  audit(session.account.id, "social.friend_request_sent", { friendCharacterId: friendId });
+  return reply.code(201).send({ ok: true, status: "pending", friend: { id: friendId, displayName: friend.display_name } });
+});
+
+app.post<{ Params: { friendId: string }; Body: { accepted?: boolean } }>("/api/social/friends/:friendId/respond", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const friendId = request.params.friendId;
+  const accepted = request.body?.accepted === true;
+  const pending = db.prepare(`SELECT 1 FROM player_social_friendships
+    WHERE requester_character_id = ? AND target_character_id = ? AND status = 'pending'`)
+    .get(friendId, session.character.id);
+  if (!pending) return reply.code(404).send({ error: "La solicitud ya no está disponible." });
+
+  db.prepare(`UPDATE player_social_friendships SET status = ?, responded_at = ?
+    WHERE requester_character_id = ? AND target_character_id = ? AND status = 'pending'`)
+    .run(accepted ? "accepted" : "declined", now(), friendId, session.character.id);
+
+  audit(session.account.id, accepted ? "social.friend_request_accepted" : "social.friend_request_declined", {
+    friendCharacterId: friendId
+  });
+  return { ok: true, status: accepted ? "accepted" : "declined" };
+});
+
 app.get<{ Params: { contactId: string } }>("/api/messages/:contactId", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
