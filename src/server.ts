@@ -1510,6 +1510,8 @@ app.post<{ Body: {
     WHERE province_id = ? AND unit_code = ?`)
     .get(provinceId, unitCode) as { id: string; status: string } | undefined;
   if (!unit) return reply.code(404).send({ error: "No existe esa unidad generadora." });
+  if (unit.status !== "online")
+    return reply.code(409).send({ error: "La unidad ya está fuera de servicio o en mantenimiento." });
   const activeIncident = db.prepare(`SELECT id FROM power_generation_incidents
     WHERE generator_unit_id = ? AND status = 'open'`)
     .get(unit.id) as { id: string } | undefined;
@@ -2324,7 +2326,8 @@ function createPowerGenerationIncident(input: PowerGenerationFailureInput) {
   const incidentId = randomUUID();
   const orderId = randomUUID();
   const timestamp = now();
-  const nextStatus = input.severity === "minor" ? unit.status : "maintenance";
+  const nextStatus = input.severity === "critical" ? "offline"
+    : input.severity === "major" ? "maintenance" : unit.status;
 
   db.prepare(`UPDATE power_generation_units
     SET condition_percent = ?, status = ?, updated_at = ?
