@@ -508,3 +508,47 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_business_sales_buyer
     ON business_sales(buyer_character_id, created_at);
 `);
+
+
+// Transport network and vehicle fleet persistence.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS transport_routes (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    origin_province_id TEXT NOT NULL,
+    origin_locality_id TEXT NOT NULL,
+    destination_province_id TEXT NOT NULL,
+    destination_locality_id TEXT NOT NULL,
+    fare_cents INTEGER NOT NULL DEFAULT 0 CHECK (fare_cents >= 0),
+    interval_minutes INTEGER NOT NULL DEFAULT 30 CHECK (interval_minutes BETWEEN 5 AND 240),
+    is_active INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0,1)),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_transport_routes_active ON transport_routes(is_active, origin_province_id, origin_locality_id);
+  CREATE TABLE IF NOT EXISTS fleet_vehicles (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL,
+    code TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT NOT NULL,
+    vehicle_type TEXT NOT NULL CHECK (vehicle_type IN ('bus','minibus','truck','van','service')),
+    capacity INTEGER NOT NULL CHECK (capacity BETWEEN 1 AND 100),
+    fuel_percent REAL NOT NULL DEFAULT 100 CHECK (fuel_percent BETWEEN 0 AND 100),
+    condition_percent REAL NOT NULL DEFAULT 100 CHECK (condition_percent BETWEEN 0 AND 100),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','maintenance','out_of_service')),
+    assigned_route_id TEXT REFERENCES transport_routes(id) ON DELETE SET NULL,
+    mileage INTEGER NOT NULL DEFAULT 0 CHECK (mileage >= 0),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_fleet_vehicles_route ON fleet_vehicles(assigned_route_id, status);
+  CREATE TABLE IF NOT EXISTS fleet_maintenance (
+    id TEXT PRIMARY KEY,
+    vehicle_id TEXT NOT NULL REFERENCES fleet_vehicles(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','completed')),
+    created_at TEXT NOT NULL,
+    completed_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_fleet_maintenance_vehicle ON fleet_maintenance(vehicle_id, status, created_at);
+`);
