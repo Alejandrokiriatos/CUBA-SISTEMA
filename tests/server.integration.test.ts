@@ -2401,6 +2401,16 @@ test("two accounts share server-managed presence, travel and phone charging rule
   });
   assert.equal(waterPipeFailure.statusCode, 201, waterPipeFailure.body);
   assert.equal(waterPipeFailure.json().water.waterAvailable, false);
+  const adminWaterIncidentState = await app.inject({
+    method: "GET",
+    url: "/api/admin/water/state?provinceId=matanzas",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  const matanzasWaterIncident = adminWaterIncidentState.json().localities
+    .find((locality: { localityId: string }) => locality.localityId === "matanzas-ciudad")
+    .incidents.find((incident: { id: string }) => incident.id === waterPipeFailure.json().incidentId);
+  assert.equal(matanzasWaterIncident.status, "open");
+  assert.equal(matanzasWaterIncident.maintenance_order_id, waterPipeFailure.json().orderId);
   const secondOpenPipeFailure = await app.inject({
     method: "POST",
     url: "/api/admin/water/failure",
@@ -2447,6 +2457,15 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const resolvedWaterIncident = db.prepare("SELECT status FROM locality_water_incidents WHERE id = ?")
     .get(waterPipeFailure.json().incidentId) as { status: string };
   assert.equal(resolvedWaterIncident.status, "resolved");
+  const adminWaterStateAfterRepair = await app.inject({
+    method: "GET",
+    url: "/api/admin/water/state?provinceId=matanzas",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  const resolvedIncidentInAdminState = adminWaterStateAfterRepair.json().localities
+    .find((locality: { localityId: string }) => locality.localityId === "matanzas-ciudad")
+    .incidents.find((incident: { id: string }) => incident.id === waterPipeFailure.json().incidentId);
+  assert.equal(resolvedIncidentInAdminState.status, "resolved");
 
   const housingWaterBeforeFailure = await request("GET", "/api/housing", generatorTechnician.cookie);
   assert.equal(housingWaterBeforeFailure.statusCode, 200, housingWaterBeforeFailure.body);
