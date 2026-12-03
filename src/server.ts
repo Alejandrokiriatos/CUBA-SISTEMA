@@ -17,6 +17,7 @@ import {
   PHONE_MODELS
 } from "./phone-data.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
+import { settlePowerFuelTank } from "./power-grid-fuel.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
@@ -1638,19 +1639,85 @@ type LocalityPowerCircuitRow = {
   updated_at: string;
 };
 
+type PowerGenerationFuelProfileRow = {
+  unit_id: string;
+  province_id: string;
+  locality_id: string;
+  tank_capacity_liters: number;
+  fuel_quantity_liters: number;
+  consumption_liters_per_hour: number;
+  last_settled_at: string;
+  status: string;
+};
+
+function settlePowerGenerationFuel(provinceId?: string) {
+  const timestamp = now();
+  const rows = db.prepare(`SELECT fp.unit_id, fp.province_id, fp.locality_id,
+      fp.tank_capacity_liters, fp.fuel_quantity_liters, fp.consumption_liters_per_hour,
+      fp.last_settled_at, u.status
+    FROM power_generation_fuel_profiles fp
+    JOIN power_generation_units u ON u.id = fp.unit_id
+    WHERE (? IS NULL OR fp.province_id = ?)
+    ORDER BY fp.province_id, fp.unit_id`)
+    .all(provinceId ?? null, provinceId ?? null) as PowerGenerationFuelProfileRow[];
+  if (!rows.length) return [];
+
+  return db.transaction(() => rows.map((row) => {
+    const settlement = settlePowerFuelTank({
+      capacityLiters: row.tank_capacity_liters,
+      fuelLiters: row.fuel_quantity_liters,
+      consumptionLitersPerHour: row.consumption_liters_per_hour,
+      lastSettledAt: row.last_settled_at
+    }, row.status === "online", timestamp);
+
+    db.prepare(`UPDATE power_generation_fuel_profiles
+      SET fuel_quantity_liters = ?, last_settled_at = ?, updated_at = ?
+      WHERE unit_id = ?`)
+      .run(settlement.fuelLiters, timestamp, timestamp, row.unit_id);
+    db.prepare("UPDATE power_generation_units SET fuel_percent = ?, updated_at = ? WHERE id = ?")
+      .run(settlement.fuelPercent, timestamp, row.unit_id);
+
+    if (settlement.consumedLiters > 0) {
+      db.prepare(`INSERT INTO power_generation_fuel_events
+        (id, idempotency_key, unit_id, province_id, locality_id, event_type,
+         quantity_liters, remaining_liters, reason, created_at)
+        VALUES (?, ?, ?, ?, ?, 'consumption', ?, ?, ?, ?)`)
+        .run(randomUUID(), "fuel-consumption:" + randomUUID(), row.unit_id,
+          row.province_id, row.locality_id, settlement.consumedLiters,
+          settlement.fuelLiters, "Consumo automático durante la operación del generador.", timestamp);
+    }
+
+    return {
+      unitId: row.unit_id,
+      provinceId: row.province_id,
+      localityId: row.locality_id,
+      consumedLiters: settlement.consumedLiters,
+      fuelLiters: settlement.fuelLiters,
+      fuelPercent: settlement.fuelPercent
+    };
+  }))();
+}
+
 function getPowerGridSnapshot(provinceId: string, localityId: string) {
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const grid = db.prepare("SELECT * FROM province_power_grid WHERE province_id = ?")
     .get(provinceId) as ProvincePowerGridRow | undefined;
   const circuit = db.prepare("SELECT * FROM locality_power_circuits WHERE province_id = ? AND locality_id = ?")
     .get(provinceId, localityId) as LocalityPowerCircuitRow | undefined;
-  const units = db.prepare(`SELECT id, unit_code, name, generation_type, capacity_kw,
-      available_percent, fuel_percent, condition_percent, status
-    FROM power_generation_units WHERE province_id = ? ORDER BY name COLLATE NOCASE`)
+  settlePowerGenerationFuel(provinceId);
+  const units = db.prepare(`SELECT u.id, u.unit_code, u.name, u.generation_type, u.capacity_kw,
+      u.available_percent, u.fuel_percent, u.condition_percent, u.status,
+      fp.locality_id AS fuel_locality_id,
+      fp.tank_capacity_liters, fp.fuel_quantity_liters, fp.consumption_liters_per_hour
+    FROM power_generation_units u
+    LEFT JOIN power_generation_fuel_profiles fp ON fp.unit_id = u.id
+    WHERE u.province_id = ? ORDER BY u.name COLLATE NOCASE`)
     .all(provinceId) as {
       id: string; unit_code: string; name: string; generation_type: string;
       capacity_kw: number; available_percent: number; fuel_percent: number;
-      condition_percent: number; status: string;
+      condition_percent: number; status: string; fuel_locality_id: string | null;
+      tank_capacity_liters: number | null; fuel_quantity_liters: number | null;
+      consumption_liters_per_hour: number | null;
     }[];
 
   const generatorOutputKw = units.reduce((sum, unit) => sum + calculateGeneratorOutput({
@@ -1819,7 +1886,14 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
       availablePercent: unit.available_percent,
       fuelPercent: unit.fuel_percent,
       conditionPercent: unit.condition_percent,
-      status: unit.status
+      status: unit.status,
+      fuelTank: unit.tank_capacity_liters === null ? null : {
+        localityId: unit.fuel_locality_id,
+        capacityLiters: unit.tank_capacity_liters,
+        fuelLiters: unit.fuel_quantity_liters,
+        fuelPercent: unit.fuel_percent,
+        consumptionLitersPerHour: unit.consumption_liters_per_hour
+      }
     })),
     updatedAt: infrastructure.updated_at
   };
