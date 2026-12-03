@@ -208,7 +208,7 @@ app.get("/api/notifications", async (request, reply) => {
   const notifications = db.prepare(`SELECT id, category, type, title, body, created_at, read_at
     FROM player_notifications
     WHERE character_id = ?
-    ORDER BY created_at DESC
+    ORDER BY created_at DESC, rowid DESC
     LIMIT 40`)
     .all(session.character.id) as {
       id: string;
