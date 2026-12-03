@@ -476,6 +476,62 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
   };
 });
 
+app.get("/api/world/power", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar la red eléctrica." });
+
+  refreshTravel(session.character.id);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const power = syncLocalityPowerState(character.province_id, character.locality_id);
+  const grid = db.prepare("SELECT * FROM province_power_grid WHERE province_id = ?")
+    .get(character.province_id) as ProvincePowerGridRow | undefined;
+  const infrastructure = getLocalityInfrastructure(character.province_id, character.locality_id);
+  const history = db.prepare(`SELECT previous_available, current_available, mode, reason, source, created_at
+    FROM power_grid_events
+    WHERE province_id = ? AND locality_id = ?
+    ORDER BY created_at DESC LIMIT 12`)
+    .all(character.province_id, character.locality_id) as {
+      previous_available: number; current_available: number; mode: string;
+      reason: string; source: string; created_at: string;
+    }[];
+
+  const { findLocality } = await import("./world-data.js");
+  const place = findLocality(character.province_id, character.locality_id);
+  return {
+    location: {
+      provinceId: character.province_id,
+      provinceName: place?.province.name ?? character.province_id,
+      localityId: character.locality_id,
+      localityName: place?.locality.name ?? character.locality_id
+    },
+    power: {
+      ...power,
+      actualAvailability: Boolean(infrastructure.electricity_available),
+      controlMode: power.mode === "manual" ? "Control manual" : power.mode === "rotational" ? "Cortes rotativos" : "Despacho por generación"
+    },
+    province: grid ? {
+      mode: grid.default_mode,
+      availableGenerationKw: power.availableGenerationKw,
+      totalDemandKw: grid.total_demand_kw,
+      rotationCycleMinutes: grid.rotation_cycle_minutes,
+      rotationOutageMinutes: grid.rotation_outage_minutes,
+      updatedAt: grid.updated_at,
+      notes: grid.notes
+    } : null,
+    eventHistory: history.map((event) => ({
+      previousAvailable: Boolean(event.previous_available),
+      currentAvailable: Boolean(event.current_available),
+      mode: event.mode,
+      reason: event.reason,
+      source: event.source,
+      createdAt: event.created_at
+    }))
+  };
+});
+
 app.get("/api/notifications", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character)
@@ -679,6 +735,11 @@ app.post<{ Body: {
       updated_at = excluded.updated_at`)
     .run(provinceId, localityId, electricityAvailable ? 1 : 0, mobileNetworkAvailable ? 1 : 0, reason, timestamp);
 
+  if (request.body?.electricityAvailable !== undefined) {
+    db.prepare("UPDATE locality_power_circuits SET mode = 'manual', updated_at = ? WHERE province_id = ? AND locality_id = ?")
+      .run(timestamp, provinceId, localityId);
+  }
+
   if (current.electricity_available && !electricityAvailable) {
     db.prepare(`INSERT OR IGNORE INTO locality_service_incidents
       (id, province_id, locality_id, service_type, title, description, required_work, completed_work, status, created_at)
@@ -736,6 +797,229 @@ app.post<{ Body: {
       statusLabel: item.operation?.statusLabel
     })),
     outageReason: reason, updatedAt: timestamp
+  };
+});
+
+app.post<{ Body: {
+  provinceId?: string;
+  defaultMode?: string;
+  availableGenerationKw?: number;
+  totalDemandKw?: number;
+  rotationCycleMinutes?: number;
+  rotationOutageMinutes?: number;
+  notes?: string;
+} }>("/api/admin/power-grid/province", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de la red eléctrica no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const defaultMode = String(request.body?.defaultMode ?? "manual");
+  const availableGenerationKw = request.body?.availableGenerationKw;
+  const totalDemandKw = request.body?.totalDemandKw;
+  const rotationCycleMinutes = request.body?.rotationCycleMinutes ?? 120;
+  const rotationOutageMinutes = request.body?.rotationOutageMinutes ?? 0;
+  const notes = String(request.body?.notes ?? "").trim().slice(0, 240);
+  const { PROVINCES } = await import("./world-data.js");
+  if (!PROVINCES.some((province) => province.id === provinceId))
+    return reply.code(400).send({ error: "La provincia indicada no existe." });
+  if (!["manual", "rotational", "managed"].includes(defaultMode))
+    return reply.code(400).send({ error: "Selecciona un modo de gestión válido." });
+  if (!Number.isFinite(availableGenerationKw) || Number(availableGenerationKw) < 0 || Number(availableGenerationKw) > 100_000_000)
+    return reply.code(400).send({ error: "La generación disponible debe ser un valor válido en kW." });
+  if (!Number.isFinite(totalDemandKw) || Number(totalDemandKw) < 0 || Number(totalDemandKw) > 100_000_000)
+    return reply.code(400).send({ error: "La demanda debe ser un valor válido en kW." });
+  if (!Number.isSafeInteger(rotationCycleMinutes) || rotationCycleMinutes < 15 || rotationCycleMinutes > 1440)
+    return reply.code(400).send({ error: "El ciclo rotativo debe durar entre 15 y 1440 minutos." });
+  if (!Number.isSafeInteger(rotationOutageMinutes) || rotationOutageMinutes < 0 || rotationOutageMinutes >= rotationCycleMinutes)
+    return reply.code(400).send({ error: "La duración del corte debe ser menor que el ciclo y no puede ser negativa." });
+
+  const timestamp = now();
+  db.prepare(`INSERT INTO province_power_grid
+    (province_id, default_mode, available_generation_kw, total_demand_kw,
+      rotation_cycle_minutes, rotation_outage_minutes, cycle_started_at, updated_at, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(province_id) DO UPDATE SET
+      default_mode = excluded.default_mode,
+      available_generation_kw = excluded.available_generation_kw,
+      total_demand_kw = excluded.total_demand_kw,
+      rotation_cycle_minutes = excluded.rotation_cycle_minutes,
+      rotation_outage_minutes = excluded.rotation_outage_minutes,
+      cycle_started_at = excluded.cycle_started_at,
+      updated_at = excluded.updated_at,
+      notes = excluded.notes`)
+    .run(provinceId, defaultMode, availableGenerationKw, totalDemandKw,
+      rotationCycleMinutes, rotationOutageMinutes, timestamp, timestamp, notes);
+
+  const circuits = db.prepare("SELECT locality_id FROM locality_power_circuits WHERE province_id = ?")
+    .all(provinceId) as { locality_id: string }[];
+  const operations = circuits.map((circuit) =>
+    syncLocalityPowerState(provinceId, circuit.locality_id)
+  );
+
+  audit(null, "power_grid.province_updated", {
+    provinceId, defaultMode, availableGenerationKw, totalDemandKw,
+    rotationCycleMinutes, rotationOutageMinutes
+  });
+  return {
+    ok: true, provinceId, defaultMode, availableGenerationKw, totalDemandKw,
+    rotationCycleMinutes, rotationOutageMinutes,
+    affectedCircuits: operations.length,
+    updatedAt: timestamp
+  };
+});
+
+app.post<{ Body: {
+  provinceId?: string;
+  localityId?: string;
+  circuitCode?: string;
+  mode?: string;
+  priority?: number;
+  demandKw?: number;
+  backupPowerKw?: number;
+  rotationOffsetMinutes?: number;
+  enabled?: boolean;
+} }>("/api/admin/power-grid/circuit", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de circuitos no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const circuitCode = String(request.body?.circuitCode ?? "").trim().toUpperCase();
+  const mode = String(request.body?.mode ?? "inherit");
+  const priority = request.body?.priority ?? 3;
+  const demandKw = request.body?.demandKw;
+  const backupPowerKw = request.body?.backupPowerKw ?? 0;
+  const rotationOffsetMinutes = request.body?.rotationOffsetMinutes ?? 0;
+  const enabled = request.body?.enabled ?? true;
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad indicada no existe." });
+  if (!/^[A-Z0-9-]{2,24}$/.test(circuitCode))
+    return reply.code(400).send({ error: "El código de circuito debe tener entre 2 y 24 caracteres alfanuméricos." });
+  if (!["inherit", "manual", "rotational", "managed"].includes(mode))
+    return reply.code(400).send({ error: "Selecciona un modo de circuito válido." });
+  if (!Number.isSafeInteger(priority) || priority < 1 || priority > 5)
+    return reply.code(400).send({ error: "La prioridad debe estar entre 1 y 5." });
+  if (!Number.isFinite(demandKw) || Number(demandKw) < 0 || Number(demandKw) > 100_000_000)
+    return reply.code(400).send({ error: "La demanda del circuito debe ser un valor válido en kW." });
+  if (!Number.isFinite(backupPowerKw) || Number(backupPowerKw) < 0 || Number(backupPowerKw) > 100_000_000)
+    return reply.code(400).send({ error: "El respaldo debe ser un valor válido en kW." });
+  if (!Number.isSafeInteger(rotationOffsetMinutes) || rotationOffsetMinutes < 0 || rotationOffsetMinutes > 1439)
+    return reply.code(400).send({ error: "El desfase rotativo debe estar entre 0 y 1439 minutos." });
+  if (typeof enabled !== "boolean")
+    return reply.code(400).send({ error: "enabled debe ser booleano." });
+
+  const timestamp = now();
+  db.prepare(`INSERT INTO province_power_grid
+    (province_id, default_mode, available_generation_kw, total_demand_kw,
+      rotation_cycle_minutes, rotation_outage_minutes, cycle_started_at, updated_at, notes)
+    VALUES (?, 'manual', 0, 0, 120, 0, ?, ?, 'Parámetros de simulación; no representan telemetría real.')
+    ON CONFLICT(province_id) DO NOTHING`)
+    .run(provinceId, timestamp, timestamp);
+  db.prepare(`INSERT INTO locality_power_circuits
+    (province_id, locality_id, circuit_code, mode, priority, demand_kw,
+      backup_power_kw, rotation_offset_minutes, is_enabled, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(province_id, locality_id) DO UPDATE SET
+      circuit_code = excluded.circuit_code,
+      mode = excluded.mode,
+      priority = excluded.priority,
+      demand_kw = excluded.demand_kw,
+      backup_power_kw = excluded.backup_power_kw,
+      rotation_offset_minutes = excluded.rotation_offset_minutes,
+      is_enabled = excluded.is_enabled,
+      updated_at = excluded.updated_at`)
+    .run(provinceId, localityId, circuitCode, mode, priority, demandKw,
+      backupPowerKw, rotationOffsetMinutes, enabled ? 1 : 0, timestamp);
+
+  const state = syncLocalityPowerState(provinceId, localityId);
+  audit(null, "power_grid.circuit_updated", {
+    provinceId, localityId, circuitCode, mode, priority,
+    demandKw, backupPowerKw, rotationOffsetMinutes, enabled
+  });
+  return { ok: true, circuit: state };
+});
+
+app.post<{ Body: {
+  provinceId?: string;
+  unitCode?: string;
+  name?: string;
+  generationType?: string;
+  capacityKw?: number;
+  availablePercent?: number;
+  fuelPercent?: number;
+  conditionPercent?: number;
+  status?: string;
+} }>("/api/admin/power-grid/generation-unit", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de unidades generadoras no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const unitCode = String(request.body?.unitCode ?? "").trim().toUpperCase();
+  const name = String(request.body?.name ?? "").trim();
+  const generationType = String(request.body?.generationType ?? "thermal");
+  const capacityKw = request.body?.capacityKw;
+  const availablePercent = request.body?.availablePercent ?? 100;
+  const fuelPercent = request.body?.fuelPercent ?? 100;
+  const conditionPercent = request.body?.conditionPercent ?? 100;
+  const status = String(request.body?.status ?? "online");
+  const { PROVINCES } = await import("./world-data.js");
+  if (!PROVINCES.some((province) => province.id === provinceId))
+    return reply.code(400).send({ error: "La provincia indicada no existe." });
+  if (!/^[A-Z0-9-]{2,24}$/.test(unitCode))
+    return reply.code(400).send({ error: "El código de unidad debe tener entre 2 y 24 caracteres." });
+  if (name.length < 3 || name.length > 80 || /[<>\u0000-\u001f]/.test(name))
+    return reply.code(400).send({ error: "El nombre de la unidad generadora no es válido." });
+  if (!["thermal", "hydro", "solar", "wind", "diesel", "battery", "other"].includes(generationType))
+    return reply.code(400).send({ error: "Selecciona un tipo de generación válido." });
+  if (!Number.isFinite(capacityKw) || Number(capacityKw) <= 0 || Number(capacityKw) > 100_000_000)
+    return reply.code(400).send({ error: "La capacidad debe ser un valor válido en kW." });
+  for (const [label, value] of [["disponibilidad", availablePercent], ["combustible", fuelPercent], ["condición", conditionPercent]] as const) {
+    if (!Number.isFinite(value) || Number(value) < 0 || Number(value) > 100)
+      return reply.code(400).send({ error: "El porcentaje de " + label + " debe estar entre 0 y 100." });
+  }
+  if (!["online", "maintenance", "offline"].includes(status))
+    return reply.code(400).send({ error: "Selecciona un estado de unidad válido." });
+
+  const existing = db.prepare("SELECT id FROM power_generation_units WHERE province_id = ? AND unit_code = ?")
+    .get(provinceId, unitCode) as { id: string } | undefined;
+  const unitId = existing?.id ?? randomUUID();
+  const timestamp = now();
+  db.prepare(`INSERT INTO power_generation_units
+    (id, province_id, unit_code, name, generation_type, capacity_kw,
+      available_percent, fuel_percent, condition_percent, status, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(province_id, unit_code) DO UPDATE SET
+      name = excluded.name,
+      generation_type = excluded.generation_type,
+      capacity_kw = excluded.capacity_kw,
+      available_percent = excluded.available_percent,
+      fuel_percent = excluded.fuel_percent,
+      condition_percent = excluded.condition_percent,
+      status = excluded.status,
+      updated_at = excluded.updated_at`)
+    .run(unitId, provinceId, unitCode, name, generationType, capacityKw,
+      availablePercent, fuelPercent, conditionPercent, status, timestamp);
+
+  const circuits = db.prepare("SELECT locality_id FROM locality_power_circuits WHERE province_id = ?")
+    .all(provinceId) as { locality_id: string }[];
+  const operations = circuits.map((circuit) =>
+    syncLocalityPowerState(provinceId, circuit.locality_id)
+  );
+  audit(null, "power_grid.generation_unit_updated", {
+    unitId, provinceId, unitCode, name, generationType,
+    capacityKw, availablePercent, fuelPercent, conditionPercent, status
+  });
+  return {
+    ok: true, unitId, provinceId, unitCode, name, generationType,
+    capacityKw, availablePercent, fuelPercent, conditionPercent, status,
+    affectedCircuits: operations.length, updatedAt: timestamp
   };
 });
 
