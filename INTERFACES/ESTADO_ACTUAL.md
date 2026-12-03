@@ -36,7 +36,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - Estado de encendido persistente en servidor.
 - Modelo básico inicial.
 - Aplicación Ajustes con control de encendido/apagado.
-- Aplicaciones de llamadas, contactos y SMS visibles como módulos en preparación, sin simular que ya envían comunicaciones.
+- Agenda, TropiChat y MiBarrio disponibles como aplicaciones del teléfono; llamadas reales y SMS independientes siguen pendientes.
 - Batería persistente y controlada por el servidor.
 - Cargador doméstico inicial disponible en la vivienda de Centro Habana.
 - Carga provisional: +5 puntos porcentuales por minuto con el teléfono apagado y +3 con el teléfono encendido.
