@@ -11,9 +11,10 @@ type Dependencies = {
   audit: (accountId: string | null, event: string, details?: Record<string, unknown>) => void;
   isWorldAdmin: (request: any) => boolean;
   getTravelDurationSeconds: (fromProvince: string, toProvince: string) => number;
+  getPublicEnterpriseOperation: (companyId: string, provinceId: string, localityId: string) => any;
 };
 
-export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookieName, now, audit, isWorldAdmin, getTravelDurationSeconds }: Dependencies) {
+export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookieName, now, audit, isWorldAdmin, getTravelDurationSeconds, getPublicEnterpriseOperation }: Dependencies) {
   const sessionFor = (request: any, reply: any) => {
     const session = getSession(request.cookies[cookieName]);
     if (!session?.character) reply.code(401).send({ error: "Inicia sesión para continuar." });
@@ -36,6 +37,9 @@ export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookie
     if (!session?.character) return;
     refreshTravel(session.character.id);
     const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?").get(session.character.id);
+    const publicOperation = getPublicEnterpriseOperation(
+      "transporte-provincial", character.province_id, character.locality_id
+    );
     const routes = db.prepare(`SELECT r.*, v.id AS vehicle_id, v.code AS vehicle_code, v.name AS vehicle_name,
       v.status AS vehicle_status, v.fuel_percent, v.condition_percent, v.capacity
       FROM transport_routes r LEFT JOIN fleet_vehicles v ON v.assigned_route_id = r.id
@@ -45,7 +49,17 @@ export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookie
     const maintenance = db.prepare(`SELECT m.*, v.code AS vehicle_code, v.name AS vehicle_name
       FROM fleet_maintenance m JOIN fleet_vehicles v ON v.id = m.vehicle_id
       WHERE m.status <> 'completed' ORDER BY m.created_at DESC LIMIT 50`).all();
-    return { location: character, routes, vehicles, maintenance };
+    return {
+      location: character,
+      publicService: publicOperation ? {
+        operatingPercent: publicOperation.operatingPercent,
+        status: publicOperation.status,
+        statusLabel: publicOperation.statusLabel,
+        activeRestrictions: publicOperation.activeRestrictions,
+        impactSummary: publicOperation.impactSummary
+      } : null,
+      routes, vehicles, maintenance
+    };
   });
 
   app.post("/api/transport/routes/:routeId/board", async (request: any, reply: any) => {
@@ -56,6 +70,19 @@ export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookie
     if (!route) return reply.code(404).send({ error: "Ruta no disponible." });
     const vehicle = db.prepare("SELECT * FROM fleet_vehicles WHERE assigned_route_id = ? AND status = 'active' AND fuel_percent > 0 AND condition_percent > 0 ORDER BY condition_percent DESC LIMIT 1").get(route.id);
     if (!vehicle) return reply.code(409).send({ error: "Esta ruta no tiene un vehículo operativo." });
+    const publicOperation = getPublicEnterpriseOperation(
+      "transporte-provincial", route.origin_province_id, route.origin_locality_id
+    );
+    const operatingPercent = publicOperation?.operatingPercent ?? 100;
+    if (operatingPercent < 25)
+      return reply.code(503).send({
+        error: "El transporte provincial está paralizado en esta localidad por las condiciones de los servicios públicos."
+      });
+    const vehicleFuelCost = 3 + Math.ceil((100 - operatingPercent) / 25);
+    if (Number(vehicle.fuel_percent) < vehicleFuelCost)
+      return reply.code(409).send({
+        error: "El servicio de transporte está limitado y este vehículo no tiene combustible suficiente para completar el trayecto."
+      });
     const current = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?").get(session.character.id);
     if (current.province_id !== route.origin_province_id || current.locality_id !== route.origin_locality_id)
       return reply.code(409).send({ error: "Debes estar en el punto de salida de la ruta." });
@@ -63,7 +90,9 @@ export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookie
     if (existing?.status === "in_transit" && existing.arrival_at > now()) return reply.code(409).send({ error: "Ya estás realizando un viaje." });
     const activeShift = db.prepare("SELECT 1 FROM player_work_shifts WHERE character_id = ? AND status = 'active'").get(session.character.id);
     if (activeShift) return reply.code(409).send({ error: "Finaliza tu turno antes de viajar." });
-    const seconds = Math.max(15, Math.min(3600, getTravelDurationSeconds(route.origin_province_id, route.destination_province_id)));
+    const baseSeconds = getTravelDurationSeconds(route.origin_province_id, route.destination_province_id);
+    const serviceDelayFactor = 1 + ((100 - operatingPercent) / 100) * 0.5;
+    const seconds = Math.max(15, Math.min(3600, Math.ceil(baseSeconds * serviceDelayFactor)));
     const departed = Date.now();
     const departureAt = new Date(departed).toISOString();
     const arrivalAt = new Date(departed + seconds * 1000).toISOString();
@@ -75,10 +104,21 @@ export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookie
       destination_locality_id=excluded.destination_locality_id, departure_at=excluded.departure_at,
       arrival_at=excluded.arrival_at, status='in_transit'`)
       .run(session.character.id, route.origin_province_id, route.origin_locality_id, route.destination_province_id, route.destination_locality_id, departureAt, arrivalAt);
-    db.prepare("UPDATE fleet_vehicles SET fuel_percent = MAX(0, fuel_percent - 3), mileage = mileage + ? WHERE id = ?")
-      .run(Math.max(1, Math.round(seconds / 60)), vehicle.id);
-    audit(session.account.id, "transport.passenger_boarded", { routeId: route.id, vehicleId: vehicle.id });
-    return reply.code(202).send({ ok: true, departureAt, arrivalAt, durationSeconds: seconds, vehicle: vehicle.code });
+    db.prepare("UPDATE fleet_vehicles SET fuel_percent = MAX(0, fuel_percent - ?), mileage = mileage + ? WHERE id = ?")
+      .run(vehicleFuelCost, Math.max(1, Math.round(seconds / 60)), vehicle.id);
+    audit(session.account.id, "transport.passenger_boarded", {
+      routeId: route.id, vehicleId: vehicle.id, publicOperatingPercent: operatingPercent,
+      extraTravelSeconds: seconds - baseSeconds, fuelCostPercent: vehicleFuelCost
+    });
+    return reply.code(202).send({
+      ok: true, departureAt, arrivalAt, durationSeconds: seconds, baseDurationSeconds: baseSeconds,
+      extraDelaySeconds: seconds - baseSeconds, vehicle: vehicle.code,
+      publicService: publicOperation ? {
+        operatingPercent: publicOperation.operatingPercent,
+        status: publicOperation.status,
+        statusLabel: publicOperation.statusLabel
+      } : null
+    });
   });
 
   app.post("/api/admin/fleet/vehicles", async (request: any, reply: any) => {
