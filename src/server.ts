@@ -457,6 +457,7 @@ app.get("/api/world/telecom", async (request, reply) => {
 app.get("/api/world/public-enterprises", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar las empresas estatales." });
+  await getLiveTelecomIndex();
   const travel = refreshTravel(session.character.id);
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
@@ -5573,7 +5574,8 @@ app.post<{ Body: { reportedCharacterId?: string; reason?: string; description?: 
 
 registerFleetRoutes({
   app, db, getSession, refreshTravel, cookieName: COOKIE_NAME, now, audit,
-  isWorldAdmin, getTravelDurationSeconds, getPublicEnterpriseOperation
+  isWorldAdmin, getTravelDurationSeconds, getPublicEnterpriseOperation,
+  refreshLiveNetworkStatus: () => getLiveTelecomIndex()
 });
 
 app.setNotFoundHandler((request, reply) => {
