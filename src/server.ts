@@ -490,6 +490,7 @@ app.post<{ Body: {
     const localCharacters = db.prepare("SELECT id FROM characters WHERE province_id = ? AND locality_id = ?")
       .all(provinceId, localityId) as { id: string }[];
     for (const character of localCharacters) processMessageOutbox(character.id);
+    for (const character of localCharacters) deliverIncomingMessages(character.id);
   }
 
   audit(null, "locality.infrastructure_changed", {
@@ -977,6 +978,9 @@ app.post("/api/presence/heartbeat", async (request, reply) => {
       locality_id = excluded.locality_id,
       last_seen = excluded.last_seen`)
     .run(character.id, character.province_id, character.locality_id, timestamp);
+
+  processMessageOutbox(character.id);
+  deliverIncomingMessages(character.id);
 
   // Remove abandoned presence records so the table remains compact.
   const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS * 10).toISOString();
@@ -4106,6 +4110,8 @@ app.get("/api/contacts", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
 
+  processMessageOutbox(session.character.id);
+  deliverIncomingMessages(session.character.id);
   const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
   const contacts = db.prepare(`SELECT c.id, c.display_name, p.last_seen,
       (SELECT COUNT(*) FROM player_messages m
@@ -4330,16 +4336,13 @@ app.get<{ Params: { contactId: string } }>("/api/messages/:contactId", async (re
   processMessageOutbox(session.character.id);
   processMessageOutbox(contactId);
 
-  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
-  const recipientOnline = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
-    .get(session.character.id, cutoff));
-  if (network.mobile_network_available && recipientOnline) {
-    const timestamp = now();
+  deliverIncomingMessages(session.character.id);
+  if (network.mobile_network_available) {
     db.prepare(`UPDATE player_messages
-      SET delivered_at = COALESCE(delivered_at, ?), read_at = COALESCE(read_at, ?)
+      SET read_at = COALESCE(read_at, ?)
       WHERE sender_character_id = ? AND recipient_character_id = ?
-        AND send_status = 'sent' AND delivered_at IS NULL`)
-      .run(timestamp, timestamp, contactId, session.character.id);
+        AND send_status = 'sent' AND delivered_at IS NOT NULL AND read_at IS NULL`)
+      .run(now(), contactId, session.character.id);
   }
 
   const messages = db.prepare(`SELECT id, sender_character_id, recipient_character_id, body,
@@ -4479,16 +4482,14 @@ app.post<{ Body: {
   const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
   const recipientOnline = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
     .get(recipientId, cutoff));
+  if (recipientOnline && recipientNetwork.mobile_network_available) deliverIncomingMessages(recipientId);
   const row = db.prepare("SELECT send_status, send_after, send_delay_ms FROM player_messages WHERE id = ?")
     .get(messageId) as { send_status: "queued" | "sending" | "sent"; send_after: string | null; send_delay_ms: number };
-  let deliveredAt: string | null = null;
-  if (row.send_status === "sent" && recipientOnline && recipientNetwork.mobile_network_available) {
-    deliveredAt = now();
-    db.prepare("UPDATE player_messages SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL")
-      .run(deliveredAt, messageId);
-  }
+  const messageState = db.prepare("SELECT delivered_at, read_at FROM player_messages WHERE id = ?")
+    .get(messageId) as { delivered_at: string | null; read_at: string | null };
+  const deliveredAt = messageState.delivered_at;
 
-  const status = deliveredAt ? "delivered" : row.send_status;
+  const status = messageState.read_at ? "read" : deliveredAt ? "delivered" : row.send_status;
   audit(session.account.id, "message.sent", {
     messageId, recipientId, status, sendDelayMs: row.send_delay_ms, clientMessageId
   });
