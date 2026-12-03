@@ -930,6 +930,101 @@
               <div class="provincial-power-links" id="provincial-power-links"></div>
               <p class="provincial-power-source" id="provincial-power-source">Cargando fuente y limitaciones del parte...</p>
             </section>
+            <details class="power-admin-shell">
+              <summary>Administración de la red eléctrica</summary>
+              <p class="power-admin-intro">Herramientas protegidas para configurar generación, circuitos, prioridades y cortes rotativos. Estos parámetros en kW son de simulación y no representan telemetría oficial.</p>
+              <form id="power-admin-auth-form" class="power-admin-auth-form">
+                <label>Clave de administración
+                  <input id="power-admin-token" type="password" autocomplete="off" maxlength="256" placeholder="WORLD_ADMIN_TOKEN" required>
+                </label>
+                <button class="secondary-button" type="submit">Verificar acceso</button>
+                <p class="feedback" id="power-admin-auth-feedback" role="status" aria-live="polite"></p>
+              </form>
+              <div id="power-admin-controls" class="power-admin-controls hidden">
+                <label>Provincia a gestionar
+                  <select id="power-admin-province"></select>
+                </label>
+                <form id="power-admin-grid-form" class="power-admin-form">
+                  <h4>Despacho provincial</h4>
+                  <label>Modo de operación
+                    <select id="power-admin-grid-mode">
+                      <option value="manual">Manual</option>
+                      <option value="managed">Despacho por generación</option>
+                      <option value="rotational">Cortes rotativos</option>
+                    </select>
+                  </label>
+                  <div class="power-admin-form-grid">
+                    <label>Generación disponible (kW)<input id="power-admin-generation" type="number" min="0" max="100000000" step="1" required></label>
+                    <label>Demanda provincial (kW)<input id="power-admin-demand" type="number" min="0" max="100000000" step="1" required></label>
+                    <label>Duración del ciclo (min)<input id="power-admin-cycle" type="number" min="15" max="1440" step="1" value="120" required></label>
+                    <label>Duración del corte (min)<input id="power-admin-outage" type="number" min="0" max="1439" step="1" value="0" required></label>
+                  </div>
+                  <label>Notas de operación<input id="power-admin-grid-notes" maxlength="240" placeholder="Parámetros de simulación del despacho"></label>
+                  <button class="primary-button" type="submit">Guardar despacho provincial</button>
+                  <p class="feedback" id="power-admin-grid-feedback" role="status" aria-live="polite"></p>
+                </form>
+                <form id="power-admin-circuit-form" class="power-admin-form">
+                  <h4>Circuito de una localidad</h4>
+                  <label>Localidad
+                    <select id="power-admin-circuit-locality" required></select>
+                  </label>
+                  <div class="power-admin-form-grid">
+                    <label>Código de circuito<input id="power-admin-circuit-code" maxlength="24" placeholder="HAB-01" required></label>
+                    <label>Modo
+                      <select id="power-admin-circuit-mode">
+                        <option value="inherit">Heredar provincia</option>
+                        <option value="manual">Manual</option>
+                        <option value="managed">Despacho</option>
+                        <option value="rotational">Rotativo</option>
+                      </select>
+                    </label>
+                    <label>Prioridad (1–5)<input id="power-admin-circuit-priority" type="number" min="1" max="5" step="1" value="3" required></label>
+                    <label>Demanda (kW)<input id="power-admin-circuit-demand" type="number" min="0" max="100000000" step="1" value="1000" required></label>
+                    <label>Respaldo (kW)<input id="power-admin-circuit-backup" type="number" min="0" max="100000000" step="1" value="0" required></label>
+                    <label>Desfase rotativo (min)<input id="power-admin-circuit-offset" type="number" min="0" max="1439" step="1" value="0" required></label>
+                  </div>
+                  <label class="power-admin-checkbox"><input id="power-admin-circuit-enabled" type="checkbox" checked> Circuito habilitado</label>
+                  <button class="primary-button" type="submit">Guardar circuito</button>
+                  <p class="feedback" id="power-admin-circuit-feedback" role="status" aria-live="polite"></p>
+                </form>
+                <form id="power-admin-generator-form" class="power-admin-form">
+                  <h4>Unidad generadora</h4>
+                  <div class="power-admin-form-grid">
+                    <label>Código<input id="power-admin-unit-code" maxlength="24" placeholder="CTE-01" required></label>
+                    <label>Nombre<input id="power-admin-unit-name" maxlength="80" placeholder="Unidad termoeléctrica" required></label>
+                    <label>Tipo
+                      <select id="power-admin-unit-type">
+                        <option value="thermal">Térmica</option>
+                        <option value="hydro">Hidroeléctrica</option>
+                        <option value="solar">Solar</option>
+                        <option value="wind">Eólica</option>
+                        <option value="diesel">Diésel</option>
+                        <option value="battery">Batería</option>
+                        <option value="other">Otra</option>
+                      </select>
+                    </label>
+                    <label>Capacidad (kW)<input id="power-admin-unit-capacity" type="number" min="1" max="100000000" step="1" required></label>
+                    <label>Disponibilidad (%)<input id="power-admin-unit-available" type="number" min="0" max="100" step="1" value="100" required></label>
+                    <label>Combustible (%)<input id="power-admin-unit-fuel" type="number" min="0" max="100" step="1" value="100" required></label>
+                    <label>Condición (%)<input id="power-admin-unit-condition" type="number" min="0" max="100" step="1" value="100" required></label>
+                    <label>Estado
+                      <select id="power-admin-unit-status">
+                        <option value="online">En línea</option>
+                        <option value="maintenance">Mantenimiento</option>
+                        <option value="offline">Fuera de servicio</option>
+                      </select>
+                    </label>
+                  </div>
+                  <button class="primary-button" type="submit">Guardar unidad generadora</button>
+                  <p class="feedback" id="power-admin-generator-feedback" role="status" aria-live="polite"></p>
+                </form>
+                <div class="power-admin-state">
+                  <div class="power-admin-state-heading"><h4>Elementos configurados</h4><button class="chat-refresh" id="refresh-power-admin-state" type="button" aria-label="Actualizar configuración">↻</button></div>
+                  <div id="power-admin-circuit-list" class="power-admin-item-list"></div>
+                  <div id="power-admin-unit-list" class="power-admin-item-list"></div>
+                </div>
+              </div>
+            </details>
             <div class="power-grid-units" id="power-grid-units"></div>
             <div class="power-grid-history" id="power-grid-history">
               <p class="presence-empty">No hay cambios recientes de circuito.</p>
