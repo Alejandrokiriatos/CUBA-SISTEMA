@@ -562,7 +562,28 @@
                 <div><p class="eyebrow">PUNTO DE VENTA</p><h4>Terminal de caja</h4></div>
                 <span class="business-status-pill">Integrantes autorizados</span>
               </div>
-              <p class="business-intro">Cobra una venta a un ciudadano de tu agenda que esté en la misma localidad. El cobro, la caja y las existencias se actualizan de forma segura.</p>
+              <p class="business-intro">Cobra una venta a un ciudadano de tu agenda que esté en la misma localidad. Cada empleado abre su propio turno y debe conciliar el efectivo al terminar.</p>
+              <section class="business-cash-shift-panel" id="business-cash-shift-panel" aria-live="polite">
+                <div class="business-panel-heading">
+                  <div><p class="eyebrow">ARQUEO DE CAJA</p><h4 id="business-cash-shift-title">Sin turno abierto</h4></div>
+                  <span class="business-status-pill" id="business-cash-shift-status">CERRADA</span>
+                </div>
+                <p class="business-intro" id="business-cash-shift-summary">Abre un turno antes de cobrar ventas.</p>
+                <form id="business-cash-open-form" class="business-cash-shift-form">
+                  <label>Fondo inicial (CUP)
+                    <input id="business-cash-opening-amount" type="number" min="0" max="1000000" step="0.01" value="0" required>
+                  </label>
+                  <button class="primary-button" id="business-cash-open-submit" type="submit">Abrir turno de caja</button>
+                  <p class="feedback" id="business-cash-open-feedback" role="status" aria-live="polite"></p>
+                </form>
+                <form id="business-cash-close-form" class="business-cash-shift-form hidden">
+                  <label>Efectivo contado al cierre (CUP)
+                    <input id="business-cash-closing-amount" type="number" min="0" max="1000000" step="0.01" required>
+                  </label>
+                  <button class="primary-button" id="business-cash-close-submit" type="submit">Cerrar y conciliar caja</button>
+                  <p class="feedback" id="business-cash-close-feedback" role="status" aria-live="polite"></p>
+                </form>
+              </section>
               <form id="business-pos-form" class="business-pos-form">
                 <label>Cliente
                   <select id="business-pos-customer" required><option value="">Selecciona un contacto conectado</option></select>
