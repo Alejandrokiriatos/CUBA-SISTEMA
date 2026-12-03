@@ -487,7 +487,7 @@ app.get("/api/world/power", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar la red eléctrica." });
 
-  await refreshNationalPowerFeed();
+  await Promise.all([refreshNationalPowerFeed(), refreshProvincialPowerFeed()]);
   refreshTravel(session.character.id);
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
@@ -1512,7 +1512,7 @@ function findDatedProvincePowerRows(value: unknown, depth = 0): Record<string, a
   if (Array.isArray(value)) {
     const rows = value.filter((entry) => entry && typeof entry === "object"
       && typeof entry.date === "string"
-      && /^\\d{4}-\\d{2}-\\d{2}$/.test(entry.date)
+      && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)
       && typeof entry.province === "string");
     if (rows.length) return rows as Record<string, any>[];
     for (const entry of value) {
@@ -1585,14 +1585,14 @@ async function refreshProvincialPowerFeed(force = false) {
     const importRows = db.transaction(() => {
       for (const row of rows) {
         const provinceId = String(row.province ?? "");
-        if (!knownProvinces.has(provinceId) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(row.date)) continue;
+        if (!knownProvinces.has(provinceId) || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) continue;
         const provinceName = String(row.province_name ?? provinceId);
         const sourceName = String(row.source ?? "Empresa eléctrica provincial");
         const highlights = Array.isArray(row.highlights)
           ? row.highlights.filter((entry: unknown) => typeof entry === "string").slice(0, 3)
           : [];
         const sourcePosts = Array.isArray(row.source_posts)
-          ? row.source_posts.filter((entry: unknown) => typeof entry === "string" && /^https:\\/\\//.test(entry)).slice(0, 10)
+          ? row.source_posts.filter((entry: unknown) => typeof entry === "string" && entry.startsWith("https://")).slice(0, 10)
           : [];
         const circuits = asNumberOrNull(row.circuits_affected);
         upsert.run(
