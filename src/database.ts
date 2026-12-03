@@ -552,3 +552,16 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_fleet_maintenance_vehicle ON fleet_maintenance(vehicle_id, status, created_at);
 `);
+
+ 
+// Small local demo fleet so the transport screen is usable immediately after registration.
+db.exec(`
+  INSERT OR IGNORE INTO transport_routes
+    (id, company_id, name, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, fare_cents, interval_minutes, is_active, created_at)
+    VALUES ('demo-route-centro-vedado', 'empresa-transporte', 'Línea urbana Centro Habana – Vedado',
+      'la-habana', 'centro-habana', 'la-habana', 'vedado', 1500, 15, 1, datetime('now'));
+  INSERT OR IGNORE INTO fleet_vehicles
+    (id, company_id, code, name, vehicle_type, capacity, fuel_percent, condition_percent, status, assigned_route_id, mileage, created_at)
+    VALUES ('demo-bus-001', 'empresa-transporte', 'BUS-001', 'Autobús urbano de prueba',
+      'bus', 32, 92, 96, 'active', 'demo-route-centro-vedado', 1240, datetime('now'));
+`);
