@@ -1,11 +1,14 @@
 /**
  * Deterministic provincial electricity dispatch for Cuba Drak.
- * All MW values and circuit priorities are gameplay configuration, not
- * claims about the real allocation of Cuba's national grid.
+ *
+ * Power and demand values use kW, matching the SQLite world model. Generator
+ * availability, fuel and equipment condition are explicit simulation inputs;
+ * these values are not claims about real-world provincial grid telemetry.
  */
 export type PowerGenerator = {
   id: string;
-  availableMw: number;
+  capacityKw: number;
+  availablePercent: number;
   fuelPercent: number;
   equipmentConditionPercent: number;
   online: boolean;
@@ -13,83 +16,93 @@ export type PowerGenerator = {
 
 export type PowerCircuit = {
   id: string;
-  demandMw: number;
-  priority: number; // Higher values are served first.
+  demandKw: number;
+  /** Higher values are dispatched first. Map database priority 1..5 to 5..1. */
+  priority: number;
   essential?: boolean;
+  backupPowerKw?: number;
 };
 
 export type CircuitDispatch = {
   circuitId: string;
-  demandMw: number;
-  suppliedMw: number;
+  demandKw: number;
+  allocatedGenerationKw: number;
+  backupSupplyKw: number;
+  suppliedKw: number;
   suppliedPercent: number;
   status: "normal" | "restricted" | "outage";
 };
 
 export type ProvincialPowerDispatch = {
-  generationAvailableMw: number;
-  totalDemandMw: number;
-  suppliedMw: number;
-  deficitMw: number;
+  generationAvailableKw: number;
+  totalDemandKw: number;
+  suppliedKw: number;
+  deficitKw: number;
   coveragePercent: number;
   circuits: CircuitDispatch[];
 };
 
-/** Validate and clamp equipment/fuel condition before calculating generation. */
+/** Calculate usable output after availability, fuel and equipment condition. */
 export function calculateGeneratorOutput(generator: PowerGenerator): number {
   if (!generator.online) return 0;
-  const available = finiteNonNegative(generator.availableMw);
+  const capacity = finiteNonNegative(generator.capacityKw);
+  const availability = clampPercent(generator.availablePercent) / 100;
   const fuel = clampPercent(generator.fuelPercent) / 100;
   const condition = clampPercent(generator.equipmentConditionPercent) / 100;
-  // Fuel below 10% progressively limits output; an empty reserve stops it.
-  const fuelFactor = fuel === 0 ? 0 : fuel < 10 ? fuel / 10 : 1;
-  return roundMw(available * fuelFactor * condition);
+  return roundKw(capacity * availability * fuel * condition);
 }
 
 /**
- * Dispatches generation to circuits in priority order. Equal priorities are
- * resolved by circuit id, making results deterministic across server nodes.
- * A circuit may be partially supplied; it is never falsely marked normal.
+ * Dispatches generation to circuits by essential flag, then priority, then id.
+ * Each circuit's backup source is applied after grid allocation. A circuit is
+ * never labelled normal when it is only partially supplied.
  */
 export function dispatchProvincialPower(
   generators: PowerGenerator[],
   circuits: PowerCircuit[]
 ): ProvincialPowerDispatch {
-  const generationAvailableMw = roundMw(
+  const generationAvailableKw = roundKw(
     generators.reduce((sum, generator) => sum + calculateGeneratorOutput(generator), 0)
   );
-  const totalDemandMw = roundMw(circuits.reduce((sum, circuit) => sum + finiteNonNegative(circuit.demandMw), 0));
-  let remainingMw = generationAvailableMw;
+  const totalDemandKw = roundKw(circuits.reduce((sum, circuit) => sum + finiteNonNegative(circuit.demandKw), 0));
+  let remainingKw = generationAvailableKw;
 
   const ordered = [...circuits].sort((a, b) =>
     Number(Boolean(b.essential)) - Number(Boolean(a.essential))
-    || b.priority - a.priority
+    || finiteNonNegative(b.priority) - finiteNonNegative(a.priority)
     || a.id.localeCompare(b.id)
   );
 
   const allocations = new Map<string, CircuitDispatch>();
   for (const circuit of ordered) {
-    const demandMw = finiteNonNegative(circuit.demandMw);
-    const suppliedMw = roundMw(Math.min(demandMw, remainingMw));
-    remainingMw = roundMw(Math.max(0, remainingMw - suppliedMw));
-    const suppliedPercent = demandMw === 0 ? 100 : Math.round(suppliedMw / demandMw * 100);
+    const demandKw = finiteNonNegative(circuit.demandKw);
+    const allocatedGenerationKw = roundKw(Math.min(demandKw, remainingKw));
+    remainingKw = roundKw(Math.max(0, remainingKw - allocatedGenerationKw));
+    const backupSupplyKw = roundKw(Math.min(
+      Math.max(0, demandKw - allocatedGenerationKw),
+      finiteNonNegative(circuit.backupPowerKw ?? 0)
+    ));
+    const suppliedKw = roundKw(allocatedGenerationKw + backupSupplyKw);
+    const suppliedPercent = demandKw === 0 ? 100 : Math.round(suppliedKw / demandKw * 100);
     allocations.set(circuit.id, {
       circuitId: circuit.id,
-      demandMw,
-      suppliedMw,
+      demandKw,
+      allocatedGenerationKw,
+      backupSupplyKw,
+      suppliedKw,
       suppliedPercent,
       status: suppliedPercent >= 99 ? "normal" : suppliedPercent > 0 ? "restricted" : "outage"
     });
   }
 
   const dispatched = circuits.map((circuit) => allocations.get(circuit.id)!);
-  const suppliedMw = roundMw(dispatched.reduce((sum, item) => sum + item.suppliedMw, 0));
+  const suppliedKw = roundKw(dispatched.reduce((sum, item) => sum + item.suppliedKw, 0));
   return {
-    generationAvailableMw,
-    totalDemandMw,
-    suppliedMw,
-    deficitMw: roundMw(Math.max(0, totalDemandMw - suppliedMw)),
-    coveragePercent: totalDemandMw === 0 ? 100 : Math.round(suppliedMw / totalDemandMw * 100),
+    generationAvailableKw,
+    totalDemandKw,
+    suppliedKw,
+    deficitKw: roundKw(Math.max(0, totalDemandKw - suppliedKw)),
+    coveragePercent: totalDemandKw === 0 ? 100 : Math.round(suppliedKw / totalDemandKw * 100),
     circuits: dispatched
   };
 }
@@ -102,6 +115,6 @@ function clampPercent(value: number): number {
   return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
 }
 
-function roundMw(value: number): number {
+function roundKw(value: number): number {
   return Math.round(value * 1000) / 1000;
 }
