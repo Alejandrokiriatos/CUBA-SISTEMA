@@ -1694,10 +1694,12 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
     // Rotation controls when a feeder may receive power; generation and
     // emergency backup still limit how much of its demand can be supplied.
     const circuitDemandTotal = db.prepare(`SELECT COALESCE(SUM(demand_kw), 0) AS total
-      FROM locality_power_circuits WHERE province_id = ? AND is_enabled = 1`)
-      .get(provinceId) as { total: number };
-    const distributionDemandKw = provinceDemandKw > 0
-      ? provinceDemandKw : circuitDemandTotal.total;
+      FROM locality_power_circuits
+      WHERE province_id = ? AND is_enabled = 1
+        AND (mode = 'rotational' OR (mode = 'inherit' AND ? = 'rotational'))`)
+      .get(provinceId, grid?.default_mode ?? "manual") as { total: number };
+    const distributionDemandKw = circuitDemandTotal.total > 0
+      ? circuitDemandTotal.total : provinceDemandKw;
     allocatedGenerationKw = demandKw > 0
       ? Math.min(demandKw, distributionDemandKw > 0
         ? availableGenerationKw * (demandKw / distributionDemandKw)
