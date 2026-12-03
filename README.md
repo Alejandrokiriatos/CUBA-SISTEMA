@@ -164,7 +164,7 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
   `{ "amountCents": 300, "note": "Compra de suministros", "idempotencyKey": "gasto-unico-0001" }`.
 - `DELETE /api/businesses/:businessId/members/:memberId` — retirar un empleado (solo el propietario; el titular no se puede retirar).
 
-En esta primera versión solo el propietario puede invitar/retirar personal, aportar capital y registrar gastos. Los empleados todavía no tienen permisos operativos sobre la caja.
+En esta primera versión solo el propietario puede invitar o retirar personal, aportar capital y registrar gastos. Los propietarios, encargados y cajeros pueden operar su propio turno de caja y cobrar ventas; la gestión de personal y los gastos empresariales siguen reservados al propietario.
 ### Cajero automático
 - `GET /api/atm` — disponibilidad del cajero en la localidad actual y requisitos de conexión.
 - `POST /api/atm/operate` — depósito o retiro: `{ "operation": "deposit", "amountCents": 2000, "idempotencyKey": "atm-unico-0001" }`.
