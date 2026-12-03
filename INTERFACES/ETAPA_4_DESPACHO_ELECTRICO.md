@@ -61,6 +61,12 @@ Todas las rutas requieren `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-wor
 | `POST /api/admin/power-grid/fuel-deliveries/:orderId/dispatch` | Carga y despacha una cisterna. |
 | `POST /api/admin/power-grid/fuel-deliveries/:orderId/unload` | Descarga el combustible cuando la cisterna llegó. |
 | `POST /api/admin/power-grid/fuel-deliveries/:orderId/cancel` | Cancela una orden todavía pendiente. |
+| `POST /api/admin/water/locality` | Configura fuente, demanda, depósitos, bombas y respaldo de agua por localidad. |
+| `GET /api/admin/water/state?provinceId=...` | Consulta presión, reserva y servicio de agua de las localidades configuradas. |
+| `GET /api/admin/water/meters?provinceId=...` | Consulta contadores domésticos y lecturas acumuladas. |
+| `POST /api/admin/water/household-meter` | Modifica la asignación diaria de un contador doméstico. |
+| `POST /api/admin/water/residence-connection` | Conecta o desconecta el servicio de agua de una residencia. |
+| `GET /api/world/water` | Consulta la red de agua de la residencia y el contador del ciudadano. |
 
 Los ciudadanos consultan el resultado local mediante `GET /api/world/power`. Cuando cambia la disponibilidad, el servidor actualiza `locality_infrastructure`, registra eventos e incidencias, desconecta cargadores domésticos si hay apagón y recalcula las operaciones de las empresas públicas afectadas.
 
@@ -80,7 +86,9 @@ La ruta de descarga no permite superar la capacidad del tanque. Las órdenes pen
 
 - `tests/power-grid-simulation.test.ts`: unidades, combustible, condición, prioridad esencial, desempate, respaldo y entradas inválidas.
 - `tests/power-grid-fuel.test.ts`: consumo por tiempo, unidad apagada, tanque vacío, límite de recuperación y marcas temporales futuras.
-- `tests/server.integration.test.ts`: transferencia directa, consumo del tanque, cisterna registrada, orden idempotente, descuento del almacén, llegada, descarga, avería de central, reparación por trabajador y desgaste preventivo automático.
+- `tests/water-system.test.ts`: bombeo, consumo agregado, cortes eléctricos, respaldo y límites de depósito.
+- `tests/public-enterprise-operations.test.ts`: dependencia de empresas estatales ante baja presión o falta de agua.
+- `tests/server.integration.test.ts`: transferencia directa, consumo del tanque, cisterna, averías, reparación, desgaste preventivo, configuración de acueducto, medidor doméstico, acometida y efecto de la falta de agua sobre empresas públicas.
 
 La comprobación local aislada previa cubrió solamente los dos módulos puros de cálculo. **Las nuevas rutas del servidor, las migraciones y las pruebas de integración añadidas en este bloque todavía no se han ejecutado**; tampoco se ha ejecutado el conjunto completo del repositorio (`npm test` ni `npm run typecheck`). No se inició GitHub Actions para evitar consumir cuota de CI.
 
@@ -91,8 +99,24 @@ La comprobación local aislada previa cubrió solamente los dos módulos puros d
 - La logística implementa viajes directos almacén-generador. Todavía faltan depósitos intermedios, programación de flota, asignación automática de turnos y rutas de retorno.
 - La primera versión de averías y reparación está conectada al empleo de operario eléctrico; faltan contratos preventivos, catálogo de piezas específicas, cuadrillas, tiempo de reparación variable y averías distintas según tecnología de cada central.
 - Faltan almacenamiento eléctrico compartido, respaldo doméstico y medición individual por contador.
-- Falta extender los efectos eléctricos a bombeo de agua, refrigeración, antenas y transporte.
+## Acueducto, bombeo y contadores residenciales
+
+- `src/water-system.ts` calcula producción de agua, consumo agregado, almacenamiento, demanda no cubierta, presión y cobertura de suministro.
+- SQLite persiste una red de agua por localidad en `locality_water_infrastructure`, con fuente, capacidad diaria, demanda, depósito, bombas, respaldo y condición de tuberías.
+- Los cortes eléctricos detienen el bombeo principal. Un respaldo configurable puede mantener una capacidad parcial de bombeo.
+- El servidor liquida cada red de agua en el ciclo de infraestructura de 30 segundos y también cuando un ciudadano o administrador consulta su estado.
+- Los cambios de estado quedan en `locality_water_events`; los resultados muestran presión, volumen almacenado, producción y demanda no cubierta.
+- Administración puede configurar una localidad con `POST /api/admin/water/locality` y consultar todas las redes de una provincia con `GET /api/admin/water/state?provinceId=...`.
+- Los ciudadanos consultan su servicio con `GET /api/world/water`. La pantalla de vivienda añade disponibilidad, presión y consumo del contador.
+- Cada residencia tiene un contador persistente en `housing_water_meters`. El historial de lecturas queda en `housing_water_meter_readings`.
+- Cada contador tiene una asignación diaria configurable (el valor inicial de juego es 0,25 m³/día). La lectura se reduce según presión y disponibilidad del servicio.
+- El contador registra la parte residencial del consumo agregado ya descontado por la red de la localidad; no resta dos veces el volumen del depósito.
+- Administración puede consultar contadores con `GET /api/admin/water/meters?provinceId=...`, ajustar la asignación con `POST /api/admin/water/household-meter` y conectar/desconectar una vivienda con `POST /api/admin/water/residence-connection`.
+- Las empresas públicas ya consideran la disponibilidad y presión del agua como dependencia adicional. Una interrupción o baja presión reduce su capacidad operativa y añade restricciones.
+- Estos valores son parámetros de simulación configurables; no son mediciones reales de acueductos o viviendas cubanas.
+
+
 
 ## Siguiente bloque de la etapa 4
 
-Extender el abastecimiento con depósitos intermedios, rutas de retorno y planificación automática de flota. Después conectar la electricidad al bombeo de agua, la presión por barrios, el almacenamiento y el consumo doméstico.
+Dividir las redes de agua por barrios/repartos y sectores de presión, con depósitos, válvulas y roturas reparables. Después ampliar el abastecimiento de combustible con depósitos intermedios y planificación automática de cisternas.
