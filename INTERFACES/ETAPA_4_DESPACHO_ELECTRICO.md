@@ -52,6 +52,18 @@ Todas las rutas requieren `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-wor
 
 Los ciudadanos consultan el resultado local mediante `GET /api/world/power`. Cuando cambia la disponibilidad, el servidor actualiza `locality_infrastructure`, registra eventos e incidencias, desconecta cargadores domésticos si hay apagón y recalcula las operaciones de las empresas públicas afectadas.
 
+## Flujo administrativo de una entrega
+
+1. Crear un vehículo de flota de tipo `truck` mediante `POST /api/admin/fleet/vehicles`.
+2. Registrar ese vehículo como cisterna con `POST /api/admin/power-grid/fuel-tankers`, indicando capacidad en litros y localidad inicial.
+3. Crear el tanque del generador con `POST /api/admin/power-grid/generation-fuel-profile`. Para crear un tanque vacío, usar `fuelLiters: 0`.
+4. Crear una orden con `POST /api/admin/power-grid/fuel-deliveries`, indicando provincia y código del generador, almacén de origen, litros y una clave idempotente única.
+5. Despachar con `POST /api/admin/power-grid/fuel-deliveries/:orderId/dispatch` y el `tankerId`.
+6. Consultar `GET /api/admin/power-grid/fuel-logistics` hasta que el estado de la orden sea `arrived`.
+7. Descargar con `POST /api/admin/power-grid/fuel-deliveries/:orderId/unload`. El tanque, el porcentaje de combustible del generador, el historial y la posición de la cisterna se actualizan.
+
+La ruta de descarga no permite superar la capacidad del tanque. Las órdenes pendientes reservan la capacidad de destino y el combustible disponible del almacén; cancelar una orden pendiente libera esas reservas. El control está implementado como API administrativa: el panel visual de logística queda para una iteración posterior.
+
 ## Pruebas añadidas
 
 - `tests/power-grid-simulation.test.ts`: unidades, combustible, condición, prioridad esencial, desempate, respaldo y entradas inválidas.
