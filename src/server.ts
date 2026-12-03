@@ -1530,6 +1530,12 @@ app.post<{ Body: {
     fuelUnitsPerWork: Number(fuelUnitsPerWork),
     sparePartsUnitsPerWork: Number(sparePartsUnitsPerWork)
   }))();
+  if (!failure.created)
+    return reply.code(409).send({
+      error: "La unidad ya tiene una avería pendiente de reparación.",
+      incidentId: failure.incidentId
+    });
+
   const circuits = db.prepare("SELECT locality_id FROM locality_power_circuits WHERE province_id = ?")
     .all(provinceId) as { locality_id: string }[];
   const affectedCircuits = circuits.map((circuit) =>
