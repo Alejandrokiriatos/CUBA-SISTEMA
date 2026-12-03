@@ -1486,13 +1486,13 @@ function findDatedPowerRows(value: unknown, depth = 0): Record<string, any>[] {
 
 async function refreshNationalPowerFeed(force = false) {
   if (process.env.NODE_ENV === "test") return { refreshed: false, reason: "test-mode" };
-  if (!force && Date.now() - nationalPowerFeedCheckedAt < 6 * 60 * 60 * 1000)
+  if (!force && Date.now() - nationalPowerFeedCheckedAt < 60 * 60 * 1000)
     return { refreshed: false, reason: "cache" };
   nationalPowerFeedCheckedAt = Date.now();
   try {
     const response = await fetch(NATIONAL_POWER_FEED_URL, {
       headers: { accept: "application/json", "user-agent": "CubaDrak/1.0 (public data importer)" },
-      signal: AbortSignal.timeout(7000)
+      signal: AbortSignal.timeout(5000)
     });
     if (!response.ok) throw new Error("HTTP " + response.status);
     const payload = await response.json() as Record<string, any>;
@@ -1540,6 +1540,7 @@ async function refreshNationalPowerFeed(force = false) {
     return { refreshed: true, imported, sourceUpdated: metadataUpdated };
   } catch (error) {
     console.warn("[CubaDrak] No se pudo actualizar el parte nacional de electricidad:", error);
+    nationalPowerFeedCheckedAt = Date.now() - 55 * 60 * 1000;
     return { refreshed: false, reason: error instanceof Error ? error.message : "fetch-failed" };
   }
 }
