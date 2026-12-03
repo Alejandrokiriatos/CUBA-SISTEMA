@@ -2265,6 +2265,112 @@ app.post<{ Body: {
   return { ok: true, sector, updatedAt: timestamp };
 });
 
+app.post<{ Body: {
+  provinceId?: string;
+  localityId?: string;
+  neighborhood?: string;
+  failureType?: string;
+  severity?: string;
+  reason?: string;
+  pipeDamagePercent?: number;
+  requiredWork?: number;
+  fuelUnitsPerWork?: number;
+  sparePartsUnitsPerWork?: number;
+} }>("/api/admin/water/failure", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de averías de acueducto no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const neighborhood = String(request.body?.neighborhood ?? "").trim().replace(/\s+/g, " ");
+  const failureType = String(request.body?.failureType ?? "pipe_break");
+  const severity = String(request.body?.severity ?? "major");
+  const reason = String(request.body?.reason ?? "").trim().slice(0, 240);
+  const defaults = severity === "critical"
+    ? { damage: 65, work: 8 }
+    : severity === "major"
+      ? { damage: 40, work: 5 }
+      : { damage: 15, work: 2 };
+  const pipeDamagePercent = request.body?.pipeDamagePercent ?? defaults.damage;
+  const requiredWork = request.body?.requiredWork ?? defaults.work;
+  const fuelUnitsPerWork = request.body?.fuelUnitsPerWork ?? 2;
+  const sparePartsUnitsPerWork = request.body?.sparePartsUnitsPerWork ?? 2;
+  const { findLocality } = await import("./world-data.js");
+
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad indicada no existe." });
+  if (!["pipe_break", "valve_failure", "pump_failure", "source_failure"].includes(failureType))
+    return reply.code(400).send({ error: "El tipo de avería de agua no es válido." });
+  if (!["minor", "major", "critical"].includes(severity))
+    return reply.code(400).send({ error: "La gravedad de la avería no es válida." });
+  if (reason.length < 8)
+    return reply.code(400).send({ error: "Describe brevemente la avería del acueducto." });
+  const isSectorFailure = failureType === "pipe_break" || failureType === "valve_failure";
+  if (isSectorFailure && (neighborhood.length < 2 || neighborhood.length > 50))
+    return reply.code(400).send({ error: "Indica el barrio o reparto afectado." });
+  if (!Number.isFinite(pipeDamagePercent) || Number(pipeDamagePercent) < 0 || Number(pipeDamagePercent) > 100
+    || !Number.isSafeInteger(requiredWork) || Number(requiredWork) < 1 || Number(requiredWork) > 100
+    || !Number.isSafeInteger(fuelUnitsPerWork) || Number(fuelUnitsPerWork) < 0 || Number(fuelUnitsPerWork) > 1000
+    || !Number.isSafeInteger(sparePartsUnitsPerWork) || Number(sparePartsUnitsPerWork) < 0 || Number(sparePartsUnitsPerWork) > 100)
+    return reply.code(400).send({ error: "Los daños, puntos de reparación o materiales no son válidos." });
+
+  try {
+    const failure = db.transaction(() => createLocalityWaterIncident({
+      provinceId,
+      localityId,
+      neighborhood: isSectorFailure ? neighborhood : "",
+      failureType: failureType as LocalityWaterFailureType,
+      severity: severity as LocalityWaterFailureSeverity,
+      reason,
+      pipeDamagePercent: Number(pipeDamagePercent),
+      requiredWork: Number(requiredWork),
+      fuelUnitsPerWork: Number(fuelUnitsPerWork),
+      sparePartsUnitsPerWork: Number(sparePartsUnitsPerWork)
+    }))();
+    if (!failure.created)
+      return reply.code(409).send({
+        error: "Ese tramo o equipo ya tiene una avería pendiente de reparación.",
+        incidentId: failure.incidentId,
+        orderId: failure.orderId
+      });
+
+    const water = isSectorFailure
+      ? getWaterSectorSnapshot(provinceId, localityId, neighborhood)
+      : getLocalityWaterSnapshot(provinceId, localityId);
+    const publicOperations = syncPublicEnterpriseOperations(provinceId, localityId)
+      .map((company) => ({
+        companyId: company.id,
+        operatingPercent: company.operation?.operatingPercent ?? null,
+        status: company.operation?.status ?? null
+      }));
+    return reply.code(201).send({
+      ok: true,
+      ...failure,
+      provinceId,
+      localityId,
+      water,
+      publicOperations,
+      updatedAt: now()
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "WATER_SECTOR_NOT_CONFIGURED")
+      return reply.code(409).send({ error: "Primero configura ese barrio como sector de agua." });
+    if (message === "WATER_SECTOR_ALREADY_ISOLATED")
+      return reply.code(409).send({ error: "La válvula de ese sector ya está cerrada." });
+    if (message === "WATER_PUMP_ALREADY_STOPPED")
+      return reply.code(409).send({ error: "La estación de bombeo ya está fuera de servicio." });
+    if (message === "WATER_SOURCE_ALREADY_STOPPED")
+      return reply.code(409).send({ error: "La fuente de agua ya está interrumpida." });
+    if (message === "WATER_NETWORK_NOT_CONFIGURED")
+      return reply.code(409).send({ error: "Primero configura el acueducto de la localidad." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo registrar la avería del acueducto." });
+  }
+});
+
 app.get<{ Querystring: { provinceId?: string } }>("/api/admin/water/state", async (request, reply) => {
   if (!process.env.WORLD_ADMIN_TOKEN)
     return reply.code(404).send({ error: "Consulta de agua no habilitada." });
