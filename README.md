@@ -60,7 +60,7 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Interfaz de Mercado accesible desde la navegación principal y desde la aplicación Mercado del teléfono.
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
-La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas permiten gestionar inventario y vender objetos predefinidos a ciudadanos de la misma localidad. El propietario y el encargado pueden depositar stock y publicar precios; el propietario, encargado y cajero pueden cobrar ventas desde el terminal POS a contactos locales. El POS muestra el total antes de cobrar y cada cajero ve su propio historial de ventas; el comprador recibe un recibo privado. Las ventas acreditan la caja empresarial y descuentan el stock. El trabajador no tiene todavía permiso de cobro. No hay arqueo de caja ni cierre de turno de cajero. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
+La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas permiten gestionar inventario y vender objetos predefinidos a ciudadanos de la misma localidad. El propietario y el encargado pueden depositar stock y publicar precios; el propietario, encargado y cajero pueden cobrar ventas desde el terminal POS a contactos locales. Cada empleado abre su propio turno de caja con un fondo inicial, registra ventas y cierra el turno declarando el efectivo contado. El servidor calcula efectivo esperado, ventas en efectivo, diferencia de arqueo y liquida el efectivo en la caja empresarial; los pagos bancarios se acreditan inmediatamente. El turno abierto impide que el empleado sea retirado o degradado a trabajador hasta cerrarlo. El cajero ve su propio historial de ventas y el comprador recibe un recibo privado. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
 
 ## Teléfono móvil y aplicaciones sociales
 
@@ -147,6 +147,8 @@ La regla provisional de trabajo es un minuto real por hora simulada, con un máx
 - `GET /api/business-market` — tiendas privadas y productos publicados en la localidad actual.
 - `POST /api/business-market/purchase` — comprar a un negocio local pagando con banco o efectivo.
 - `POST /api/businesses/:businessId/pos-sale` — cobrar desde el terminal POS como propietario, encargado o cajero: `{ "buyerCharacterId": "...", "itemId": "kit-herramientas", "quantity": 1, "paymentMethod": "cash", "idempotencyKey": "pos-venta-unica-0001" }`.
+- `POST /api/businesses/:businessId/cash-shifts/open` — abrir turno individual de caja: `{ "openingCashCents": 500, "idempotencyKey": "apertura-caja-0001" }`. El fondo inicial se separa temporalmente de la caja empresarial.
+- `POST /api/businesses/:businessId/cash-shifts/:shiftId/close` — cerrar y conciliar: `{ "closingCashCents": 5500 }`. Devuelve efectivo esperado, contado, diferencia y saldo empresarial actualizado.
 
 ### Empresas privadas
 - `GET /api/businesses` — solicitudes, negocios activos, rol, invitaciones y caja empresarial.
