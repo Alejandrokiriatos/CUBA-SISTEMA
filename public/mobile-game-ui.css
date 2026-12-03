@@ -1,0 +1,230 @@
+/* CUBA: SISTEMA — interfaz móvil arcade-caribeña inspirada en la referencia del usuario.
+   El skin se aplica en pantallas táctiles; la lógica y las rutas API permanecen intactas. */
+@media(max-width:820px){
+ :root{
+  --mobile-ink:#172a3a;--mobile-blue:#1689ed;--mobile-blue-dark:#0969bd;
+  --mobile-green:#0fce70;--mobile-green-dark:#079451;--mobile-orange:#ff9415;
+  --mobile-purple:#9c55de;--mobile-yellow:#ffdb32;--mobile-sky:#83d1f1;
+  --mobile-outline:#172838;--mobile-paper:#fffdf5;--mobile-soft:#eaf7ff;
+ }
+ html,body{min-height:100%;background:#77c9ec!important;color:var(--mobile-ink)!important}
+ body{
+  background-image:radial-gradient(circle,#ffffff45 1.6px,transparent 1.7px),linear-gradient(180deg,#78c8ee 0%,#b4e8f6 48%,#e7f7e9 100%)!important;
+  background-size:26px 26px,100% 100%!important;background-attachment:fixed!important
+ }
+ body:before{display:none}
+ .shell{width:100%;max-width:none;margin:0}
+ .site-header{
+  min-height:61px;padding:7px 13px;border:0;border-bottom:4px solid var(--mobile-outline);
+  background:linear-gradient(100deg,#126ec0,#1699eb 70%,#42b9ee);color:#fff;gap:9px
+ }
+ .brand-mark{width:40px;height:40px;border:3px solid var(--mobile-outline);border-radius:14px;background:linear-gradient(145deg,#ffe36b,#ff9415);color:#172a3a;box-shadow:0 3px 0 var(--mobile-outline);font-weight:1000}
+ .brand-copy h1{font-family:"Trebuchet MS",system-ui,sans-serif;font-size:12px;letter-spacing:.12em;color:#fff;text-shadow:1px 2px 0 #12324b}
+ .brand-copy .eyebrow{font-size:7px;color:#d7f5ff}
+ .server-indicator{margin-left:auto;padding:7px 9px;border:2px solid var(--mobile-outline);border-radius:99px;background:#fff;color:#173047;font-size:7px;letter-spacing:.04em;box-shadow:0 2px 0 var(--mobile-outline)}
+ .server-indicator.online i{background:#13c66b;color:#13c66b}
+ .install-button{border:2px solid var(--mobile-outline);border-radius:12px;background:#ffda30;color:#182c3a;padding:7px 9px;font-size:9px;box-shadow:0 3px 0 var(--mobile-outline)}
+ .game-panel{display:flex!important;flex-direction:column;gap:0;padding:9px 0 0;margin:0;min-height:calc(100dvh - 61px)}
+ .game-topbar{
+  order:1;width:calc(100% - 20px);min-height:67px;margin:0 10px 8px;padding:8px 10px;
+  border:3px solid var(--mobile-outline);border-radius:19px;background:linear-gradient(110deg,#fffef8,#e9f8ff);
+  box-shadow:0 5px 0 var(--mobile-outline);color:var(--mobile-ink)
+ }
+ .game-topbar:after{display:none}
+ .citizen-summary{gap:9px}
+ .citizen-avatar{width:43px;height:43px;border:3px solid var(--mobile-outline);border-radius:50%;background:linear-gradient(145deg,#ffe85a,#ff971b);color:#183348;box-shadow:0 3px 0 var(--mobile-outline);font-size:14px}
+ .citizen-copy{gap:1px}
+ .citizen-copy .eyebrow{font-size:7px;color:#1682c9}
+ .citizen-copy strong{font-family:"Trebuchet MS",system-ui,sans-serif;color:#152e40;font-size:12px}
+ .citizen-copy .muted{font-size:8px;color:#536b7b}
+ .world-status{gap:4px;max-width:52%;justify-content:flex-end}
+ .status-chip{min-height:25px;padding:4px 7px;border:2px solid var(--mobile-outline);border-radius:99px;background:#fff;color:#20374a;font-size:7px;white-space:nowrap;box-shadow:0 2px 0 var(--mobile-outline)}
+ .status-chip i{width:6px;height:6px}
+ .status-chip-money{background:#ffdc38;color:#253345;font-weight:1000}
+ .game-nav{display:none!important}
+ .screen-area{
+  order:2;width:100%;min-height:0;margin:0;padding:5px 11px 108px;border:0;border-radius:0;
+  background:transparent!important;box-shadow:none!important;animation:none
+ }
+ .game-screen{animation:mobile-screen-pop .18s ease both}
+ @keyframes mobile-screen-pop{from{opacity:.55;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+ .mobile-game-nav{
+  position:fixed;left:0;right:0;bottom:0;z-index:90;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));
+  gap:2px;padding:7px 5px calc(7px + env(safe-area-inset-bottom));
+  border-top:4px solid var(--mobile-outline);background:#fffdf8;box-shadow:0 -5px 18px #17334a32
+ }
+ .mobile-game-nav .nav-button{
+  min-width:0;min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  padding:3px 1px;border:2px solid transparent;border-radius:13px;background:transparent;color:#768797;
+  font-family:"Trebuchet MS",system-ui,sans-serif;font-size:8px;font-weight:1000
+ }
+ .mobile-game-nav .nav-icon{width:29px;height:27px;display:grid;place-items:center;font-size:20px}
+ .mobile-game-nav .nav-button.active{transform:translateY(-5px);border:3px solid var(--mobile-outline);background:linear-gradient(145deg,#37a6f6,#0875d2);color:#fff;box-shadow:0 4px 0 var(--mobile-outline)}
+ .mobile-game-nav .nav-button.active .nav-icon{font-size:19px}
+ .mobile-game-nav .nav-badge{position:absolute;top:-3px;right:8px;min-width:15px;padding:1px 4px;font-size:8px}
+ .site-footer{display:none}
+ /* Main game menu */
+ .home-hero{
+  min-height:315px;padding:12px 13px 0;border:4px solid var(--mobile-outline);border-radius:25px;
+  background:linear-gradient(115deg,#ff9417df,#ffd42caa 72%,#ffed8070),url('/images/havana-district.svg') center 52%/cover;
+  background-blend-mode:normal,normal;box-shadow:0 7px 0 var(--mobile-outline)
+ }
+ .home-hero:before{width:230px;height:230px;right:-52px;top:-142px;border-color:#fff8;box-shadow:0 0 0 18px #fff2,0 0 0 38px #fff2}
+ .home-live-pill,.home-area-pill{min-height:27px;padding:5px 8px;border:2px solid var(--mobile-outline);border-radius:99px;background:#fff;color:#19354b;font-size:7px;letter-spacing:.04em;box-shadow:0 2px 0 var(--mobile-outline);backdrop-filter:none}
+ .home-live-pill i{background:#10c86f;box-shadow:0 0 0 3px #10c86f33}
+ .home-area-pill{max-width:62%;background:#e9f8ff}
+ .home-area-pill b{color:#0874c8}
+ .home-hero-copy{max-width:85%;margin:30px 0 18px}
+ .home-hero-copy>.eyebrow{color:#263b4c;font-size:8px;text-shadow:0 1px #fff8}
+ .home-hero-copy h2{font-family:"Trebuchet MS",system-ui,sans-serif;margin:8px 0 10px;color:#fff;font-size:clamp(34px,9vw,47px);font-weight:1000;line-height:.92;letter-spacing:-.06em;-webkit-text-stroke:1.5px var(--mobile-outline);paint-order:stroke fill;text-shadow:0 4px 0 var(--mobile-outline),1px 6px 8px #1c344b88}
+ .home-hero-copy h2 em{color:#12d879;-webkit-text-stroke:1.5px var(--mobile-outline)}
+ .home-hero-intro{max-width:360px;margin:0;color:#fff;font-size:10px;line-height:1.5;font-weight:800;text-shadow:1px 2px 0 #193346}
+ .home-hero-intro strong{color:#ffe54b}
+ .home-hero-actions{gap:8px;margin-top:14px}
+ .home-primary-action,.home-secondary-action{min-height:42px;padding:0 12px;border:3px solid var(--mobile-outline);border-radius:16px;font-size:9px;font-weight:1000;box-shadow:0 4px 0 var(--mobile-outline)}
+ .home-primary-action{background:linear-gradient(180deg,#40ed91,#08bb61);color:#123b30}
+ .home-secondary-action{background:linear-gradient(180deg,#65c4ff,#1586e4);color:#fff}
+ .home-hero-emblem{right:3%;bottom:48px;font-size:57px;opacity:.9;filter:drop-shadow(2px 4px 0 var(--mobile-outline))}
+ .home-hero-footer{min-height:39px;gap:8px;border-top:2px solid #fff9;color:#fff;font-size:6px;text-shadow:1px 1px 0 #193346}
+ .home-hero-footer b{color:#fff34e}
+ .home-hero-world{font-size:6px;color:#fff}
+ .home-menu-heading{align-items:center;margin:20px 1px 12px}
+ .home-menu-heading h3,.home-section-heading h3{font-family:"Trebuchet MS",system-ui,sans-serif;color:#193247;font-size:18px;font-weight:1000;text-shadow:0 1px #fff}
+ .home-menu-heading .eyebrow,.home-section-heading .eyebrow{color:#087ac5;font-size:8px}
+ .home-menu-heading .muted{color:#536d7e;font-size:9px}
+ .home-menu-count{border:2px solid var(--mobile-outline);border-radius:12px;background:#fff;color:#385268;font-size:6px;box-shadow:0 3px 0 var(--mobile-outline)}
+ .home-menu-count b{color:#f18413;font-size:12px}
+ .home-shortcut-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ .home-shortcut-grid .shortcut-card{
+  min-height:105px;padding:11px;border:3px solid var(--mobile-outline);border-radius:19px;
+  background:linear-gradient(155deg,#fff,#e6f6ff);color:#183247;box-shadow:0 5px 0 var(--mobile-outline)
+ }
+ .home-shortcut-grid .shortcut-card:nth-child(4n+1){background:linear-gradient(155deg,#dfffea,#fff)}
+ .home-shortcut-grid .shortcut-card:nth-child(4n+2){background:linear-gradient(155deg,#e6f0ff,#fff)}
+ .home-shortcut-grid .shortcut-card:nth-child(4n+3){background:linear-gradient(155deg,#fff2c8,#fff)}
+ .home-shortcut-grid .shortcut-card:nth-child(4n){background:linear-gradient(155deg,#f4e6ff,#fff)}
+ .home-shortcut-grid .shortcut-icon{width:37px;height:37px;border:2px solid var(--mobile-outline);border-radius:13px;background:linear-gradient(145deg,#ffe15b,#ff9a17);color:#173247;font-size:19px;box-shadow:0 3px 0 var(--mobile-outline)}
+ .home-shortcut-grid .shortcut-card:nth-child(4n+2) .shortcut-icon{background:linear-gradient(145deg,#87d9ff,#258ef1)}
+ .home-shortcut-grid .shortcut-card:nth-child(4n+3) .shortcut-icon{background:linear-gradient(145deg,#b8f7cb,#15c96e)}
+ .home-shortcut-grid .shortcut-card:nth-child(4n) .shortcut-icon{background:linear-gradient(145deg,#d6b2ff,#9553e0)}
+ .home-shortcut-grid .shortcut-card strong{font-size:11px;color:#162f43}
+ .home-shortcut-grid .shortcut-card small{font-size:8px;color:#5e7483}
+ .home-shortcut-grid .card-arrow{color:#263f54}
+ .home-section-heading{margin:21px 1px 10px}
+ .home-section-live{color:#287052;font-size:6px}
+ .home-status-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .home-status-grid .status-card{min-height:88px;padding:10px;border:3px solid var(--mobile-outline);border-radius:16px;background:linear-gradient(150deg,#fff,#e8f7ff);box-shadow:0 4px 0 var(--mobile-outline)}
+ .home-status-grid .status-card:nth-child(3n+2){background:linear-gradient(150deg,#fff4c7,#fff)}
+ .home-status-grid .status-card .status-label{font-size:7px;color:#547083}
+ .home-status-grid .status-card strong{font-size:12px;color:#183449}
+ .home-status-grid .status-card small{font-size:8px;color:#718493}
+ .home-presence-panel{padding:12px;border:3px solid var(--mobile-outline);border-radius:18px;background:linear-gradient(140deg,#fff,#e5f7ff);box-shadow:0 5px 0 var(--mobile-outline);color:#1b3347}
+ .home-presence-panel .presence-head strong{color:#0c80d1}
+ .home-presence-panel .presence-footnote{color:#667b89}
+ .presence-empty{border-color:#9ab9c8;color:#607a89}
+ .game-home-screen>.system-note{border:2px dashed #579bb7;background:#e8f7ff;color:#526e80}
+ /* Shared arcade skin for every internal screen */
+ .screen-title{align-items:flex-start;gap:8px;margin:8px 1px 17px}
+ .screen-title h2{font-family:"Trebuchet MS",system-ui,sans-serif;color:#17344b;font-size:25px;font-weight:1000;text-shadow:0 1px #fff}
+ .screen-title .muted{color:#547080;font-size:10px}
+ .stage-tag{flex-shrink:1;border:2px solid var(--mobile-outline);border-radius:99px;background:#fff2c5;color:#765014;font-size:7px;box-shadow:0 2px 0 var(--mobile-outline)}
+ .section-heading{margin:19px 0 10px}
+ .section-heading h3{font-family:"Trebuchet MS",system-ui,sans-serif;color:#17344b;font-size:16px;font-weight:1000}
+ .eyebrow{color:#087ec6;font-size:8px}
+ .muted{color:#587183}
+ .map-card,.travel-card,.detail-card,.presence-panel,.chat-sidebar,.chat-room,
+ .employment-status-panel,.job-task-card,.business-card,.economy-card,.market-panel,
+ .market-location-panel,.market-toolbar,.market-shop-list,.market-purchase-history,
+ .business-applications-panel,.business-dashboard,.business-balance-card,.business-tool-card,
+ .business-invitations-section,.business-owner-tools,.business-pos-tool,.business-application-history,
+ .atm-panel,.ledger-panel,.economy-panel,.inventory-object-panel,.item-transfer-panel,
+ .transaction-list,.inventory-grid,.inventory-tools,.fleet-panel,.fleet-route-card,
+ .fleet-vehicle-card,.fleet-maintenance-card{
+  border:3px solid var(--mobile-outline);border-radius:18px;background:linear-gradient(145deg,#fff,#e9f7ff);
+  color:#193449;box-shadow:0 5px 0 var(--mobile-outline)
+ }
+ .map-card,.travel-card,.detail-card,.chat-sidebar,.chat-room,.market-location-panel,.market-toolbar,
+ .market-shop-list,.market-purchase-history,.business-applications-panel,.business-dashboard,
+ .business-tool-card,.business-pos-tool,.atm-panel,.economy-panel,.inventory-object-panel,
+ .item-transfer-panel,.fleet-panel,.fleet-route-card,.fleet-vehicle-card,.fleet-maintenance-card{padding:12px}
+ .screen-area h3,.screen-area h4,.screen-area .map-card-header h3,.screen-area .travel-card h3{color:#193449}
+ .screen-area .muted,.screen-area small{color:#60798a}
+ .screen-area label{color:#28465a;font-size:10px;font-weight:1000}
+ .screen-area input,.screen-area select,.screen-area textarea{
+  color:#193449!important;background:#fff!important;border:2px solid #30495b!important;border-radius:12px!important;
+  box-shadow:inset 0 2px 3px #1b344514;min-height:43px;font-size:14px
+ }
+ .screen-area input::placeholder,.screen-area textarea::placeholder{color:#8a9ca7}
+ .primary-button,.device-action,.work-shift-button,.charge-button{
+  min-height:44px!important;border:3px solid var(--mobile-outline)!important;border-radius:15px!important;
+  background:linear-gradient(180deg,#45ed94,#05bd64)!important;color:#12372d!important;
+  box-shadow:0 4px 0 var(--mobile-outline)!important;font-size:11px!important;font-weight:1000!important
+ }
+ .secondary-button,.chat-action-button,.chat-refresh,.device-back{
+  min-height:40px!important;border:3px solid var(--mobile-outline)!important;border-radius:13px!important;
+  background:linear-gradient(180deg,#84d5ff,#2596ec)!important;color:#12344b!important;box-shadow:0 4px 0 var(--mobile-outline)!important
+ }
+ .feedback{color:#ba3e35;font-weight:850}
+ .system-note{border:2px dashed #6ca5ba;border-radius:13px;background:#e9f7ff;color:#536f80}
+ .note-dot{background:#0c91d8}
+ /* Phone interface */
+ .phone-layout{grid-template-columns:minmax(0,1fr);gap:13px}
+ .device-frame{width:min(100%,380px);border:6px solid #172938;border-radius:34px;background:#172938;box-shadow:0 8px 0 #172938,0 15px 25px #31546b66}
+ .device-camera{top:12px;background:#0a1722}
+ .device-screen{border-radius:25px;background:linear-gradient(180deg,#8dd5f2,#f4e8b4 70%,#9bd9b4);color:#183449}
+ .device-app-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:11px 3px}
+ .device-app{min-height:84px;border:2px solid #ffffffaa;border-radius:14px;background:#143b5c55}
+ .device-app strong{font-size:9px;color:#fff;text-shadow:1px 2px 0 #172938}
+ .device-app small{font-size:7px;color:#f3fbff}
+ .app-icon{width:47px;height:47px;border:3px solid #172938;border-radius:16px;box-shadow:0 4px 0 #172938}
+ .device-home{background:linear-gradient(#16395d33,#142e4c66),url('/images/phone-wallpaper.svg') center/cover}
+ .device-home:before{background:linear-gradient(180deg,#0b274744,#071b3c5c)}
+ .device-greeting{border:2px solid #172938;border-radius:16px;background:#ffffffdf;box-shadow:0 4px 0 #172938}
+ .device-greeting span{color:#067dbe;font-size:8px}
+ .device-greeting strong{color:#183449;text-shadow:none;font-size:17px}
+ .device-greeting small{color:#567184}
+ .device-dock{border:2px solid #172938;background:#ffffffdd;color:#183449}
+ .device-app-view{background:linear-gradient(180deg,#eaf8ff,#fff5dc);color:#193449}
+ .device-app-view h3,.device-app-view .eyebrow{color:#193449}
+ /* Activities hub */
+ .more-hero{display:flex;align-items:center;gap:13px;padding:15px;border:3px solid var(--mobile-outline);border-radius:19px;background:linear-gradient(125deg,#ffe052,#ff9b18);box-shadow:0 5px 0 var(--mobile-outline)}
+ .more-hero-icon{width:57px;height:57px;flex:0 0 57px;display:grid;place-items:center;border:3px solid var(--mobile-outline);border-radius:17px;background:#fff;color:#193449;font-size:29px;box-shadow:0 3px 0 var(--mobile-outline)}
+ .more-hero .eyebrow{color:#713e0a}
+ .more-hero h2{margin:2px 0;color:#fff;font-family:"Trebuchet MS",system-ui,sans-serif;font-size:24px;font-weight:1000;-webkit-text-stroke:1px #27384a;text-shadow:0 3px 0 #27384a}
+ .more-hero p:not(.eyebrow){margin:0;color:#684a2b;font-size:9px;font-weight:850}
+ .more-section-title{display:flex;align-items:end;justify-content:space-between;margin:20px 1px 10px}
+ .more-section-title h3{margin:0;color:#17344b;font-size:17px}
+ .more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+ .more-tile{position:relative;min-height:110px;display:flex;flex-direction:column;align-items:flex-start;gap:5px;padding:11px;border:3px solid var(--mobile-outline);border-radius:17px;background:#fff;color:#183449;text-align:left;box-shadow:0 5px 0 var(--mobile-outline)}
+ .more-tile>span{width:34px;height:34px;display:grid;place-items:center;border:2px solid var(--mobile-outline);border-radius:11px;background:#ffdc36;font-size:19px;box-shadow:0 2px 0 var(--mobile-outline)}
+ .more-tile strong{font-size:11px}.more-tile small{font-size:8px;color:#62798a}.more-tile>b{position:absolute;right:10px;top:10px;font-size:14px}
+ .tile-chat>span,.tile-transport>span{background:#8ed8ff}.tile-market>span,.tile-money>span{background:#ffe05a}.tile-jobs>span,.tile-business>span{background:#a9efc2}
+ .more-profile-card{width:100%;display:flex;align-items:center;gap:12px;padding:12px;border:3px solid var(--mobile-outline);border-radius:16px;background:#fff;color:#193449;text-align:left;box-shadow:0 5px 0 var(--mobile-outline)}
+ .more-profile-card>span:first-child{width:42px;height:42px;display:grid;place-items:center;border:2px solid var(--mobile-outline);border-radius:13px;background:#b7a0ff;font-size:23px}
+ .more-profile-card>span:nth-child(2){display:grid;gap:3px;flex:1}.more-profile-card small{font-size:9px;color:#6b7d8d}
+ /* Forms / status bars */
+ .job-company-list,.job-application-list,.job-task-list,.business-member-list,.business-stock-list,
+ .business-market-list,.business-invitation-list,.business-application-list,.transaction-list,
+ .chat-messages,.contact-list{color:#203b4e}
+ .status-card,.province-card,.market-location-panel,.atm-location-row,.business-balance-card,.balance-card{
+  border:2px solid var(--mobile-outline);border-radius:15px;background:#fff;box-shadow:0 3px 0 var(--mobile-outline);color:#183449
+ }
+ .balance-card strong,.business-balance-card strong{color:#145c9e}
+ .report-dialog{border:3px solid var(--mobile-outline);border-radius:18px;background:#fff;color:#183449;box-shadow:0 7px 0 var(--mobile-outline)}
+ .report-dialog::backdrop{background:#163047aa}
+}
+@media(max-width:420px){
+ .world-status{max-width:48%}
+ .status-chip{padding:4px 5px;font-size:6px}
+ .home-hero-copy{max-width:88%}
+ .home-hero-copy h2{font-size:34px}
+ .home-hero-emblem{font-size:48px}
+ .home-hero-footer{gap:6px}
+ .home-menu-count{font-size:5px}
+ .home-shortcut-grid .shortcut-card{min-height:99px}
+ .device-frame{width:100%}
+}
+@media(prefers-reduced-motion:reduce){
+ .game-screen{animation:none!important}
+ .home-hero,.home-shortcut-grid .shortcut-card,.mobile-game-nav .nav-button{transition:none!important}
+}
