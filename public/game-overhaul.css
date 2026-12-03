@@ -1136,3 +1136,14 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
  .power-admin-item{align-items:flex-start;flex-direction:column}
  .power-admin-item .secondary-button{align-self:flex-start}
 }
+
+
+.power-admin-item-copy .power-admin-circuit-reason{
+  display:block;margin-top:4px;padding-top:5px;border-top:1px solid var(--line);
+  color:#e1b36f;font-size:8px;line-height:1.45
+}
+@media(max-width:820px){
+  .power-admin-item-copy .power-admin-circuit-reason{
+    border-color:#d5e3ea;color:#98602a
+  }
+}
