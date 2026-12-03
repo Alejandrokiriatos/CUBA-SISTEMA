@@ -4311,8 +4311,10 @@ function renderPhone() {
   const frame = $(".device-frame");
   if (frame) {
     frame.dataset.phoneDesign = phoneState.model.design || "classic";
-    frame.style.setProperty("--device-width", (phoneState.model.screenWidth || 360) + "px");
-    frame.style.setProperty("--device-height", (phoneState.model.screenHeight || 640) + "px");
+    const logicalWidth = phoneState.model.screenWidth || 360;
+    const logicalHeight = phoneState.model.screenHeight || 640;
+    frame.style.setProperty("--device-width", logicalWidth + "px");
+    frame.style.setProperty("--device-ratio", logicalWidth + " / " + logicalHeight);
   }
   const brandTag = $("#device-brand-tag");
   if (brandTag) brandTag.textContent = "CUBA DRAK · " + phoneState.model.brand + " " + phoneState.model.name;
