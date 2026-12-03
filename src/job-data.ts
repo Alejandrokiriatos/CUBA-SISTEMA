@@ -77,6 +77,25 @@ export const PUBLIC_COMPANIES: PublicCompany[] = [
     ]
   },
   {
+    id: "empresa-acueducto",
+    name: "Empresa de Acueductos",
+    sector: "Agua y saneamiento",
+    description: "Operación de plantas de bombeo, depósitos, válvulas y redes de distribución de agua.",
+    serviceImpact: "El trabajo mantiene el bombeo y repara averías que afectan el suministro de barrios y repartos.",
+    location: "Centro Habana · La Habana",
+    jobs: [
+      {
+        id: "operario-acueducto",
+        title: "Operario de acueducto",
+        description: "Inspección de válvulas, reparación de tuberías y apoyo en estaciones de bombeo y depósitos.",
+        salaryCentsMonthly: 410000,
+        schedule: "Turnos rotativos",
+        requirements: ["Formación técnica básica", "Conocimientos de redes hidráulicas"],
+        slots: 8
+      }
+    ]
+  },
+  {
     id: "transporte-provincial",
     name: "Transporte Provincial",
     sector: "Transporte",
