@@ -2368,6 +2368,9 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(housingWaterBeforeFailure.json().services.water.connected, true);
   assert.equal(housingWaterBeforeFailure.json().services.water.available, true);
   assert.equal(housingWaterBeforeFailure.json().services.water.status, "stable");
+  assert.equal(housingWaterBeforeFailure.json().services.water.sectorConfigured, true);
+  assert.equal(housingWaterBeforeFailure.json().services.water.sectorNeighborhood, "Cayo Hueso");
+  assert.equal(housingWaterBeforeFailure.json().services.water.valveOpen, true);
 
   const configureHouseholdMeter = await app.inject({
     method: "POST",
