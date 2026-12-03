@@ -2784,6 +2784,138 @@ function getWaterSectorSnapshot(
   };
 }
 
+type LocalityWaterFailureType = "pipe_break" | "valve_failure" | "pump_failure" | "source_failure";
+type LocalityWaterFailureSeverity = "minor" | "major" | "critical";
+
+type LocalityWaterFailureInput = {
+  provinceId: string;
+  localityId: string;
+  neighborhood: string;
+  failureType: LocalityWaterFailureType;
+  severity: LocalityWaterFailureSeverity;
+  reason: string;
+  pipeDamagePercent: number;
+  requiredWork: number;
+  fuelUnitsPerWork: number;
+  sparePartsUnitsPerWork: number;
+};
+
+function createLocalityWaterIncident(input: LocalityWaterFailureInput) {
+  const sectorFailure = input.failureType === "pipe_break" || input.failureType === "valve_failure";
+  const assetKey = sectorFailure
+    ? "sector:" + input.neighborhood.toLocaleLowerCase("es")
+    : "locality:" + (input.failureType === "pump_failure" ? "pump" : "source");
+  const existingIncident = db.prepare(`SELECT id, maintenance_order_id
+    FROM locality_water_incidents
+    WHERE province_id = ? AND locality_id = ? AND asset_key = ? AND status = 'open'`)
+    .get(input.provinceId, input.localityId, assetKey) as {
+      id: string; maintenance_order_id: string | null;
+    } | undefined;
+  if (existingIncident)
+    return { created: false, incidentId: existingIncident.id, orderId: existingIncident.maintenance_order_id };
+
+  let previousPipeCondition: number | null = null;
+  let previousValveOpen: number | null = null;
+  let previousPumpPower: number | null = null;
+  let previousSourceCapacity: number | null = null;
+
+  if (sectorFailure) {
+    const sector = db.prepare(`SELECT pipe_condition_percent, valve_open
+      FROM locality_water_sectors
+      WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+      .get(input.provinceId, input.localityId, input.neighborhood) as {
+        pipe_condition_percent: number; valve_open: number;
+      } | undefined;
+    if (!sector) throw new Error("WATER_SECTOR_NOT_CONFIGURED");
+    if (!sector.valve_open) throw new Error("WATER_SECTOR_ALREADY_ISOLATED");
+    previousPipeCondition = sector.pipe_condition_percent;
+    previousValveOpen = sector.valve_open;
+    const conditionAfter = input.failureType === "pipe_break"
+      ? Math.max(0, previousPipeCondition - input.pipeDamagePercent)
+      : previousPipeCondition;
+    db.prepare(`UPDATE locality_water_sectors
+      SET pipe_condition_percent = ?, valve_open = 0, updated_at = ?, notes = ?
+      WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+      .run(conditionAfter, now(), input.reason.slice(0, 240),
+        input.provinceId, input.localityId, input.neighborhood);
+  } else {
+    const network = db.prepare(`SELECT pump_power_kw, source_capacity_m3_day
+      FROM locality_water_infrastructure
+      WHERE province_id = ? AND locality_id = ?`)
+      .get(input.provinceId, input.localityId) as {
+        pump_power_kw: number; source_capacity_m3_day: number;
+      } | undefined;
+    if (!network) throw new Error("WATER_NETWORK_NOT_CONFIGURED");
+    if (input.failureType === "pump_failure") {
+      if (network.pump_power_kw <= 0) throw new Error("WATER_PUMP_ALREADY_STOPPED");
+      previousPumpPower = network.pump_power_kw;
+      db.prepare(`UPDATE locality_water_infrastructure
+        SET pump_power_kw = 0, updated_at = ?, notes = ?
+        WHERE province_id = ? AND locality_id = ?`)
+        .run(now(), input.reason.slice(0, 240), input.provinceId, input.localityId);
+    } else {
+      if (network.source_capacity_m3_day <= 0) throw new Error("WATER_SOURCE_ALREADY_STOPPED");
+      previousSourceCapacity = network.source_capacity_m3_day;
+      db.prepare(`UPDATE locality_water_infrastructure
+        SET source_capacity_m3_day = 0, updated_at = ?, notes = ?
+        WHERE province_id = ? AND locality_id = ?`)
+        .run(now(), input.reason.slice(0, 240), input.provinceId, input.localityId);
+    }
+  }
+
+  const incidentId = randomUUID();
+  const orderId = randomUUID();
+  const timestamp = now();
+  const priority = input.severity === "critical" ? "emergency"
+    : input.severity === "major" ? "high" : "normal";
+  const title = input.failureType === "pipe_break"
+    ? "Reparación de tubería en " + input.neighborhood
+    : input.failureType === "valve_failure"
+      ? "Reparación de válvula en " + input.neighborhood
+      : input.failureType === "pump_failure"
+        ? "Reparación de estación de bombeo"
+        : "Reparación de fuente de agua";
+
+  db.prepare(`INSERT INTO locality_water_incidents
+    (id, province_id, locality_id, neighborhood, asset_key, failure_type,
+     severity, reason, previous_pipe_condition_percent, previous_valve_open,
+     previous_pump_power_kw, previous_source_capacity_m3_day, required_work,
+     status, maintenance_order_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`)
+    .run(incidentId, input.provinceId, input.localityId,
+      sectorFailure ? input.neighborhood : "", assetKey, input.failureType,
+      input.severity, input.reason.slice(0, 240), previousPipeCondition,
+      previousValveOpen, previousPumpPower, previousSourceCapacity,
+      input.requiredWork, orderId, timestamp);
+
+  db.prepare(`INSERT INTO public_enterprise_maintenance_orders
+    (id, company_id, province_id, locality_id, job_id, title, description,
+     priority, required_work, fuel_units_per_work, spare_parts_units_per_work,
+     status, created_at, water_incident_id)
+    VALUES (?, 'empresa-acueducto', ?, ?, 'operario-acueducto', ?, ?, ?, ?, ?, ?, 'open', ?, ?)`)
+    .run(orderId, input.provinceId, input.localityId, title, input.reason,
+      priority, input.requiredWork, input.fuelUnitsPerWork,
+      input.sparePartsUnitsPerWork, timestamp, incidentId);
+
+  audit(null, "water.locality_incident_created", {
+    incidentId, orderId, provinceId: input.provinceId,
+    localityId: input.localityId, neighborhood: input.neighborhood,
+    failureType: input.failureType, severity: input.severity, assetKey
+  });
+  return {
+    created: true,
+    incidentId,
+    orderId,
+    assetKey,
+    failureType: input.failureType,
+    severity: input.severity,
+    neighborhood: input.neighborhood,
+    requiredWork: input.requiredWork,
+    priority,
+    createdAt: timestamp
+  };
+}
+
 function getResidentialWaterSnapshot(
   characterId: string,
   fallbackProvinceId: string,
