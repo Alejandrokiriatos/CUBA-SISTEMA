@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { findLocality } from "./world-data.js";
 
 type Dependencies = {
   app: any;
@@ -55,8 +56,10 @@ export function registerFleetRoutes({ app, db, getSession, cookieName, now, audi
     const current = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?").get(session.character.id);
     if (current.province_id !== route.origin_province_id || current.locality_id !== route.origin_locality_id)
       return reply.code(409).send({ error: "Debes estar en el punto de salida de la ruta." });
-    const existing = db.prepare("SELECT status FROM player_travel WHERE character_id = ?").get(session.character.id);
-    if (existing?.status === "in_transit") return reply.code(409).send({ error: "Ya estás realizando un viaje." });
+    const existing = db.prepare("SELECT status, arrival_at FROM player_travel WHERE character_id = ?").get(session.character.id);
+    if (existing?.status === "in_transit" && existing.arrival_at > now()) return reply.code(409).send({ error: "Ya estás realizando un viaje." });
+    const activeShift = db.prepare("SELECT 1 FROM player_work_shifts WHERE character_id = ? AND status = 'active'").get(session.character.id);
+    if (activeShift) return reply.code(409).send({ error: "Finaliza tu turno antes de viajar." });
     const seconds = Math.max(15, Math.min(3600, getTravelDurationSeconds(route.origin_province_id, route.destination_province_id)));
     const departed = Date.now();
     const departureAt = new Date(departed).toISOString();
@@ -98,7 +101,7 @@ export function registerFleetRoutes({ app, db, getSession, cookieName, now, audi
     const name = String(b.name ?? "").trim();
     const values = [b.originProvinceId, b.originLocalityId, b.destinationProvinceId, b.destinationLocalityId].map(v => String(v ?? "").trim());
     const fareCents = Number(b.fareCents ?? 0);
-    if (name.length < 3 || name.length > 80 || values.some(v => !v) || (values[0] === values[2] && values[1] === values[3]) || !Number.isInteger(fareCents) || fareCents < 0 || fareCents > 10000000)
+    if (name.length < 3 || name.length > 80 || values.some(v => !v) || (values[0] === values[2] && values[1] === values[3]) || !Number.isInteger(fareCents) || fareCents < 0 || fareCents > 10000000 || !findLocality(values[0], values[1]) || !findLocality(values[2], values[3]))
       return reply.code(400).send({ error: "Datos de ruta inválidos." });
     const id = randomUUID();
     db.prepare(`INSERT INTO transport_routes
