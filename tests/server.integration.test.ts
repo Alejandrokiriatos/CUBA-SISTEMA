@@ -2218,8 +2218,8 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(generatorFailure.statusCode, 201, generatorFailure.body);
   assert.equal(generatorFailure.json().status, "maintenance");
   assert.equal(generatorFailure.json().conditionAfter, 65);
-  const failedGenerator = db.prepare("SELECT status, condition_percent FROM power_generation_units WHERE province_id = 'matanzas' AND unit_code = 'MTZ-G1'")
-    .get() as { status: string; condition_percent: number };
+  const failedGenerator = db.prepare("SELECT id, status, condition_percent FROM power_generation_units WHERE province_id = 'matanzas' AND unit_code = 'MTZ-G1'")
+    .get() as { id: string; status: string; condition_percent: number };
   assert.equal(failedGenerator.status, "maintenance");
   assert.equal(failedGenerator.condition_percent, 65);
 
@@ -2229,7 +2229,7 @@ test("two accounts share server-managed presence, travel and phone charging rule
     (order: { id: string }) => order.id === generatorFailure.json().orderId
   );
   assert.ok(generatorRepairOrder);
-  assert.equal(generatorRepairOrder.generatorUnitId, failedGenerator ? "MTZ-G1" : null);
+  assert.equal(generatorRepairOrder.generatorUnitId, failedGenerator.id);
   assert.equal(generatorRepairOrder.canContribute, true);
 
   const repairGenerator = await request(
