@@ -996,11 +996,13 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
     }
   }
 
-  const available = mode === "manual"
-    ? Boolean(infrastructure.electricity_available)
-    : mode === "rotational"
-      ? Boolean(infrastructure.electricity_available) && !scheduledOutage
-      : Boolean(infrastructure.electricity_available) && circuitSupplyPercent >= (priority <= 2 ? 50 : 80);
+  const circuitEnabled = !circuit || circuit.is_enabled === 1;
+  const available = !circuitEnabled ? false
+    : mode === "manual"
+      ? Boolean(infrastructure.electricity_available)
+      : mode === "rotational"
+        ? !scheduledOutage
+        : circuitSupplyPercent >= (priority <= 2 ? 50 : 80);
 
   return {
     provinceId,
