@@ -409,6 +409,7 @@ app.get("/api/world/telecom", async (request, reply) => {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
+  const nationalMonitor = await getLiveTelecomIndex();
   const { PROVINCES } = await import("./world-data.js");
   const provinces = PROVINCES.map((province) => {
     const observation = getProvinceTelecomObservation(province.id);
@@ -447,6 +448,7 @@ app.get("/api/world/telecom", async (request, reply) => {
       updatedAt: services.updated_at
     },
     provinces,
+    nationalMonitor,
     source: TELECOM_OBSERVATION_SOURCE,
     publishedAt: now()
   };
@@ -477,6 +479,7 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
 });
 
 app.get("/api/world/power", async (request, reply) => {
+  await refreshNationalPowerFeed();
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar la red eléctrica." });
 
@@ -1492,7 +1495,7 @@ async function refreshNationalPowerFeed(force = false) {
       WHERE date NOT IN (SELECT date FROM national_power_observations ORDER BY date DESC LIMIT 90)`).run();
     return { refreshed: true, imported, sourceUpdated: metadataUpdated };
   } catch (error) {
-    requestlessLog("No se pudo actualizar el parte nacional de electricidad", error);
+    console.warn("[CubaDrak] No se pudo actualizar el parte nacional de electricidad:", error);
     return { refreshed: false, reason: error instanceof Error ? error.message : "fetch-failed" };
   }
 }
@@ -1542,7 +1545,7 @@ async function getLiveTelecomIndex(force = false) {
     };
     return liveTelecomIndexCache;
   } catch (error) {
-    requestlessLog("No se pudo actualizar el indicador nacional de Internet", error);
+    console.warn("[CubaDrak] No se pudo actualizar el indicador nacional de Internet:", error);
     return liveTelecomIndexCache;
   }
 }
