@@ -709,6 +709,24 @@ function processMessageOutbox(characterId: string) {
   };
 }
 
+function deliverIncomingMessages(characterId: string) {
+  const travel = refreshTravel(characterId);
+  if (travel.status === "in_transit") return 0;
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(characterId) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return 0;
+  const infrastructure = getLocalityInfrastructure(character.province_id, character.locality_id);
+  if (!infrastructure.mobile_network_available) return 0;
+  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+  const online = db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
+    .get(characterId, cutoff);
+  if (!online) return 0;
+  return db.prepare(`UPDATE player_messages
+    SET delivered_at = COALESCE(delivered_at, ?)
+    WHERE recipient_character_id = ? AND send_status = 'sent' AND delivered_at IS NULL`)
+    .run(now(), characterId).changes;
+}
+
 const LOCAL_ATM_LOCATIONS = [
   { provinceId: "pinar-del-rio", localityId: "pinar-del-rio-ciudad", name: "Cajero Provincial · Pinar del Río" },
   { provinceId: "artemisa", localityId: "artemisa-ciudad", name: "Cajero Provincial · Artemisa" },
