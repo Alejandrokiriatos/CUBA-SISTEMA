@@ -22,6 +22,7 @@ let pendingBusinessExpenseKey = null;
 const pendingBusinessPosKeys = new Map();
 const pendingMarketKeys = new Map();
 let phoneState = null;
+let socialState = null;
 let phoneUnlocked = false;
 let activePhoneApp = null;
 let lastArrivalNotice = "";
@@ -2929,55 +2930,321 @@ async function loadPhone() {
 }
 
 const phoneApps = {
-  calls: {
-    title: "Llamadas",
-    symbol: "☎",
-    description: "Aquí podrás realizar y recibir llamadas dentro del mundo.",
-    info: "El historial, los minutos, los contactos y las condiciones de cobertura se conectarán al servidor en la etapa 5. Esta pantalla no simula llamadas reales."
+  mibarrio: {
+    title: "MiBarrio",
+    symbol: "🏡",
+    description: "Tu red social de amigos del barrio. Añade a tus contactos y conversa con ellos.",
+    info: "MiBarrio es una red social de texto: aquí no se suben fotos ni vídeos. Las amistades se crean desde los ciudadanos guardados en tu agenda."
   },
   contacts: {
-    title: "Contactos",
-    symbol: "♙",
-    description: "Tu agenda social sincronizada con los ciudadanos que agregaste.",
-    info: "La agenda ya está conectada al servidor. Al abrirla verás tus contactos, si están conectados y cuántos mensajes nuevos tienes."
+    title: "Agenda",
+    symbol: "👥",
+    description: "Tus ciudadanos guardados, su estado de conexión y acceso a MiBarrio.",
+    info: "Los contactos de tu agenda son la base para enviar solicitudes de amistad."
   },
   messages: {
-    title: "Mensajes",
-    symbol: "✉",
-    description: "Conversaciones privadas guardadas en el servidor.",
-    info: "Puedes enviar mensajes de hasta 500 caracteres. La entrega y la lectura se confirman en el servidor. Necesitas conexión a la red móvil."
+    title: "TropiChat",
+    symbol: "💬",
+    description: "Mensajes privados entre ciudadanos, sincronizados con el servidor.",
+    info: "Tus conversaciones se guardan en el servidor. Puedes escribir a tus contactos cuando la red móvil esté disponible."
   },
   bank: {
     title: "Banco",
-    symbol: "＄",
+    symbol: "💰",
     description: "Consulta tu dinero y realiza transferencias seguras.",
-    info: "El saldo y los movimientos se guardan en el servidor. Puedes transferir a los ciudadanos de tu agenda; cada operación se procesa una sola vez."
+    info: "El saldo y los movimientos se guardan en el servidor. Puedes transferir a los ciudadanos de tu agenda."
   },
   jobs: {
     title: "Empleo",
-    symbol: "▣",
+    symbol: "🧰",
     description: "Busca vacantes y consulta tus solicitudes en las empresas públicas.",
     info: "Las solicitudes se guardan en el servidor. La aprobación y la incorporación al puesto se reflejan en tu perfil laboral."
   },
   market: {
     title: "Mercado",
-    symbol: "▧",
+    symbol: "🛍️",
     description: "Tiendas, precios y existencias de tu localidad.",
-    info: "Compra productos con tu saldo bancario. Cada compra actualiza las existencias compartidas de la tienda y añade los artículos a tu inventario."
+    info: "Compra productos con tu saldo bancario o efectivo. Las existencias son compartidas por los ciudadanos de la localidad."
   },
   business: {
     title: "Empresa",
-    symbol: "▥",
+    symbol: "🏢",
     description: "Crea y gestiona un negocio con otros ciudadanos.",
     info: "Solicita una licencia, consulta las invitaciones, organiza a tu equipo y aporta capital a la caja empresarial."
   },
   settings: {
     title: "Ajustes",
-    symbol: "⚙",
+    symbol: "⚙️",
     description: "Información y control básico de tu dispositivo.",
     info: ""
   }
 };
+
+function phoneSocialButton(label, tone, onClick, disabled = false) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "phone-social-button " + (tone || "");
+  button.textContent = label;
+  button.disabled = Boolean(disabled);
+  button.addEventListener("click", onClick);
+  return button;
+}
+
+function phoneSocialCard(contact, subtitle, actions = []) {
+  const card = document.createElement("article");
+  card.className = "phone-social-card";
+  const avatar = document.createElement("span");
+  avatar.className = "phone-social-avatar";
+  avatar.textContent = initials(contact.displayName);
+  const copy = document.createElement("div");
+  copy.className = "phone-social-copy";
+  const name = document.createElement("strong");
+  name.textContent = contact.displayName;
+  const state = document.createElement("small");
+  state.textContent = subtitle || (contact.online ? "En línea" : "Desconectado");
+  copy.append(name, state);
+  const buttons = document.createElement("div");
+  buttons.className = "phone-social-actions";
+  actions.forEach((action) => buttons.append(phoneSocialButton(action.label, action.tone, action.onClick, action.disabled)));
+  card.append(avatar, copy, buttons);
+  return card;
+}
+
+async function openPhoneChat(contactId = null) {
+  activePhoneApp = null;
+  renderPhone();
+  setScreen("chat");
+  await loadContacts();
+  if (contactId) await openConversation(contactId);
+}
+
+async function refreshMiBarrio() {
+  try {
+    socialState = await api("/api/social");
+    renderPhoneApp("mibarrio");
+  } catch (error) {
+    const info = $("#phone-app-info");
+    info.replaceChildren();
+    const message = document.createElement("p");
+    message.className = "phone-social-empty";
+    message.textContent = error.message || "No se pudo conectar con MiBarrio.";
+    info.append(message);
+  }
+}
+
+function renderMiBarrio() {
+  const info = $("#phone-app-info");
+  info.replaceChildren();
+  info.className = "app-view-info phone-app-info phone-social-content";
+
+  const banner = document.createElement("div");
+  banner.className = "phone-social-banner";
+  const badge = document.createElement("span");
+  badge.className = "phone-social-badge";
+  badge.textContent = "🏡";
+  const intro = document.createElement("div");
+  const heading = document.createElement("strong");
+  heading.textContent = "Tu gente, tu barrio";
+  const caption = document.createElement("small");
+  caption.textContent = "RED SOCIAL · SOLO TEXTO";
+  intro.append(heading, caption);
+  banner.append(badge, intro);
+  info.append(banner);
+
+  const privacy = document.createElement("div");
+  privacy.className = "phone-social-privacy";
+  privacy.textContent = "🚫 Sin fotos ni vídeos. MiBarrio conecta amistades y abre conversaciones por TropiChat.";
+  info.append(privacy);
+
+  if (!socialState) {
+    const loading = document.createElement("p");
+    loading.className = "phone-social-empty";
+    loading.textContent = "Cargando tus contactos...";
+    info.append(loading);
+    return;
+  }
+
+  const requests = document.createElement("section");
+  requests.className = "phone-social-section";
+  const requestTitle = document.createElement("h4");
+  requestTitle.textContent = "Solicitudes recibidas · " + socialState.incomingRequests.length;
+  requests.append(requestTitle);
+  if (!socialState.incomingRequests.length) {
+    const empty = document.createElement("p");
+    empty.className = "phone-social-muted";
+    empty.textContent = "No tienes solicitudes pendientes.";
+    requests.append(empty);
+  } else {
+    socialState.incomingRequests.forEach((person) => {
+      requests.append(phoneSocialCard(person, "Quiere agregarte a sus amigos", [
+        {
+          label: "Aceptar",
+          tone: "accept",
+          onClick: async () => {
+            try {
+              await api("/api/social/friends/" + encodeURIComponent(person.id) + "/respond", {
+                method: "POST",
+                body: JSON.stringify({ accepted: true })
+              });
+              await refreshMiBarrio();
+            } catch (error) {
+              $("#phone-app-description").textContent = error.message;
+            }
+          }
+        },
+        {
+          label: "Rechazar",
+          tone: "quiet",
+          onClick: async () => {
+            try {
+              await api("/api/social/friends/" + encodeURIComponent(person.id) + "/respond", {
+                method: "POST",
+                body: JSON.stringify({ accepted: false })
+              });
+              await refreshMiBarrio();
+            } catch (error) {
+              $("#phone-app-description").textContent = error.message;
+            }
+          }
+        }
+      ]));
+    });
+  }
+  info.append(requests);
+
+  const friendsSection = document.createElement("section");
+  friendsSection.className = "phone-social-section";
+  const friendsTitle = document.createElement("h4");
+  friendsTitle.textContent = "Mis amigos · " + socialState.friends.length;
+  friendsSection.append(friendsTitle);
+  if (!socialState.friends.length) {
+    const empty = document.createElement("p");
+    empty.className = "phone-social-muted";
+    empty.textContent = "Todavía no tienes amigos en MiBarrio. Invita a alguien de tu agenda.";
+    friendsSection.append(empty);
+  } else {
+    socialState.friends.forEach((person) => {
+      friendsSection.append(phoneSocialCard(person, person.online ? "Amigo · En línea" : "Amigo · Desconectado", [
+        { label: "Chatear", tone: "main", onClick: () => openPhoneChat(person.id) }
+      ]));
+    });
+  }
+  info.append(friendsSection);
+
+  const contactsSection = document.createElement("section");
+  contactsSection.className = "phone-social-section";
+  const contactsTitle = document.createElement("h4");
+  contactsTitle.textContent = "Desde tu agenda · " + socialState.contacts.length;
+  const contactsNote = document.createElement("p");
+  contactsNote.className = "phone-social-muted";
+  contactsNote.textContent = "Solo aparecen ciudadanos que ya guardaste en Contactos.";
+  contactsSection.append(contactsTitle, contactsNote);
+  const suggestions = socialState.contacts.filter((person) => !person.isFriend && !person.requestReceived);
+  if (!suggestions.length && !socialState.contacts.length) {
+    const empty = document.createElement("p");
+    empty.className = "phone-social-empty";
+    empty.textContent = "Tu agenda está vacía. Conoce ciudadanos y agrégalos a tus contactos para encontrarlos aquí.";
+    contactsSection.append(empty);
+  } else if (!suggestions.length && socialState.contacts.length) {
+    const empty = document.createElement("p");
+    empty.className = "phone-social-muted";
+    empty.textContent = "Ya revisaste todas las personas de tu agenda.";
+    contactsSection.append(empty);
+  }
+  suggestions.forEach((person) => {
+    const label = person.requestSent ? "Solicitud enviada" : "Añadir amigo";
+    contactsSection.append(phoneSocialCard(person, person.online ? "Contacto · En línea" : "Contacto guardado", [
+      {
+        label,
+        tone: person.requestSent ? "quiet" : "main",
+        disabled: person.requestSent,
+        onClick: async () => {
+          try {
+            await api("/api/social/friends", {
+              method: "POST",
+              body: JSON.stringify({ friendCharacterId: person.id })
+            });
+            await refreshMiBarrio();
+          } catch (error) {
+            $("#phone-app-description").textContent = error.message;
+          }
+        }
+      },
+      { label: "Chat", tone: "quiet", onClick: () => openPhoneChat(person.id) }
+    ]));
+  });
+  info.append(contactsSection);
+
+  const footer = document.createElement("p");
+  footer.className = "phone-social-footnote";
+  footer.textContent = "MiBarrio no necesita subir imágenes: tus amistades y conversaciones se guardan en el servidor.";
+  info.append(footer);
+}
+
+async function renderTropiChat() {
+  const info = $("#phone-app-info");
+  info.replaceChildren();
+  info.className = "app-view-info phone-app-info phone-social-content";
+  const banner = document.createElement("div");
+  banner.className = "phone-social-banner tropichat-banner";
+  const badge = document.createElement("span");
+  badge.className = "phone-social-badge";
+  badge.textContent = "💬";
+  const intro = document.createElement("div");
+  const heading = document.createElement("strong");
+  heading.textContent = "TropiChat";
+  const caption = document.createElement("small");
+  caption.textContent = "MENSAJES PRIVADOS";
+  intro.append(heading, caption);
+  banner.append(badge, intro);
+  info.append(banner);
+
+  if (!contacts.length) {
+    const empty = document.createElement("p");
+    empty.className = "phone-social-empty";
+    empty.textContent = "No tienes conversaciones todavía. Guarda primero a otros ciudadanos en tu agenda.";
+    info.append(empty);
+  } else {
+    contacts.forEach((person) => {
+      const row = phoneSocialCard(person, person.online ? "Disponible ahora" : "Desconectado", [
+        { label: "Abrir chat", tone: "main", onClick: () => openPhoneChat(person.id) }
+      ]);
+      if (person.unreadCount > 0) {
+        const badgeCount = document.createElement("span");
+        badgeCount.className = "phone-social-unread";
+        badgeCount.textContent = person.unreadCount > 99 ? "99+" : String(person.unreadCount);
+        row.append(badgeCount);
+      }
+      info.append(row);
+    });
+  }
+  const action = phoneSocialButton("Abrir todas las conversaciones", "accept", () => openPhoneChat());
+  action.classList.add("phone-social-wide");
+  info.append(action);
+}
+
+function renderPhoneAgenda() {
+  const info = $("#phone-app-info");
+  info.replaceChildren();
+  info.className = "app-view-info phone-app-info phone-social-content";
+  const heading = document.createElement("div");
+  heading.className = "phone-social-banner";
+  heading.innerHTML = '<span class="phone-social-badge">👥</span><div><strong>Tu agenda</strong><small>CIUDADANOS GUARDADOS</small></div>';
+  info.append(heading);
+  if (!contacts.length) {
+    const empty = document.createElement("p");
+    empty.className = "phone-social-empty";
+    empty.textContent = "Aún no tienes contactos guardados. Conoce ciudadanos en tu localidad para agregarlos.";
+    info.append(empty);
+    return;
+  }
+  contacts.forEach((person) => {
+    info.append(phoneSocialCard(person, person.online ? "En línea" : "Desconectado", [
+      { label: "Chatear", tone: "main", onClick: () => openPhoneChat(person.id) },
+      { label: "MiBarrio", tone: "quiet", onClick: () => { activePhoneApp = "mibarrio"; renderPhoneApp("mibarrio"); } }
+    ]));
+  });
+}
 
 function renderPhoneApp(name) {
   const app = phoneApps[name];
@@ -2985,17 +3252,34 @@ function renderPhoneApp(name) {
   $("#phone-app-symbol").textContent = app.symbol;
   $("#phone-app-title").textContent = app.title;
   $("#phone-app-description").textContent = app.description;
-  $("#phone-app-info").textContent = name === "settings"
-    ? "Modelo: " + phoneState.model.name + "\nBatería: " + Math.round(phoneState.batteryPercent) + "%\nEstado: " + (phoneState.poweredOn ? "encendido" : "apagado") + "\nLa energía y la cobertura serán sistemas independientes."
-    : app.info;
-  $("#phone-app-launch-chat").classList.toggle("hidden", !["contacts", "messages", "bank", "jobs", "market", "business"].includes(name));
+  const info = $("#phone-app-info");
+  info.replaceChildren();
+  info.className = "app-view-info";
+  if (name === "settings") {
+    info.textContent = "Modelo: " + phoneState.model.name + "\nBatería: " + Math.round(phoneState.batteryPercent) + "%\nEstado: " + (phoneState.poweredOn ? "encendido" : "apagado") + "\nLa energía y la cobertura son sistemas independientes.";
+  } else if (name === "mibarrio") {
+    info.className = "app-view-info phone-app-info phone-social-content";
+    info.textContent = "Cargando MiBarrio...";
+    refreshMiBarrio();
+  } else if (name === "messages") {
+    info.className = "app-view-info phone-app-info phone-social-content";
+    info.textContent = "Cargando TropiChat...";
+    renderTropiChat();
+  } else if (name === "contacts") {
+    info.className = "app-view-info phone-app-info phone-social-content";
+    renderPhoneAgenda();
+  } else {
+    info.textContent = app.info;
+  }
+  const externalApps = ["contacts", "messages", "bank", "jobs", "market", "business"];
+  $("#phone-app-launch-chat").classList.toggle("hidden", !externalApps.includes(name));
   $("#phone-app-launch-chat").textContent = name === "contacts"
-    ? "Abrir agenda de contactos"
-    : name === "bank" ? "Abrir banco"
-      : name === "jobs" ? "Abrir empleo"
-        : name === "market" ? "Abrir mercado"
-          : name === "business" ? "Abrir empresa"
-            : "Abrir mensajes";
+    ? "Ver amigos en MiBarrio"
+    : name === "messages" ? "Abrir TropiChat"
+      : name === "bank" ? "Abrir banco"
+        : name === "jobs" ? "Abrir empleo"
+          : name === "market" ? "Abrir mercado"
+            : "Abrir empresa";
   $("#phone-app-power").classList.toggle("hidden", name !== "settings");
   $("#phone-app-power").textContent = phoneState.poweredOn ? "Apagar teléfono" : "Encender teléfono";
   $("#phone-app-screen").classList.remove("hidden");
@@ -3024,6 +3308,15 @@ $("#phone-app-back").addEventListener("click", () => {
 });
 
 $("#phone-app-launch-chat").addEventListener("click", () => {
+  if (activePhoneApp === "contacts") {
+    activePhoneApp = "mibarrio";
+    renderPhoneApp("mibarrio");
+    return;
+  }
+  if (activePhoneApp === "messages") {
+    openPhoneChat();
+    return;
+  }
   const targetScreen = activePhoneApp === "bank" ? "inventory"
     : activePhoneApp === "jobs" ? "jobs"
       : activePhoneApp === "market" ? "market"
