@@ -1411,12 +1411,29 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
     const elapsedMinutes = Math.max(0, (Date.now() - cycleStarted) / 60_000);
     const phase = ((elapsedMinutes + circuit.rotation_offset_minutes) % cycleMinutes + cycleMinutes) % cycleMinutes;
     scheduledOutage = phase < outageMinutes;
-    circuitSupplyPercent = scheduledOutage ? 0 : 100;
+
+    // Rotation controls when a feeder may receive power; generation and
+    // emergency backup still limit how much of its demand can be supplied.
+    const circuitDemandTotal = db.prepare(`SELECT COALESCE(SUM(demand_kw), 0) AS total
+      FROM locality_power_circuits WHERE province_id = ? AND is_enabled = 1`)
+      .get(provinceId) as { total: number };
+    const distributionDemandKw = provinceDemandKw > 0
+      ? provinceDemandKw : circuitDemandTotal.total;
+    const allocatedGenerationKw = distributionDemandKw > 0 && demandKw > 0
+      ? availableGenerationKw * (demandKw / distributionDemandKw)
+      : availableGenerationKw;
+    const suppliedKw = Math.min(demandKw, allocatedGenerationKw + backupPowerKw);
+    circuitSupplyPercent = scheduledOutage ? 0
+      : demandKw <= 0 ? 100
+        : Math.max(0, Math.min(100, Math.round(suppliedKw / demandKw * 100)));
+
     const remainingMinutes = scheduledOutage ? outageMinutes - phase : cycleMinutes - phase;
     estimatedNextChangeAt = new Date(Date.now() + Math.max(0, remainingMinutes) * 60_000).toISOString();
     outageReason = scheduledOutage
       ? "Corte rotativo programado del circuito " + circuitCode + "."
-      : "Servicio activo según el calendario rotativo del circuito " + circuitCode + ".";
+      : circuitSupplyPercent >= 80
+        ? "Servicio activo según el calendario rotativo del circuito " + circuitCode + "."
+        : "Generación insuficiente para cubrir la demanda del circuito " + circuitCode + ".";
   } else if (mode === "managed" && circuit) {
     const circuits = db.prepare(`SELECT locality_id, circuit_code, priority, demand_kw, backup_power_kw
       FROM locality_power_circuits
@@ -1456,7 +1473,7 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
     : mode === "manual"
       ? Boolean(infrastructure.electricity_available)
       : mode === "rotational"
-        ? !scheduledOutage
+        ? !scheduledOutage && circuitSupplyPercent >= (priority <= 2 ? 50 : 80)
         : circuitSupplyPercent >= (priority <= 2 ? 50 : 80);
 
   return {
