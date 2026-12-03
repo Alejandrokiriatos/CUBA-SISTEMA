@@ -917,7 +917,7 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
       notes: grid.notes
     } : null,
     circuits: circuits.map((circuit) => {
-      const snapshot = getPowerGridSnapshot(provinceId, circuit.locality_id);
+      const snapshot = syncLocalityPowerState(provinceId, circuit.locality_id);
       return {
         localityId: circuit.locality_id,
         localityName: province.localities.find((locality) => locality.id === circuit.locality_id)?.name ?? circuit.locality_id,
