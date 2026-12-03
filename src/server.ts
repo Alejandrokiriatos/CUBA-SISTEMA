@@ -1421,7 +1421,8 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
   const telecomOperation = calculatePublicEnterpriseOperation("telecomunicaciones", {
     electricityAvailable: Boolean(infrastructure.electricity_available),
     mobileNetworkAvailable: available,
-    networkQualityScore: baseQualityScore
+    networkQualityScore: baseQualityScore,
+    resources: getPublicEnterpriseResourceState("telecomunicaciones", provinceId, localityId)
   });
   // A weakened public telecom operator adds congestion on top of measured provincial speed.
   const telecomEfficiencyFactor = telecomOperation
@@ -1463,7 +1464,8 @@ function getPublicServiceRepairWorkRequirement(
   const operation = calculatePublicEnterpriseOperation(companyId, {
     electricityAvailable: Boolean(infrastructure.electricity_available),
     mobileNetworkAvailable: Boolean(infrastructure.mobile_network_available),
-    networkQualityScore: network.qualityScore
+    networkQualityScore: network.qualityScore,
+    resources: getPublicEnterpriseResourceState(companyId, provinceId, localityId)
   });
   const capacity = operation?.operatingPercent ?? 100;
   return 3 + (capacity < 70 ? 1 : 0) + (capacity < 45 ? 1 : 0);
