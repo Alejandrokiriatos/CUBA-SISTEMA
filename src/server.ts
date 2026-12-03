@@ -885,6 +885,210 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
   };
 }
 
+type ProvincePowerGridRow = {
+  province_id: string;
+  default_mode: "manual" | "rotational" | "managed";
+  available_generation_kw: number;
+  total_demand_kw: number;
+  rotation_cycle_minutes: number;
+  rotation_outage_minutes: number;
+  cycle_started_at: string;
+  updated_at: string;
+  notes: string;
+};
+
+type LocalityPowerCircuitRow = {
+  province_id: string;
+  locality_id: string;
+  circuit_code: string;
+  mode: "inherit" | "manual" | "rotational" | "managed";
+  priority: number;
+  demand_kw: number;
+  backup_power_kw: number;
+  rotation_offset_minutes: number;
+  is_enabled: number;
+  updated_at: string;
+};
+
+function getPowerGridSnapshot(provinceId: string, localityId: string) {
+  const infrastructure = getLocalityInfrastructure(provinceId, localityId);
+  const grid = db.prepare("SELECT * FROM province_power_grid WHERE province_id = ?")
+    .get(provinceId) as ProvincePowerGridRow | undefined;
+  const circuit = db.prepare("SELECT * FROM locality_power_circuits WHERE province_id = ? AND locality_id = ?")
+    .get(provinceId, localityId) as LocalityPowerCircuitRow | undefined;
+  const units = db.prepare(`SELECT id, unit_code, name, generation_type, capacity_kw,
+      available_percent, fuel_percent, condition_percent, status
+    FROM power_generation_units WHERE province_id = ? ORDER BY name COLLATE NOCASE`)
+    .all(provinceId) as {
+      id: string; unit_code: string; name: string; generation_type: string;
+      capacity_kw: number; available_percent: number; fuel_percent: number;
+      condition_percent: number; status: string;
+    }[];
+
+  const generatorOutputKw = units.reduce((sum, unit) => {
+    if (unit.status !== "online") return sum;
+    return sum + unit.capacity_kw * (unit.available_percent / 100)
+      * (unit.fuel_percent / 100) * (unit.condition_percent / 100);
+  }, 0);
+  const configured = Boolean(grid || circuit || units.length);
+  const mode = circuit && circuit.mode !== "inherit"
+    ? circuit.mode
+    : grid?.default_mode ?? "manual";
+  const availableGenerationKw = units.length ? generatorOutputKw : (grid?.available_generation_kw ?? 0);
+  const provinceDemandKw = grid?.total_demand_kw ?? 0;
+
+  let circuitSupplyPercent = infrastructure.electricity_available ? 100 : 0;
+  let scheduledOutage = false;
+  let outageReason = infrastructure.outage_reason;
+  let estimatedNextChangeAt: string | null = null;
+  let demandKw = circuit?.demand_kw ?? 0;
+  let backupPowerKw = circuit?.backup_power_kw ?? 0;
+  let priority = circuit?.priority ?? 3;
+  let circuitCode = circuit?.circuit_code ?? "SIN CIRCUITO ASIGNADO";
+
+  if (circuit?.is_enabled === 0) {
+    circuitSupplyPercent = 0;
+    outageReason = "Circuito deshabilitado por administración.";
+  } else if (mode === "rotational" && circuit && (grid || circuit)) {
+    const cycleMinutes = grid?.rotation_cycle_minutes ?? 120;
+    const outageMinutes = Math.min(cycleMinutes, grid?.rotation_outage_minutes ?? 0);
+    const cycleStarted = new Date(grid?.cycle_started_at ?? circuit.updated_at).getTime();
+    const elapsedMinutes = Math.max(0, (Date.now() - cycleStarted) / 60_000);
+    const phase = ((elapsedMinutes + circuit.rotation_offset_minutes) % cycleMinutes + cycleMinutes) % cycleMinutes;
+    scheduledOutage = phase < outageMinutes;
+    circuitSupplyPercent = scheduledOutage ? 0 : 100;
+    const remainingMinutes = scheduledOutage ? outageMinutes - phase : cycleMinutes - phase;
+    estimatedNextChangeAt = new Date(Date.now() + Math.max(0, remainingMinutes) * 60_000).toISOString();
+    outageReason = scheduledOutage
+      ? "Corte rotativo programado del circuito " + circuitCode + "."
+      : "Servicio activo según el calendario rotativo del circuito " + circuitCode + ".";
+  } else if (mode === "managed" && circuit) {
+    const circuits = db.prepare(`SELECT locality_id, circuit_code, priority, demand_kw, backup_power_kw
+      FROM locality_power_circuits
+      WHERE province_id = ? AND is_enabled = 1
+      ORDER BY priority ASC, locality_id ASC`)
+      .all(provinceId) as {
+        locality_id: string; circuit_code: string; priority: number;
+        demand_kw: number; backup_power_kw: number;
+      }[];
+    let remainingGenerationKw = availableGenerationKw;
+    let totalCircuitDemandKw = 0;
+    let currentSupplyPercent = 0;
+    for (const entry of circuits) {
+      totalCircuitDemandKw += entry.demand_kw;
+      const gridAllocation = Math.min(entry.demand_kw, Math.max(0, remainingGenerationKw));
+      remainingGenerationKw = Math.max(0, remainingGenerationKw - gridAllocation);
+      const suppliedKw = Math.min(entry.demand_kw, gridAllocation + entry.backup_power_kw);
+      const suppliedPercent = entry.demand_kw <= 0 ? 100 : Math.round(suppliedKw / entry.demand_kw * 100);
+      if (entry.locality_id === localityId) currentSupplyPercent = suppliedPercent;
+    }
+    if (circuits.length === 0) {
+      currentSupplyPercent = infrastructure.electricity_available ? 100 : 0;
+    }
+    circuitSupplyPercent = currentSupplyPercent;
+    outageReason = circuitSupplyPercent >= 80
+      ? "El despacho provincial cubre la demanda asignada a este circuito."
+      : "Generación insuficiente: el despacho prioriza circuitos esenciales de la provincia.";
+    if (grid && grid.total_demand_kw > 0) {
+      demandKw = circuit.demand_kw;
+    } else {
+      demandKw = circuit.demand_kw || totalCircuitDemandKw;
+    }
+  }
+
+  const available = mode === "manual"
+    ? Boolean(infrastructure.electricity_available)
+    : mode === "rotational"
+      ? Boolean(infrastructure.electricity_available) && !scheduledOutage
+      : Boolean(infrastructure.electricity_available) && circuitSupplyPercent >= (priority <= 2 ? 50 : 80);
+
+  return {
+    provinceId,
+    localityId,
+    configured,
+    mode,
+    circuitCode,
+    priority,
+    electricityAvailable: available,
+    scheduledOutage,
+    supplyPercent: Math.max(0, Math.min(100, circuitSupplyPercent)),
+    demandKw,
+    backupPowerKw,
+    availableGenerationKw,
+    totalDemandKw: provinceDemandKw,
+    rotationCycleMinutes: grid?.rotation_cycle_minutes ?? null,
+    rotationOutageMinutes: grid?.rotation_outage_minutes ?? null,
+    estimatedNextChangeAt,
+    outageReason: available ? "" : (outageReason || "Suministro eléctrico interrumpido."),
+    generationUnits: units.map((unit) => ({
+      id: unit.id,
+      code: unit.unit_code,
+      name: unit.name,
+      type: unit.generation_type,
+      capacityKw: unit.capacity_kw,
+      availablePercent: unit.available_percent,
+      fuelPercent: unit.fuel_percent,
+      conditionPercent: unit.condition_percent,
+      status: unit.status
+    })),
+    updatedAt: infrastructure.updated_at
+  };
+}
+
+function syncLocalityPowerState(provinceId: string, localityId: string) {
+  const current = getLocalityInfrastructure(provinceId, localityId);
+  const snapshot = getPowerGridSnapshot(provinceId, localityId);
+  if (!snapshot.configured || snapshot.mode === "manual") return snapshot;
+
+  const previousAvailable = Boolean(current.electricity_available);
+  const nextAvailable = snapshot.electricityAvailable;
+  if (previousAvailable === nextAvailable) return snapshot;
+
+  const timestamp = now();
+  const reason = nextAvailable ? "" : snapshot.outageReason;
+  if (!nextAvailable) {
+    const chargers = db.prepare(`SELECT pc.character_id FROM player_phone_charging pc
+      JOIN characters c ON c.id = pc.character_id
+      WHERE c.province_id = ? AND c.locality_id = ? AND pc.is_charging = 1`)
+      .all(provinceId, localityId) as { character_id: string }[];
+    for (const charger of chargers) updatePhoneBattery(charger.character_id);
+    for (const charger of chargers) {
+      db.prepare("UPDATE player_phone_charging SET is_charging = 0, updated_at = ? WHERE character_id = ?")
+        .run(timestamp, charger.character_id);
+    }
+  }
+
+  db.prepare(`UPDATE locality_infrastructure SET electricity_available = ?, outage_reason = ?, updated_at = ?
+    WHERE province_id = ? AND locality_id = ?`)
+    .run(nextAvailable ? 1 : 0, reason, timestamp, provinceId, localityId);
+
+  if (previousAvailable && !nextAvailable) {
+    db.prepare(`INSERT INTO locality_service_incidents
+      (id, province_id, locality_id, service_type, title, description, required_work, completed_work, status, created_at)
+      VALUES (?, ?, ?, 'electricity', ?, ?, 3, 0, 'open', ?)`)
+      .run(randomUUID(), provinceId, localityId, "Corte eléctrico programado o despacho limitado", reason, timestamp);
+    notifyLocalityCharacters(provinceId, localityId, "electricity", "outage", reason, timestamp);
+  } else if (!previousAvailable && nextAvailable) {
+    db.prepare(`UPDATE locality_service_incidents
+      SET status = 'resolved', resolved_at = ?
+      WHERE province_id = ? AND locality_id = ? AND service_type = 'electricity' AND status = 'open'`)
+      .run(timestamp, provinceId, localityId);
+    notifyLocalityCharacters(provinceId, localityId, "electricity", "restored", "", timestamp);
+  }
+
+  db.prepare(`INSERT INTO power_grid_events
+    (id, province_id, locality_id, circuit_code, previous_available,
+      current_available, mode, reason, source, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(
+      randomUUID(), provinceId, localityId, snapshot.circuitCode,
+      previousAvailable ? 1 : 0, nextAvailable ? 1 : 0,
+      snapshot.mode, reason, snapshot.mode === "rotational" ? "schedule" : "dispatch", timestamp
+    );
+  syncPublicEnterpriseOperations(provinceId, localityId);
+  return { ...snapshot, updatedAt: timestamp, outageReason: reason };
+}
+
 function syncPublicEnterpriseOperations(provinceId: string, localityId: string) {
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const network = getTelecomQualitySnapshot(provinceId, localityId);
