@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { advanceWaterNetwork } from "../src/water-system.js";
+import { advanceWaterNetwork, calculateWaterSectorState } from "../src/water-system.js";
 
 const base = {
   storageCapacityM3: 100,
@@ -83,4 +83,42 @@ test("invalid values cannot create water or negative reservoir volume", () => {
   assert.equal(result.producedM3, 0);
   assert.equal(result.deliveredM3, 0);
   assert.equal(result.waterAvailable, false);
+});
+
+
+test("a neighborhood valve can isolate a sector while another sector remains supplied", () => {
+  const closed = calculateWaterSectorState({
+    localityWaterAvailable: true,
+    localityPressurePercent: 90,
+    localityCoveragePercent: 100,
+    pipeConditionPercent: 100,
+    valveOpen: false
+  });
+  assert.equal(closed.waterAvailable, false);
+  assert.equal(closed.waterPressurePercent, 0);
+  assert.equal(closed.status, "outage");
+
+  const damaged = calculateWaterSectorState({
+    localityWaterAvailable: true,
+    localityPressurePercent: 90,
+    localityCoveragePercent: 100,
+    pipeConditionPercent: 40,
+    valveOpen: true
+  });
+  assert.equal(damaged.waterAvailable, true);
+  assert.equal(damaged.waterPressurePercent, 36);
+  assert.equal(damaged.supplyCoveragePercent, 40);
+  assert.equal(damaged.status, "low_pressure");
+});
+
+test("sector faults cannot create water when the locality main network is down", () => {
+  const state = calculateWaterSectorState({
+    localityWaterAvailable: false,
+    localityPressurePercent: 100,
+    localityCoveragePercent: 100,
+    pipeConditionPercent: 100,
+    valveOpen: true
+  });
+  assert.equal(state.waterAvailable, false);
+  assert.equal(state.status, "outage");
 });
