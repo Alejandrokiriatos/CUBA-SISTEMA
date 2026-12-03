@@ -938,7 +938,8 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
           name: company.name,
           operatingPercent: company.operation?.operatingPercent ?? null,
           statusLabel: company.operation?.statusLabel ?? "Sin datos",
-          activeRestrictions: company.operation?.activeRestrictions ?? []
+          activeRestrictions: company.operation?.activeRestrictions ?? [],
+          resources: company.resources
         }))
       };
     }),
@@ -1955,6 +1956,39 @@ function getPublicEnterpriseOperation(companyId: string, provinceId: string, loc
     .find((company) => company.id === companyId)?.operation ?? null;
 }
 
+type PublicEnterpriseResourceState = {
+  staffingCoveragePercent: number;
+  fuelReservePercent: number;
+  sparePartsPercent: number;
+  equipmentConditionPercent: number;
+  notes: string;
+  updatedAt: string | null;
+};
+
+function getPublicEnterpriseResourceState(
+  companyId: string,
+  provinceId: string,
+  localityId: string
+): PublicEnterpriseResourceState {
+  const row = db.prepare(`SELECT staffing_coverage_percent, fuel_reserve_percent,
+      spare_parts_percent, equipment_condition_percent, notes, updated_at
+    FROM public_enterprise_resource_controls
+    WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+    .get(companyId, provinceId, localityId) as {
+      staffing_coverage_percent: number; fuel_reserve_percent: number;
+      spare_parts_percent: number; equipment_condition_percent: number;
+      notes: string; updated_at: string;
+    } | undefined;
+  return {
+    staffingCoveragePercent: row?.staffing_coverage_percent ?? 100,
+    fuelReservePercent: row?.fuel_reserve_percent ?? 100,
+    sparePartsPercent: row?.spare_parts_percent ?? 100,
+    equipmentConditionPercent: row?.equipment_condition_percent ?? 100,
+    notes: row?.notes ?? "",
+    updatedAt: row?.updated_at ?? null
+  };
+}
+
 function syncPublicEnterpriseOperations(provinceId: string, localityId: string) {
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const network = getTelecomQualitySnapshot(provinceId, localityId);
@@ -1972,8 +2006,12 @@ function syncPublicEnterpriseOperations(provinceId: string, localityId: string) 
   };
 
   return PUBLIC_COMPANIES.map((company) => {
-    const operation = calculatePublicEnterpriseOperation(company.id, operationServices);
-    if (!operation) return { ...company, operation: null };
+    const resources = getPublicEnterpriseResourceState(company.id, provinceId, localityId);
+    const operation = calculatePublicEnterpriseOperation(company.id, {
+      ...operationServices,
+      resources
+    });
+    if (!operation) return { ...company, operation: null, resources };
 
     const previous = db.prepare(`SELECT operating_percent, status
       FROM public_enterprise_operations
@@ -2025,8 +2063,18 @@ function syncPublicEnterpriseOperations(provinceId: string, localityId: string) 
         statusLabel: operation.statusLabel,
         impactSummary: operation.impactSummary,
         activeRestrictions: operation.activeRestrictions,
+        resourceFactor: operation.resourceFactor,
+        resources: {
+          staffingCoveragePercent: operation.resources.staffingCoveragePercent,
+          fuelReservePercent: operation.resources.fuelReservePercent,
+          sparePartsPercent: operation.resources.sparePartsPercent,
+          equipmentConditionPercent: operation.resources.equipmentConditionPercent,
+          notes: resources.notes,
+          updatedAt: resources.updatedAt
+        },
         updatedAt: timestamp
-      }
+      },
+      resources
     };
   });
 }
