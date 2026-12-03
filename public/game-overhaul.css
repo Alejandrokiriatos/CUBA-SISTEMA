@@ -533,3 +533,5 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
 /* Use the dedicated illustrated phone wallpaper inside the virtual device. */
 .device-lock,.device-off{background:linear-gradient(180deg,#122c4a22,#10244c44),url('/images/phone-wallpaper.svg') center/cover}
 .device-home{background:linear-gradient(180deg,#10305c36,#111e4e9e),url('/images/phone-wallpaper.svg') center/cover}
+
+.app-icon img{display:block;width:100%;height:100%;object-fit:cover;border-radius:inherit}
