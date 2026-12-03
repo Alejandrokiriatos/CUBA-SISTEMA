@@ -33,6 +33,78 @@ export const PROVINCE_TELECOM_OBSERVATIONS: ProvinceTelecomObservation[] = [
   { provinceId: "isla-de-la-juventud", downloadMbps: 0.4, uploadMbps: 0.3, latencyMs: 428, sampleCount: 26 }
 ];
 
+const PROVINCE_TELECOM_PAGE_NAMES: Record<string, string[]> = {
+  "pinar-del-rio": ["Pinar del Rio"],
+  artemisa: ["Artemisa"],
+  "la-habana": ["Havana", "La Habana"],
+  mayabeque: ["Mayabeque"],
+  matanzas: ["Matanzas"],
+  cienfuegos: ["Cienfuegos"],
+  "villa-clara": ["Villa Clara"],
+  "sancti-spiritus": ["Sancti Spiritus"],
+  "ciego-de-avila": ["Ciego de Avila"],
+  camaguey: ["Camaguey"],
+  "las-tunas": ["Las Tunas"],
+  holguin: ["Holguin"],
+  granma: ["Granma"],
+  "santiago-de-cuba": ["Santiago de Cuba"],
+  guantanamo: ["Guantanamo"],
+  "isla-de-la-juventud": ["Isle of Youth", "Isla de la Juventud"]
+};
+
+/**
+ * Parse the province ranking published by Cuba Internet Monitor's 168-hour
+ * report. The page does not disclose an exact measurement timestamp; this
+ * parser deliberately does not invent one from the time the page is fetched.
+ */
+export function parseProvinceTelecomPage(html: string): ProvinceTelecomObservation[] {
+  const plain = html
+    .replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
+    .replace(/<style[\\s\\S]*?<\\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;|&#160;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\\s+/g, " ")
+    .normalize("NFD")
+    .replace(/\\p{Diacritic}/gu, "");
+  const sectionStart = plain.toLowerCase().indexOf("province ranking");
+  if (sectionStart < 0) return [];
+  const section = plain.slice(sectionStart, plain.toLowerCase().indexOf("what do these speeds represent", sectionStart) > -1
+    ? plain.toLowerCase().indexOf("what do these speeds represent", sectionStart)
+    : undefined);
+
+  const observations: ProvinceTelecomObservation[] = [];
+  for (const [provinceId, aliases] of Object.entries(PROVINCE_TELECOM_PAGE_NAMES)) {
+    let found: RegExpMatchArray | null = null;
+    for (const alias of aliases) {
+      const escaped = alias.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\export const TELECOM_OBSERVATION_SOURCE = {");
+      const expression = new RegExp(
+        "(?:#\\s*\\d+\\s*)?" + escaped
+        + "\\s+([0-9]+(?:[.,][0-9]+)?)\\s*Mbps"
+        + "\\s+Upload\\s+([0-9]+(?:[.,][0-9]+)?)"
+        + "\\s*[·•]\\s*([0-9]+)\\s*ms"
+        + "\\s*[·•]\\s*([0-9]+)\\s*tests",
+        "i"
+      );
+      found = section.match(expression);
+      if (found) break;
+    }
+    if (!found) continue;
+    const downloadMbps = Number(found[1].replace(",", "."));
+    const uploadMbps = Number(found[2].replace(",", "."));
+    const latencyMs = Number(found[3]);
+    const sampleCount = Number(found[4]);
+    if (!Number.isFinite(downloadMbps) || downloadMbps <= 0 || downloadMbps > 1000
+      || !Number.isFinite(uploadMbps) || uploadMbps < 0 || uploadMbps > 1000
+      || !Number.isSafeInteger(latencyMs) || latencyMs < 0 || latencyMs > 100_000
+      || !Number.isSafeInteger(sampleCount) || sampleCount < 1 || sampleCount > 1_000_000) continue;
+    observations.push({ provinceId, downloadMbps, uploadMbps, latencyMs, sampleCount });
+  }
+  return observations;
+}
+
 export const TELECOM_OBSERVATION_SOURCE = {
   name: "Cuba Internet Monitor / CubaPK (resumen provincial)",
   url: "https://passionvaradero.com/en/internet-speed-cuba-by-province/",
