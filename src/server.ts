@@ -227,6 +227,7 @@ app.get("/api/housing", async (request, reply) => {
   syncLocalityPowerState(home.province_id, home.locality_id);
   const power = getLocalityInfrastructure(home.province_id, home.locality_id);
   const water = getLocalityWaterSnapshot(home.province_id, home.locality_id);
+  const householdWaterMeter = settleHouseholdWaterMeter(session.character.id, water);
   const currentPlace = findLocality(character.province_id, character.locality_id);
   const charger = updatePhoneBattery(session.character.id);
   const history = db.prepare(`SELECT from_province_id, from_locality_id, from_address,
@@ -282,6 +283,7 @@ app.get("/api/housing", async (request, reply) => {
         pressurePercent: water.waterPressurePercent,
         supplyCoveragePercent: water.supplyCoveragePercent,
         storedVolumeM3: water.storedVolumeM3,
+        householdMeter: householdWaterMeter,
         updatedAt: water.updatedAt
       },
       outageReason: power.outage_reason,
@@ -2223,6 +2225,7 @@ app.get("/api/world/water", async (request, reply) => {
   const residence = db.prepare("SELECT water_connected FROM housing_residences WHERE character_id = ?")
     .get(session.character.id) as { water_connected: number } | undefined;
   const network = getLocalityWaterSnapshot(character.province_id, character.locality_id);
+  const householdMeter = settleHouseholdWaterMeter(session.character.id, network);
   const residenceConnected = Boolean(residence?.water_connected);
   return {
     location: {
@@ -2235,6 +2238,7 @@ app.get("/api/world/water", async (request, reply) => {
     residenceConnected,
     waterAvailable: network.configured ? Boolean(network.waterAvailable) && residenceConnected : null,
     network,
+    householdMeter,
     updatedAt: now()
   };
 });
@@ -2446,6 +2450,103 @@ function getLocalityWaterSnapshot(provinceId: string, localityId: string) {
       reason: event.reason,
       createdAt: event.created_at
     }))
+  };
+}
+
+type HouseholdWaterMeterRow = {
+  residence_id: string;
+  character_id: string;
+  daily_allocation_m3: number;
+  cumulative_consumption_m3: number;
+  last_reading_at: string;
+  water_connected: number;
+};
+
+function settleHouseholdWaterMeter(
+  characterId: string,
+  network: ReturnType<typeof getLocalityWaterSnapshot>
+) {
+  const residence = db.prepare(`SELECT r.id AS residence_id, r.character_id, r.water_connected,
+      r.province_id, r.locality_id,
+      m.daily_allocation_m3, m.cumulative_consumption_m3, m.last_reading_at
+    FROM housing_residences r
+    LEFT JOIN housing_water_meters m ON m.residence_id = r.id
+    WHERE r.character_id = ?`)
+    .get(characterId) as (HouseholdWaterMeterRow & {
+      province_id: string;
+      locality_id: string;
+      daily_allocation_m3: number | null;
+      cumulative_consumption_m3: number | null;
+      last_reading_at: string | null;
+    }) | undefined;
+  if (!residence) return null;
+
+  const timestamp = now();
+  if (residence.daily_allocation_m3 === null || residence.cumulative_consumption_m3 === null
+    || residence.last_reading_at === null) {
+    db.prepare(`INSERT OR IGNORE INTO housing_water_meters
+      (residence_id, character_id, daily_allocation_m3, cumulative_consumption_m3,
+       last_period_consumption_m3, last_reading_at, updated_at)
+      VALUES (?, ?, 0.25, 0, 0, ?, ?)`)
+      .run(residence.residence_id, characterId, timestamp, timestamp);
+  }
+
+  const meter = db.prepare(`SELECT daily_allocation_m3, cumulative_consumption_m3,
+      last_period_consumption_m3, last_reading_at
+    FROM housing_water_meters WHERE residence_id = ?`)
+    .get(residence.residence_id) as {
+      daily_allocation_m3: number; cumulative_consumption_m3: number;
+      last_period_consumption_m3: number; last_reading_at: string;
+    } | undefined;
+  if (!meter) throw new Error("No se pudo inicializar el contador de agua de la vivienda.");
+
+  const previousMs = Date.parse(meter.last_reading_at);
+  const currentMs = Date.parse(timestamp);
+  const elapsedHours = Number.isFinite(previousMs) && Number.isFinite(currentMs)
+    ? Math.min(168, Math.max(0, (currentMs - previousMs) / 3_600_000))
+    : 0;
+  const pressurePercent = network.configured
+    ? Math.max(0, Math.min(100, network.waterPressurePercent ?? 0))
+    : 0;
+  const serviceActive = Boolean(residence.water_connected)
+    && network.configured && Boolean(network.waterAvailable) && pressurePercent > 0;
+  // This meter assigns the household share of the locality-wide daily demand.
+  // Reservoir depletion is already calculated in getLocalityWaterSnapshot, so
+  // household readings must not debit the shared reservoir a second time.
+  const periodConsumptionM3 = serviceActive
+    ? Math.round(meter.daily_allocation_m3 * elapsedHours / 24 * pressurePercent / 100 * 1000) / 1000
+    : 0;
+  const cumulativeConsumptionM3 = Math.round(
+    (meter.cumulative_consumption_m3 + periodConsumptionM3) * 1000
+  ) / 1000;
+
+  db.prepare(`UPDATE housing_water_meters
+    SET cumulative_consumption_m3 = ?, last_period_consumption_m3 = ?,
+        last_reading_at = ?, updated_at = ?
+    WHERE residence_id = ?`)
+    .run(cumulativeConsumptionM3, periodConsumptionM3, timestamp, timestamp, residence.residence_id);
+
+  if (periodConsumptionM3 >= 0.001) {
+    db.prepare(`INSERT INTO housing_water_meter_readings
+      (id, residence_id, character_id, period_consumption_m3,
+       cumulative_consumption_m3, pressure_percent, service_status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(randomUUID(), residence.residence_id, characterId,
+        periodConsumptionM3, cumulativeConsumptionM3, pressurePercent,
+        network.status, timestamp);
+  }
+
+  return {
+    connected: Boolean(residence.water_connected),
+    dailyAllocationM3: meter.daily_allocation_m3,
+    periodConsumptionM3,
+    cumulativeConsumptionM3,
+    pressurePercent,
+    serviceStatus: network.status,
+    estimatedDailyFlowM3: serviceActive
+      ? Math.round(meter.daily_allocation_m3 * pressurePercent / 100 * 1000) / 1000
+      : 0,
+    lastReadingAt: timestamp
   };
 }
 
