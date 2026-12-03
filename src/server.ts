@@ -2210,8 +2210,8 @@ app.post<{ Body: {
   const provinceId = String(request.body?.provinceId ?? "").trim();
   const localityId = String(request.body?.localityId ?? "").trim();
   const neighborhood = String(request.body?.neighborhood ?? "").trim().replace(/\s+/g, " ");
-  const pipeConditionPercent = request.body?.pipeConditionPercent ?? 100;
-  const valveOpen = request.body?.valveOpen ?? true;
+  const requestedPipeConditionPercent = request.body?.pipeConditionPercent;
+  const requestedValveOpen = request.body?.valveOpen;
   const notes = String(request.body?.notes ?? "").trim().slice(0, 240);
   const { findLocality } = await import("./world-data.js");
 
@@ -2219,10 +2219,11 @@ app.post<{ Body: {
     return reply.code(400).send({ error: "La provincia o localidad indicada no existe." });
   if (neighborhood.length < 2 || neighborhood.length > 50 || /[<>\u0000-\u001f]/.test(neighborhood))
     return reply.code(400).send({ error: "El barrio o reparto debe tener entre 2 y 50 caracteres." });
-  if (!Number.isFinite(pipeConditionPercent) || Number(pipeConditionPercent) < 0
-    || Number(pipeConditionPercent) > 100)
+  if (requestedPipeConditionPercent !== undefined
+    && (!Number.isFinite(requestedPipeConditionPercent)
+      || Number(requestedPipeConditionPercent) < 0 || Number(requestedPipeConditionPercent) > 100))
     return reply.code(400).send({ error: "La condición de las tuberías debe estar entre 0 y 100." });
-  if (typeof valveOpen !== "boolean")
+  if (requestedValveOpen !== undefined && typeof requestedValveOpen !== "boolean")
     return reply.code(400).send({ error: "valveOpen debe ser booleano." });
   const waterNetwork = db.prepare(`SELECT 1 FROM locality_water_infrastructure
     WHERE province_id = ? AND locality_id = ?`)
@@ -2230,6 +2231,15 @@ app.post<{ Body: {
   if (!waterNetwork)
     return reply.code(409).send({ error: "Primero configura el acueducto principal de la localidad." });
 
+  const existingSector = db.prepare(`SELECT pipe_condition_percent, valve_open
+    FROM locality_water_sectors
+    WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+    .get(provinceId, localityId, neighborhood) as {
+      pipe_condition_percent: number; valve_open: number;
+    } | undefined;
+  const pipeConditionPercent = requestedPipeConditionPercent
+    ?? existingSector?.pipe_condition_percent ?? 100;
+  const valveOpen = requestedValveOpen ?? (existingSector ? Boolean(existingSector.valve_open) : true);
   const timestamp = now();
   db.prepare(`INSERT INTO locality_water_sectors
     (province_id, locality_id, neighborhood, pipe_condition_percent,
