@@ -5,6 +5,7 @@ type Dependencies = {
   app: any;
   db: any;
   getSession: (token?: string) => any;
+  refreshTravel: (characterId: string) => any;
   cookieName: string;
   now: () => string;
   audit: (accountId: string | null, event: string, details?: Record<string, unknown>) => void;
@@ -12,7 +13,7 @@ type Dependencies = {
   getTravelDurationSeconds: (fromProvince: string, toProvince: string) => number;
 };
 
-export function registerFleetRoutes({ app, db, getSession, cookieName, now, audit, isWorldAdmin, getTravelDurationSeconds }: Dependencies) {
+export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookieName, now, audit, isWorldAdmin, getTravelDurationSeconds }: Dependencies) {
   const sessionFor = (request: any, reply: any) => {
     const session = getSession(request.cookies[cookieName]);
     if (!session?.character) reply.code(401).send({ error: "Inicia sesión para continuar." });
@@ -33,6 +34,7 @@ export function registerFleetRoutes({ app, db, getSession, cookieName, now, audi
   app.get("/api/transport", async (request: any, reply: any) => {
     const session = sessionFor(request, reply);
     if (!session?.character) return;
+    refreshTravel(session.character.id);
     const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?").get(session.character.id);
     const routes = db.prepare(`SELECT r.*, v.id AS vehicle_id, v.code AS vehicle_code, v.name AS vehicle_name,
       v.status AS vehicle_status, v.fuel_percent, v.condition_percent, v.capacity
@@ -49,6 +51,7 @@ export function registerFleetRoutes({ app, db, getSession, cookieName, now, audi
   app.post<{ Params: { routeId: string } }>("/api/transport/routes/:routeId/board", async (request: any, reply: any) => {
     const session = sessionFor(request, reply);
     if (!session?.character) return;
+    refreshTravel(session.character.id);
     const route = db.prepare("SELECT * FROM transport_routes WHERE id = ? AND is_active = 1").get(request.params.routeId);
     if (!route) return reply.code(404).send({ error: "Ruta no disponible." });
     const vehicle = db.prepare("SELECT * FROM fleet_vehicles WHERE assigned_route_id = ? AND status = 'active' AND fuel_percent > 0 AND condition_percent > 0 ORDER BY condition_percent DESC LIMIT 1").get(route.id);
