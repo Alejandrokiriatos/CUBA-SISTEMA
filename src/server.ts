@@ -497,6 +497,17 @@ app.get("/api/world/power", async (request, reply) => {
       previous_available: number; current_available: number; mode: string;
       reason: string; source: string; created_at: string;
     }[];
+  const nationalRows = db.prepare(`SELECT date, peak_available_mw, peak_demand_mw,
+      peak_deficit_mw, forecast_affected_mw, source_name, source_url,
+      source_data_url, source_note, caveat
+    FROM national_power_observations
+    ORDER BY date DESC LIMIT 5`)
+    .all() as {
+      date: string; peak_available_mw: number; peak_demand_mw: number;
+      peak_deficit_mw: number; forecast_affected_mw: number;
+      source_name: string; source_url: string; source_data_url: string;
+      source_note: string; caveat: string;
+    }[];
 
   const { findLocality } = await import("./world-data.js");
   const place = findLocality(character.province_id, character.locality_id);
@@ -521,6 +532,22 @@ app.get("/api/world/power", async (request, reply) => {
       updatedAt: grid.updated_at,
       notes: grid.notes
     } : null,
+    nationalReference: {
+      observations: nationalRows.map((row) => ({
+        date: row.date,
+        peakAvailableMw: row.peak_available_mw,
+        peakDemandMw: row.peak_demand_mw,
+        peakDeficitMw: row.peak_deficit_mw,
+        forecastAffectedMw: row.forecast_affected_mw,
+        sourceNote: row.source_note
+      })),
+      source: nationalRows[0] ? {
+        name: nationalRows[0].source_name,
+        url: nationalRows[0].source_url,
+        dataUrl: nationalRows[0].source_data_url,
+        caveat: nationalRows[0].caveat
+      } : null
+    },
     eventHistory: history.map((event) => ({
       previousAvailable: Boolean(event.previous_available),
       currentAvailable: Boolean(event.current_available),
