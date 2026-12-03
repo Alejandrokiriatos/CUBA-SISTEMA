@@ -1,4 +1,4 @@
-# CUBA: SISTEMA
+# Cuba Drak
 
 Prototipo web de un mundo social y económico multijugador inspirado en la Cuba contemporánea ficticia. El desarrollo prioriza interfaces funcionales y sistemas de servidor antes de ampliar el entorno 3D.
 
@@ -94,7 +94,7 @@ Las rutas administrativas requieren `x-world-admin-token` y `WORLD_ADMIN_TOKEN`.
 
 ## Ejecutar en Windows
 
-Haz doble clic en `INICIAR_CUBA_SISTEMA.bat`. El archivo comprueba Node.js 22+, intenta instalarlo si falta, instala las dependencias, compila TypeScript y arranca el servidor local. Después abre `http://localhost:3000`. Los datos se guardan en `data/cuba-sistema.sqlite`.
+Haz doble clic en `INICIAR_CUBA_SISTEMA.bat` (el nombre del script se conserva por compatibilidad). El archivo comprueba Node.js 22+, intenta instalarlo si falta, instala las dependencias, compila TypeScript y arranca el servidor local. Después abre `http://localhost:3000`. Los datos se guardan en `data/cuba-sistema.sqlite`.
 
 ## API
 
@@ -208,3 +208,7 @@ Este es un prototipo local/de desarrollo, no un servidor público preparado para
 La presencia actual se obtiene por heartbeats HTTP y se limita a la localidad; todavía no sincroniza posiciones ni movimiento 3D en tiempo real. La mensajería y las notificaciones de lectura usan solicitudes HTTP periódicas, no WebSockets. No hay llamadas reales, SMS independientes, formación ni ascensos. Los turnos iniciales, la nómina y la reparación de averías eléctricas/móviles por contribución de empleados ya se registran en el servidor. El mercado local permite compras persistentes con stock compartido por localidad y pagos desde banco o efectivo; la reposición sigue siendo administrativa y no hay proveedores NPC. La base de empresas privadas ya permite solicitudes, aprobación, invitaciones y aportes de capital, pero todavía no registra ventas, gastos, nóminas privadas ni permisos configurables por rol. La red inicial dispone de un cajero por capital provincial y otro en Nueva Gerona; cada operación requiere teléfono encendido y red móvil. Todavía no hay cajeros en municipios secundarios ni pagos en efectivo en las tiendas. La carga funciona por ahora en la vivienda inicial de Centro Habana; el apagón simulado desconecta ese cargador. SQLite se tendrá que migrar antes de desplegar varias instancias y se deberán añadir controles de producción, pruebas de carga y seguridad.
 
 Consulta el [estado detallado de interfaces y sistemas](INTERFACES/ESTADO_ACTUAL.md) y el [plan maestro de 10 etapas](INTERFACES/PLAN_MAESTRO_10_ETAPAS.md).
+
+
+## Identidad del proyecto
+El nombre público del videojuego es **Cuba Drak**. El identificador histórico del repositorio, de la base SQLite y de algunos scripts sigue siendo `CUBA-SISTEMA` / `cuba-sistema` por compatibilidad técnica; no representa el nombre mostrado a los jugadores.
