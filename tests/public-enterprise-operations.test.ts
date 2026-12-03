@@ -73,3 +73,22 @@ test("low water pressure reduces public enterprise output without inventing an o
   assert.ok(result.activeRestrictions.some((item) => /Baja presión de agua/.test(item)));
   assert.equal(result.status === "stopped", false);
 });
+
+
+test("the aqueduct utility depends on power and keeps a dedicated workforce profile", () => {
+  const operating = calculatePublicEnterpriseOperation("empresa-acueducto", {
+    electricityAvailable: true,
+    mobileNetworkAvailable: true,
+    networkQualityScore: 100
+  });
+  const blackout = calculatePublicEnterpriseOperation("empresa-acueducto", {
+    electricityAvailable: false,
+    mobileNetworkAvailable: true,
+    networkQualityScore: 100
+  });
+  assert.ok(operating);
+  assert.ok(blackout);
+  assert.equal(operating.operatingPercent, 100);
+  assert.ok(blackout.operatingPercent < operating.operatingPercent);
+  assert.equal(operating.waterDependency, 0);
+});
