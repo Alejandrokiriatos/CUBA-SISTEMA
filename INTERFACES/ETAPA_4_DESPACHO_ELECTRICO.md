@@ -18,6 +18,13 @@
 - `src/power-grid-fuel.ts` liquida el consumo por tiempo transcurrido.
 - SQLite guarda los tanques en `power_generation_fuel_profiles`.
 - Los repostajes y consumos se registran en `power_generation_fuel_events`.
+- Los camiones cisterna son vehículos reales de la flota (`fleet_vehicles`) registrados en `power_fuel_tankers`.
+- Las órdenes de suministro quedan persistidas en `power_fuel_delivery_orders` y reservan capacidad del tanque de destino.
+- El despacho exige que el camión esté en el almacén de origen, sea un camión activo, tenga combustible y capacidad suficiente, y no esté asignado a otra entrega.
+- La salida descuenta combustible del almacén de la Empresa Eléctrica en la misma transacción que marca la cisterna en tránsito.
+- El servidor calcula el viaje con las reglas del juego: 15 segundos dentro de una provincia y 60 segundos entre provincias.
+- Un ciclo del servidor marca automáticamente las entregas cuyo tiempo de llegada venció. La descarga llena el tanque del generador, registra el movimiento y libera la cisterna en su nueva ubicación.
+- Las órdenes pendientes se pueden cancelar. Las repetidas con la misma clave idempotente no generan órdenes duplicadas.
 - La ruta protegida `POST /api/admin/power-grid/generation-fuel-profile` configura el tanque y puede transferir combustible desde el almacén de la Empresa Eléctrica.
 - El almacén se descuenta en la misma transacción que aumenta el tanque del generador.
 - Las claves idempotentes evitan que repetir una solicitud de repostaje vuelva a descontar y acreditar el mismo combustible.
@@ -43,7 +50,7 @@ Los ciudadanos consultan el resultado local mediante `GET /api/world/power`. Cua
 
 - `tests/power-grid-simulation.test.ts`: unidades, combustible, condición, prioridad esencial, desempate, respaldo y entradas inválidas.
 - `tests/power-grid-fuel.test.ts`: consumo por tiempo, unidad apagada, tanque vacío, límite de recuperación y marcas temporales futuras.
-- `tests/server.integration.test.ts`: transferencia de combustible, repetición idempotente, saldo del almacén y consumo del tanque.
+- `tests/server.integration.test.ts`: transferencia directa, consumo del tanque, cisterna registrada, orden idempotente, descuento del almacén, llegada y descarga sin duplicación.
 
 Se hizo una comprobación local aislada de compilación estricta y aserciones para los dos módulos puros de cálculo. **No se ha ejecutado el conjunto completo del repositorio** (`npm test` ni `npm run typecheck`). Tampoco se inició GitHub Actions para no consumir cuota de CI.
 
@@ -51,10 +58,10 @@ Se hizo una comprobación local aislada de compilación estricta y aserciones pa
 
 - La capacidad, demanda, prioridad y consumo horario de combustible son parámetros configurables de simulación.
 - Los datos públicos disponibles no permiten inferir la asignación exacta de generación por vivienda, barrio o circuito.
-- El repostaje ya mueve combustible desde el almacén al tanque, pero todavía no existen camiones cisterna, rutas, depósitos intermedios ni órdenes automáticas de suministro.
+- La logística implementa viajes directos almacén-generador. Todavía faltan depósitos intermedios, programación de flota, asignación automática de turnos y rutas de retorno.
 - Faltan mantenimiento programado y averías temporizadas de centrales, almacenamiento eléctrico compartido, respaldo doméstico y medición individual por contador.
 - Falta extender los efectos eléctricos a bombeo de agua, refrigeración, antenas y transporte.
 
 ## Siguiente bloque de la etapa 4
 
-Construir la logística de combustible: órdenes de suministro, flota cisterna, capacidad de carga, rutas, tiempos de entrega, descarga en depósitos y reposición verificable del almacén. Después conectaremos las afectaciones eléctricas con agua, telecomunicaciones y comercios.
+Extender el abastecimiento con depósitos intermedios, rutas de retorno y planificación automática de flota. Después conectar las afectaciones eléctricas con bombeo de agua, telecomunicaciones y comercios.
