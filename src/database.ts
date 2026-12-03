@@ -347,6 +347,21 @@ for (const observation of PROVINCE_TELECOM_OBSERVATIONS) {
   );
 }
 
+db.exec(\`
+  CREATE TABLE IF NOT EXISTS national_telecom_observations (
+    id TEXT PRIMARY KEY CHECK (id = 'cuba'),
+    status TEXT NOT NULL,
+    index_value INTEGER CHECK (index_value BETWEEN 0 AND 100),
+    download_mbps REAL CHECK (download_mbps >= 0),
+    latency_ms REAL CHECK (latency_ms >= 0),
+    source_updated_text TEXT,
+    source_name TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    retrieved_at TEXT NOT NULL
+  );
+\`);
+
+
 
 // Public enterprises persist the operating capacity produced by the shared
 // electricity and mobile-network state of each locality.
