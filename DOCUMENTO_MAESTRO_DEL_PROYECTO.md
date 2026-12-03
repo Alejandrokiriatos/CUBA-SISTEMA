@@ -1,9 +1,9 @@
-# CUBA: SISTEMA
+# Cuba Drak
 ## Documento maestro de concepto y visión del proyecto
 
 **Estado:** Documento fundacional — versión 1.0  
 **Tipo de proyecto:** videojuego multijugador 3D para navegador  
-**Nombre provisional:** CUBA: SISTEMA  
+**Nombre del videojuego:** Cuba Drak  
 **Repositorio:** https://github.com/Alejandrokiriatos/CUBA-SISTEMA
 
 > Este documento recoge la visión, las mecánicas y las decisiones conceptuales acordadas hasta ahora. Es la referencia principal para diseñar, planificar y desarrollar el juego. Las decisiones marcadas como «por definir» no deben tratarse como especificaciones cerradas.
@@ -763,3 +763,7 @@ La batería será persistente y tendrá consumo por tiempo y uso. Los apagones p
 La especificación completa de pantallas, modelos, aplicaciones, batería, apagones, mapa y módulos de backend se encuentra en [INTERFACES/SISTEMA_DE_TELEFONOS_Y_BACKEND.md](INTERFACES/SISTEMA_DE_TELEFONOS_Y_BACKEND.md).
 
 **Principio añadido:** el teléfono no es un menú decorativo; es un dispositivo con capacidades, limitaciones y estado persistente. La interfaz debe mostrar fielmente lo que el backend permite hacer en cada momento.
+
+
+## Identidad pública — actualización diciembre 2026
+El nombre definitivo de cara al jugador es **Cuba Drak**. Las menciones históricas CUBA: SISTEMA describen el nombre anterior. El repositorio conserva su identificador actual para no romper enlaces ni automatizaciones.
