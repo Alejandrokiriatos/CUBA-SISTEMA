@@ -2189,7 +2189,7 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const generatorTechnicianId = generatorTechnician.session.character.id;
   db.prepare("UPDATE characters SET province_id = 'matanzas', locality_id = 'matanzas-ciudad' WHERE id = ?")
     .run(generatorTechnicianId);
-  db.prepare("UPDATE housing_residences SET province_id = 'matanzas', locality_id = 'matanzas-ciudad' WHERE character_id = ?")
+  db.prepare("UPDATE housing_residences SET province_id = 'matanzas', locality_id = 'matanzas-ciudad', neighborhood = 'Cayo Hueso' WHERE character_id = ?")
     .run(generatorTechnicianId);
   db.prepare(`INSERT INTO player_employments (character_id, company_id, job_id, status, hired_at)
     VALUES (?, 'empresa-electrica', 'operario-electrico', 'active', ?)`)
@@ -2241,6 +2241,82 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(waterBeforeFailure.json().network.electricityAvailable, true);
   assert.equal(waterBeforeFailure.json().waterAvailable, true);
   assert.equal(waterBeforeFailure.json().network.status, "stable");
+
+  const configureWaterSector = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/sector",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      neighborhood: "Cayo Hueso",
+      pipeConditionPercent: 100,
+      valveOpen: true,
+      notes: "Sector de prueba con presión normal."
+    }
+  });
+  assert.equal(configureWaterSector.statusCode, 200, configureWaterSector.body);
+  const waterSectorNormal = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(waterSectorNormal.json().network.sectorConfigured, true);
+  assert.equal(waterSectorNormal.json().network.sectorNeighborhood, "Cayo Hueso");
+  assert.equal(waterSectorNormal.json().network.waterAvailable, true);
+  assert.equal(waterSectorNormal.json().network.status, "stable");
+
+  const damageWaterSector = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/sector",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      neighborhood: "Cayo Hueso",
+      pipeConditionPercent: 30,
+      valveOpen: true,
+      notes: "Tubería deteriorada para prueba."
+    }
+  });
+  assert.equal(damageWaterSector.statusCode, 200, damageWaterSector.body);
+  const waterSectorDamaged = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(waterSectorDamaged.json().network.waterAvailable, true);
+  assert.ok(waterSectorDamaged.json().network.waterPressurePercent < waterSectorNormal.json().network.waterPressurePercent);
+  assert.equal(waterSectorDamaged.json().network.status, "low_pressure");
+
+  const closeWaterSectorValve = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/sector",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      neighborhood: "Cayo Hueso",
+      pipeConditionPercent: 30,
+      valveOpen: false,
+      notes: "Válvula cerrada por reparación."
+    }
+  });
+  assert.equal(closeWaterSectorValve.statusCode, 200, closeWaterSectorValve.body);
+  const waterSectorIsolated = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(waterSectorIsolated.json().network.waterAvailable, false);
+  assert.equal(waterSectorIsolated.json().network.status, "outage");
+
+  const restoreWaterSectorValve = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/sector",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      neighborhood: "Cayo Hueso",
+      pipeConditionPercent: 100,
+      valveOpen: true,
+      notes: "Válvula abierta y tubería reparada."
+    }
+  });
+  assert.equal(restoreWaterSectorValve.statusCode, 200, restoreWaterSectorValve.body);
+  const waterSectorRestored = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(waterSectorRestored.json().network.waterAvailable, true);
+  assert.equal(waterSectorRestored.json().network.status, "stable");
+
   const housingWaterBeforeFailure = await request("GET", "/api/housing", generatorTechnician.cookie);
   assert.equal(housingWaterBeforeFailure.statusCode, 200, housingWaterBeforeFailure.body);
   assert.equal(housingWaterBeforeFailure.json().services.water.connected, true);
