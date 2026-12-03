@@ -879,6 +879,97 @@ app.post<{ Body: {
   };
 });
 
+app.post<{ Body: {
+  companyId?: string;
+  provinceId?: string;
+  localityId?: string;
+  staffingCoveragePercent?: number;
+  fuelReservePercent?: number;
+  sparePartsPercent?: number;
+  equipmentConditionPercent?: number;
+  notes?: string;
+} }>("/api/admin/public-enterprises/resources", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de recursos públicos no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const companyId = String(request.body?.companyId ?? "").trim();
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const staffing = request.body?.staffingCoveragePercent;
+  const fuel = request.body?.fuelReservePercent;
+  const spares = request.body?.sparePartsPercent;
+  const equipment = request.body?.equipmentConditionPercent;
+  const notes = String(request.body?.notes ?? "").trim().slice(0, 240);
+
+  if (!PUBLIC_COMPANIES.some((company) => company.id === companyId))
+    return reply.code(400).send({ error: "Selecciona una empresa estatal válida." });
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad indicada no existe." });
+
+  for (const [label, value] of [
+    ["cobertura de personal", staffing],
+    ["reserva de combustible", fuel],
+    ["disponibilidad de repuestos", spares],
+    ["condición de equipos", equipment]
+  ] as const) {
+    if (!Number.isSafeInteger(value) || Number(value) < 0 || Number(value) > 100)
+      return reply.code(400).send({ error: "El porcentaje de " + label + " debe ser un entero entre 0 y 100." });
+  }
+
+  const previous = getPublicEnterpriseResourceState(companyId, provinceId, localityId);
+  const timestamp = now();
+  db.transaction(() => {
+    db.prepare(\`INSERT INTO public_enterprise_resource_controls
+      (company_id, province_id, locality_id, staffing_coverage_percent,
+        fuel_reserve_percent, spare_parts_percent, equipment_condition_percent,
+        notes, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(company_id, province_id, locality_id) DO UPDATE SET
+        staffing_coverage_percent = excluded.staffing_coverage_percent,
+        fuel_reserve_percent = excluded.fuel_reserve_percent,
+        spare_parts_percent = excluded.spare_parts_percent,
+        equipment_condition_percent = excluded.equipment_condition_percent,
+        notes = excluded.notes,
+        updated_at = excluded.updated_at\`)
+      .run(companyId, provinceId, localityId, staffing, fuel, spares, equipment, notes, timestamp);
+
+    db.prepare(\`INSERT INTO public_enterprise_resource_history
+      (id, company_id, province_id, locality_id,
+        previous_staffing_percent, current_staffing_percent,
+        previous_fuel_percent, current_fuel_percent,
+        previous_spares_percent, current_spares_percent,
+        previous_equipment_percent, current_equipment_percent,
+        notes, changed_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`)
+      .run(
+        randomUUID(), companyId, provinceId, localityId,
+        previous.staffingCoveragePercent, staffing,
+        previous.fuelReservePercent, fuel,
+        previous.sparePartsPercent, spares,
+        previous.equipmentConditionPercent, equipment,
+        notes, timestamp
+      );
+  })();
+
+  const updatedCompany = syncPublicEnterpriseOperations(provinceId, localityId)
+    .find((company) => company.id === companyId);
+  audit(null, "public_enterprise.resources_updated", {
+    companyId, provinceId, localityId, staffing, fuel, spares, equipment
+  });
+  return {
+    ok: true,
+    companyId,
+    provinceId,
+    localityId,
+    resources: getPublicEnterpriseResourceState(companyId, provinceId, localityId),
+    operation: updatedCompany?.operation ?? null,
+    updatedAt: timestamp
+  };
+});
+
 app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state", async (request, reply) => {
   if (!process.env.WORLD_ADMIN_TOKEN)
     return reply.code(404).send({ error: "Gestión de la red eléctrica no habilitada." });
