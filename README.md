@@ -43,7 +43,9 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Cambio de nombre del personaje.
 - Catálogo inicial de 16 territorios (15 provincias y la Isla de la Juventud).
 - Selección de localidad y viajes con tiempo controlado por el servidor.
-- Teléfono básico con encendido/apagado, batería persistente y carga en la vivienda inicial.
+- Teléfono CS OS adaptado a móvil, con fondo de barrio ilustrado, ocho iconos SVG caricaturescos, pantalla de bloqueo y batería persistente.
+- TropiChat: aplicación de mensajes privados de texto conectada al chat existente.
+- MiBarrio: red social de amistades sin fotos ni vídeos; permite enviar/aceptar solicitudes solo a contactos guardados y abrir conversaciones en TropiChat.
 - Servicios compartidos de electricidad y red móvil por localidad; los apagones desconectan la carga.
 - Presencia inicial de jugadores por localidad mediante señales periódicas.
 - Contactos mutuos y mensajes privados persistentes, con estados enviado/entregado/leído y dependencia de red móvil.
@@ -59,6 +61,15 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Aplicación web instalable (PWA) con caché de interfaz estática.
 
 La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas permiten gestionar inventario y vender objetos predefinidos a ciudadanos de la misma localidad. El propietario y el encargado pueden depositar stock y publicar precios; el propietario, encargado y cajero pueden cobrar ventas desde el terminal POS a contactos locales. El POS muestra el total antes de cobrar y cada cajero ve su propio historial de ventas; el comprador recibe un recibo privado. Las ventas acreditan la caja empresarial y descuentan el stock. El trabajador no tiene todavía permiso de cobro. No hay arqueo de caja ni cierre de turno de cajero. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
+
+## Teléfono móvil y aplicaciones sociales
+
+En el CS OS del juego hay dos aplicaciones con identidad propia:
+
+- **TropiChat:** abre las conversaciones privadas ya guardadas por el servidor.
+- **MiBarrio:** enseña las personas de la agenda para solicitar amistad, aceptar solicitudes entrantes y abrir un chat. Solo ofrece texto; no incluye carga de fotos, vídeos o archivos.
+
+Las amistades se almacenan en SQLite mediante `player_social_friendships`. Añadir un contacto a la agenda y convertirlo en amigo son acciones separadas. Los bloqueos de comunicación se respetan en las solicitudes de amistad.
 
 ## Interfaz de videojuego y mapa 2D
 
