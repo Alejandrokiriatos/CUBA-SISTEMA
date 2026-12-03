@@ -713,8 +713,8 @@ function loadPowerAdminResourceControls() {
   $("#power-admin-resource-spares").value = resources.sparePartsPercent ?? 100;
   $("#power-admin-resource-equipment").value = resources.equipmentConditionPercent ?? 100;
   $("#power-admin-resource-notes").value = resources.notes || "";
-  $("#power-admin-resource-feedback").textContent = company
-    ? "Recursos de " + company.name + " · " + (circuit.localityName || localityId)
+  $("#power-admin-resource-current").textContent = company
+    ? "Editando " + company.name + " · " + (circuit.localityName || localityId)
     : "Sin ajuste guardado: se aplican los niveles base del 100% hasta registrar esta configuración.";
 }
 
