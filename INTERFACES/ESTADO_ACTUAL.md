@@ -211,6 +211,25 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 
 **Límites actuales:** el catálogo solo admite objetos predefinidos del juego; no hay creación libre de artículos, proveedores NPC, compras mayoristas, pedidos, entregas, impuestos, comisiones, sucursales ni caja diaria. El POS no tiene aún arqueo de caja, cierre de turno, comprobante fiscal ni historial de ventas filtrable por empleado; el trabajador no puede cobrar y los permisos manager/cashier siguen acotados.
 
+## Rediseño visual de la interfaz — diciembre de 2026
+
+Se inició una renovación visual de la aplicación para que se perciba como un videojuego social y de simulación, no como un panel de comercio electrónico:
+
+- Nueva identidad cromática caribeña: verdes tropicales, turquesa, coral, arena y dorado.
+- Acceso al mundo con ilustración de barrio cubano y composición cinematográfica.
+- HUD de jugador con avatar, ubicación y estado del servidor.
+- Navegación lateral estilo videojuego en escritorio y barra adaptable en móvil.
+- Inicio con panel ilustrado, accesos rápidos, estado del mundo y presencia.
+- Nueva carta ilustrada 2D del archipiélago con marcadores clicables de provincias.
+- Integración de transporte y flotas dentro de la navegación del juego; la ruta antigua `/flotas.html` redirige al módulo integrado.
+- Rediseño visual compartido para teléfono, chat, empleo, empresas, mercado, economía, banco e inventario.
+- Animaciones de transición, pulsos de estado y microinteracciones; se respeta `prefers-reduced-motion`.
+- Actualización del caché PWA para entregar los nuevos estilos e ilustraciones.
+
+**Límite cartográfico:** la nueva imagen es una ilustración de interfaz. Los puntos de las provincias son posiciones de navegación aproximadas y no coordenadas geográficas oficiales ni sustituyen el futuro mapa georreferenciado validado.
+
+**Alcance:** se renovó la capa visual y se integró el centro de flotas; se conservaron los identificadores y formularios existentes para no romper las operaciones ya conectadas al servidor. La inspección visual real en el navegador y el ajuste fino de cada pantalla siguen pendientes.
+
 ## Pruebas y verificación
 
 El flujo de CI de GitHub ejecuta:
