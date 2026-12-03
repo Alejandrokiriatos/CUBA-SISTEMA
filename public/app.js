@@ -770,6 +770,15 @@ async function loadPowerAdminState() {
           ? "Servicios estatales: " + enterpriseStates.join(" · ")
           : "Sin servicios estatales asociados a esta localidad.";
         info.append(enterpriseSummary);
+        const resourceSummary = document.createElement("small");
+        resourceSummary.textContent = (circuit.publicEnterprises || []).map((company) => {
+          const state = company.resources || {};
+          return company.name + " [personal " + (state.staffingCoveragePercent ?? 100)
+            + "% · combustible " + (state.fuelReservePercent ?? 100)
+            + "% · repuestos " + (state.sparePartsPercent ?? 100)
+            + "% · equipos " + (state.equipmentConditionPercent ?? 100) + "%]";
+        }).join(" | ");
+        if (resourceSummary.textContent) info.append(resourceSummary);
         if (circuit.outageReason) {
           const reason = document.createElement("small");
           reason.className = "power-admin-circuit-reason";
