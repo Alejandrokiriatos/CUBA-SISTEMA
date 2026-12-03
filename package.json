@@ -2,7 +2,7 @@
   "name": "cuba-sistema",
   "version": "0.1.0",
   "private": true,
-  "description": "Prototipo web multijugador de CUBA: SISTEMA",
+  "description": "Prototipo web multijugador de Cuba Drak",
   "engines": {
     "node": ">=22"
   },
