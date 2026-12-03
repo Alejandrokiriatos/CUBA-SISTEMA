@@ -2700,6 +2700,9 @@ function getWaterSectorSnapshot(
   if (!row || !base.configured) {
     return {
       ...base,
+      localityWaterAvailable: base.waterAvailable,
+      localityWaterPressurePercent: base.waterPressurePercent,
+      localitySupplyCoveragePercent: base.supplyCoveragePercent,
       sectorConfigured: false,
       sectorNeighborhood: normalizedNeighborhood,
       pipeConditionPercent: null,
@@ -2754,6 +2757,9 @@ function getWaterSectorSnapshot(
 
   return {
     ...base,
+    localityWaterAvailable: base.waterAvailable,
+    localityWaterPressurePercent: base.waterPressurePercent,
+    localitySupplyCoveragePercent: base.supplyCoveragePercent,
     waterAvailable: state.waterAvailable,
     status: state.status,
     waterPressurePercent: state.waterPressurePercent,
