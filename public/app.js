@@ -607,6 +607,12 @@ function renderContacts() {
   phoneUnreadBadge.textContent = unreadTotal > 99 ? "99+" : String(unreadTotal);
   phoneUnreadBadge.classList.toggle("hidden", unreadTotal === 0);
   phoneUnreadBadge.setAttribute("aria-label", unreadTotal + " mensajes sin leer");
+  const mobileUnreadBadge = $("#mobile-chat-unread-badge");
+  if (mobileUnreadBadge) {
+    mobileUnreadBadge.textContent = unreadTotal > 99 ? "99+" : String(unreadTotal);
+    mobileUnreadBadge.classList.toggle("hidden", unreadTotal === 0);
+    mobileUnreadBadge.setAttribute("aria-label", unreadTotal + " mensajes sin leer");
+  }
   if (!contacts.length) {
     const empty = document.createElement("p");
     empty.className = "presence-empty";
