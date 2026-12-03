@@ -51,7 +51,7 @@ function issueSession(reply: any, accountId: string) {
   return getSession(token);
 }
 
-app.get("/api/health", async () => ({ ok: true, service: "cuba-sistema-api", version: "0.1.0" }));
+app.get("/api/health", async () => ({ ok: true, service: "cuba-drak-api", version: "0.1.0" }));
 
 app.post<{ Body: { email?: string; password?: string } }>("/api/auth/register", async (request, reply) => {
   const email = String(request.body?.email ?? "").trim().toLowerCase();
@@ -149,7 +149,7 @@ app.get("/api/world/summary", async (request, reply) => {
     : { count: 0 };
 
   return {
-    country: "CUBA: SISTEMA",
+    country: "Cuba Drak",
     status: "prototipo",
     provinces: 16,
     activePlayers: activePlayers.count,
@@ -163,7 +163,7 @@ app.get("/api/world/provinces", async (request, reply) => {
   if (!getSession(request.cookies[COOKIE_NAME]))
     return reply.code(401).send({ error: "Inicia sesión para continuar." });
   const { PROVINCES } = await import("./world-data.js");
-  return { country: "CUBA: SISTEMA", provinceCount: PROVINCES.length, provinces: PROVINCES };
+  return { country: "Cuba Drak", provinceCount: PROVINCES.length, provinces: PROVINCES };
 });
 
 app.get("/api/world/location", async (request, reply) => {
