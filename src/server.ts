@@ -2500,6 +2500,11 @@ app.patch<{ Params: { businessId: string; memberId: string }; Body: { role?: str
     if (member.role === role)
       return { ok: true, businessId, memberId, role, unchanged: true };
 
+    const openCashShift = db.prepare("SELECT id FROM business_cash_shifts WHERE business_id = ? AND employee_character_id = ? AND status = 'open'")
+      .get(businessId, memberId);
+    if (openCashShift && role === "worker")
+      return reply.code(409).send({ error: "Ese empleado debe cerrar su turno de caja antes de pasar al rol de trabajador." });
+
     const updated = db.prepare("UPDATE business_members SET role = ? WHERE business_id = ? AND character_id = ? AND status = 'active' AND role <> 'owner'")
       .run(role, businessId, memberId);
     if (updated.changes !== 1)
@@ -2531,6 +2536,10 @@ app.delete<{ Params: { businessId: string; memberId: string } }>(
       return reply.code(404).send({ error: "El integrante no forma parte del equipo activo." });
     if (member.role === "owner")
       return reply.code(409).send({ error: "El propietario no puede ser retirado del equipo." });
+    const openCashShift = db.prepare("SELECT id FROM business_cash_shifts WHERE business_id = ? AND employee_character_id = ? AND status = 'open'")
+      .get(businessId, memberId);
+    if (openCashShift)
+      return reply.code(409).send({ error: "Ese empleado debe cerrar su turno de caja antes de salir del equipo." });
 
     const updated = db.prepare("UPDATE business_members SET status = 'removed' WHERE business_id = ? AND character_id = ? AND status = 'active' AND role <> 'owner'")
       .run(businessId, memberId);
