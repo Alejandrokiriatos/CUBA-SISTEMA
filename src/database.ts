@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { PROVINCE_TELECOM_OBSERVATIONS, TELECOM_OBSERVATION_SOURCE } from "./telecom-data.js";
+import { NATIONAL_POWER_OBSERVATIONS, NATIONAL_POWER_SOURCE } from "./power-data.js";
 
 const filename = resolve(process.env.DATABASE_PATH ?? "data/cuba-sistema.sqlite");
 mkdirSync(dirname(filename), { recursive: true });
@@ -165,6 +166,47 @@ db.exec(`
     PRIMARY KEY (province_id, locality_id)
   );
 `);
+
+// National SEN reference data, kept separate from the simulated province/circuit
+// allocation so national forecasts are never presented as exact local schedules.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS national_power_observations (
+    date TEXT PRIMARY KEY,
+    peak_available_mw REAL NOT NULL CHECK (peak_available_mw >= 0),
+    peak_demand_mw REAL NOT NULL CHECK (peak_demand_mw >= 0),
+    peak_deficit_mw REAL NOT NULL CHECK (peak_deficit_mw >= 0),
+    forecast_affected_mw REAL NOT NULL CHECK (forecast_affected_mw >= 0),
+    source_name TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    source_data_url TEXT NOT NULL,
+    source_note TEXT NOT NULL,
+    caveat TEXT NOT NULL,
+    imported_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_national_power_observations_date
+    ON national_power_observations(date DESC);
+`);
+
+const seedNationalPowerObservation = db.prepare(`INSERT OR IGNORE INTO national_power_observations
+  (date, peak_available_mw, peak_demand_mw, peak_deficit_mw, forecast_affected_mw,
+    source_name, source_url, source_data_url, source_note, caveat, imported_at)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+const nationalPowerImportTime = new Date().toISOString();
+for (const observation of NATIONAL_POWER_OBSERVATIONS) {
+  seedNationalPowerObservation.run(
+    observation.date,
+    observation.peakAvailableMw,
+    observation.peakDemandMw,
+    observation.peakDeficitMw,
+    observation.forecastAffectedMw,
+    NATIONAL_POWER_SOURCE.name,
+    NATIONAL_POWER_SOURCE.url,
+    NATIONAL_POWER_SOURCE.dataUrl,
+    observation.sourceNote,
+    NATIONAL_POWER_SOURCE.caveat,
+    nationalPowerImportTime
+  );
+}
 
 // Provincial electric generation, dispatch and locality feeder circuits.
 // Values are gameplay grid inputs unless explicitly sourced later; they must not
