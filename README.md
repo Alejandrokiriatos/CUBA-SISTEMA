@@ -244,11 +244,15 @@ El estado de los servicios públicos forma parte de la simulación compartida de
 - Las variaciones de corriente detienen cargadores domésticos, generan incidencias y avisos, y actualizan la capacidad operativa de las empresas públicas de la localidad.
 - El mercado público limita compras cuando la empresa estatal de comercio funciona con capacidad reducida y se paraliza si su capacidad simulada cae por debajo del umbral operativo.
 - El transporte provincial añade demora y consumo de combustible cuando la capacidad operativa está degradada; deja de aceptar pasajeros cuando la empresa estatal está paralizada.
+- Las reparaciones de los servicios estatales tampoco tienen un esfuerzo fijo: el servidor calcula entre 3 y 5 puntos según la capacidad de la empresa eléctrica o de telecomunicaciones que atiende la incidencia.
 - La aplicación Servicios muestra el circuito local, la generación configurada, la demanda, los eventos, el estado de las unidades generadoras y la capacidad de las empresas públicas.
 
 ### Datos reales y simulación: límites explícitos
 
 - Las velocidades por provincia usan observaciones agregadas de pruebas de usuarios en una ventana publicada de 168 horas. No son una medición continua de cada barrio ni una garantía de velocidad en cada teléfono. Fuente: Cuba Internet Monitor / CubaPK.
+- El servidor vuelve a consultar la página de mediciones provinciales cada seis horas, extrae descarga, subida, latencia y tamaño de muestra de las 16 provincias y actualiza solo registros válidos que coincidan con el catálogo del juego. Si la página no responde o la estructura cambia, conserva los últimos datos guardados.
+- La fuente no publica una hora exacta por prueba; la hora de importación se guarda separada y no se presenta como hora de medición.
+- La empresa pública de telecomunicaciones tiene una capacidad operativa vinculada a la electricidad y la calidad de red. Una operación debilitada añade congestión al cálculo local; la reparación de averías eléctricas o de Internet necesita entre 3 y 5 puntos de trabajo según el estado operativo de la empresa responsable.
 - La pantalla incluye una lectura nacional dinámica del Índice de Apertura de Internet, descarga y latencia obtenida desde CubaPK cuando el origen está disponible. El servidor conserva el último valor válido y vuelve a intentar la consulta si el origen falla.
 - Los partes diarios nacionales de la Unión Eléctrica se importan desde El Alambique y conservan sus cifras en MW: generación disponible, demanda, déficit y afectación prevista.
 - También se importan los partes de cada empresa eléctrica provincial desde El Alambique. El panel presenta el historial de la provincia del ciudadano y no compara ni suma provincias, porque las horas de reporte y metodologías no son idénticas. Pinar del Río y Guantánamo no tienen filas públicas en ese conjunto.
