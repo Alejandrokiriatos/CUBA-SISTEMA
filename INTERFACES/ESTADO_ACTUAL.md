@@ -327,3 +327,42 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Los avisos permanecen almacenados mientras el jugador está desconectado.
 
 **Pendiente:** push del navegador/dispositivo, preferencias por categoría y notificaciones de viajes, economía, mensajes y eventos generales.
+
+
+## Electricidad, Internet y empresas estatales — bloque de prioridad nacional
+
+### Red eléctrica y apagones
+- La red tiene persistencia para despacho provincial, circuitos locales, unidades generadoras e historial de eventos.
+- Los modos disponibles son manual, rotativo y despacho por disponibilidad de generación.
+- Una unidad generadora calcula su aportación con capacidad, disponibilidad, combustible y condición.
+- En despacho administrado, el servidor distribuye generación simulada por prioridad de circuito y toma en cuenta respaldo local.
+- Los horarios rotativos se evalúan en servidor cada 30 segundos, incluso sin jugadores conectados, y también al iniciar actividad o consultar servicios.
+- Los cambios de suministro actualizan infraestructura local, paran cargadores, notifican ciudadanos, abren o resuelven incidencias y recalculan las empresas públicas.
+- Existe una pantalla de estado de circuito y un bloque administrativo para configurar provincias, circuitos y unidades generadoras, protegido por `WORLD_ADMIN_TOKEN`.
+
+### Datos publicados de electricidad
+- Se conserva un histórico nacional de partes de la Unión Eléctrica con MW disponibles, demanda máxima, déficit y afectación prevista.
+- El servidor intenta refrescar el parte nacional desde El Alambique aproximadamente cada hora y mantiene los últimos datos válidos si la fuente no responde.
+- Se importa también el conjunto diario de las empresas eléctricas provinciales. Se guarda por provincia y fecha: máxima afectación, último dato de carga/afectación, horas de servicio, circuitos y comentarios.
+- La interfaz muestra exclusivamente el historial de la provincia actual; no ordena ni suma provincias, porque las observaciones pueden corresponder a diferentes horas y métodos de reporte. Pinar del Río y Guantánamo no tienen registros en el conjunto público consultado.
+- El parte provincial refleja publicaciones del día anterior y de la mañana del día de la fecha hasta la hora de corte que indica la fuente. No es telemetría instantánea de la casa del jugador.
+
+### Internet y mensajería
+- Las velocidades de referencia provinciales usan observaciones agregadas de siete días, con número de pruebas, descarga, subida y latencia.
+- El estado nacional se actualiza desde CubaPK cuando el monitor está disponible; conserva el último valor válido y controla la frecuencia de consultas.
+- TropiChat aplica un retardo simulado a los mensajes según la calidad provincial, latencia, apagón y lectura nacional. Los mensajes permanecen en cola cuando no hay señal, batería o conexión válida y reanudan el envío al recuperar el servicio.
+- Se conservan los estados de cola, envío, enviado, entregado y leído, además de idempotencia para no duplicar mensajes al reintentar.
+
+### Efectos sobre empresas públicas
+- Electricidad e Internet modifican la capacidad operativa de electricidad, telecomunicaciones, comercio/abastecimiento y transporte provincial.
+- El mercado estatal limita la cantidad por compra si el servicio comercial está en capacidad crítica y detiene ventas cuando la empresa está paralizada.
+- Las rutas de transporte tardan más y consumen combustible adicional en condiciones degradadas; no admiten nuevos pasajeros cuando la empresa de transporte queda paralizada.
+- Empleo y Servicios presentan el nivel operativo y las restricciones. Los parámetros de dependencia y respaldo son reglas explícitas de gameplay, todavía sujetas a balance.
+
+### Mi Vivienda
+- El ciudadano tiene una residencia principal persistente con dirección, tipo, contador eléctrico y conexión de agua.
+- El domicilio se puede corregir desde la aplicación Mi Vivienda.
+- Una mudanza requiere que el personaje llegue primero a la nueva localidad y confirme el cambio; queda guardada en el historial y se traslada la asociación del cargador doméstico.
+- El estado eléctrico, el Internet provincial y el cargador del hogar se muestran en la ficha de residencia.
+
+**Pendiente antes de ampliar otros sistemas:** completar el panel de administración y seguimiento operativo de cada empresa pública, añadir agua y saneamiento, detallar brigadas de mantenimiento eléctrico y telecom, añadir facturación/consumo por vivienda y conectar los partes públicos con un balance de recursos por provincia. Los datos reales nacionales/provinciales deben seguir separados de los parámetros simulados de cada circuito y barrio.
