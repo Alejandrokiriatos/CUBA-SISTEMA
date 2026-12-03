@@ -872,6 +872,69 @@ app.post<{ Body: {
   };
 });
 
+app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de la red eléctrica no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const provinceId = String(request.query?.provinceId ?? "").trim();
+  const { PROVINCES } = await import("./world-data.js");
+  const province = PROVINCES.find((entry) => entry.id === provinceId);
+  if (!province) return reply.code(400).send({ error: "La provincia indicada no existe." });
+
+  const grid = db.prepare("SELECT * FROM province_power_grid WHERE province_id = ?")
+    .get(provinceId) as ProvincePowerGridRow | undefined;
+  const circuits = db.prepare(`SELECT * FROM locality_power_circuits
+    WHERE province_id = ? ORDER BY priority ASC, locality_id ASC`)
+    .all(provinceId) as LocalityPowerCircuitRow[];
+  const units = db.prepare(`SELECT id, unit_code, name, generation_type, capacity_kw,
+      available_percent, fuel_percent, condition_percent, status, updated_at
+    FROM power_generation_units WHERE province_id = ?
+    ORDER BY name COLLATE NOCASE`)
+    .all(provinceId) as {
+      id: string; unit_code: string; name: string; generation_type: string;
+      capacity_kw: number; available_percent: number; fuel_percent: number;
+      condition_percent: number; status: string; updated_at: string;
+    }[];
+
+  return {
+    province: { id: province.id, name: province.name },
+    grid: grid ? {
+      defaultMode: grid.default_mode,
+      availableGenerationKw: grid.available_generation_kw,
+      totalDemandKw: grid.total_demand_kw,
+      rotationCycleMinutes: grid.rotation_cycle_minutes,
+      rotationOutageMinutes: grid.rotation_outage_minutes,
+      cycleStartedAt: grid.cycle_started_at,
+      updatedAt: grid.updated_at,
+      notes: grid.notes
+    } : null,
+    circuits: circuits.map((circuit) => ({
+      localityId: circuit.locality_id,
+      localityName: province.localities.find((locality) => locality.id === circuit.locality_id)?.name ?? circuit.locality_id,
+      circuitCode: circuit.circuit_code,
+      mode: circuit.mode,
+      priority: circuit.priority,
+      demandKw: circuit.demand_kw,
+      backupPowerKw: circuit.backup_power_kw,
+      rotationOffsetMinutes: circuit.rotation_offset_minutes,
+      enabled: Boolean(circuit.is_enabled)
+    })),
+    generationUnits: units.map((unit) => ({
+      id: unit.id,
+      code: unit.unit_code,
+      name: unit.name,
+      generationType: unit.generation_type,
+      capacityKw: unit.capacity_kw,
+      availablePercent: unit.available_percent,
+      fuelPercent: unit.fuel_percent,
+      conditionPercent: unit.condition_percent,
+      status: unit.status,
+      updatedAt: unit.updated_at
+    }))
+  };
+});
+
 app.post<{ Body: {
   provinceId?: string;
   defaultMode?: string;
