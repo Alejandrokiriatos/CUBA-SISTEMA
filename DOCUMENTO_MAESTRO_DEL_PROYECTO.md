@@ -510,6 +510,25 @@ La guía SALAS/PLANTILLA_VISUAL_DE_SALAS.md recoge la dirección visual actualiz
 
 El estilo exacto, la cámara definitiva, el nivel de realismo y los requisitos de dispositivos deberán validarse con prototipos.
 
+## 15.2 Dirección visual de la interfaz móvil — nueva referencia aprobada
+
+La referencia HTML compartida el 2 de diciembre de 2026 establece una dirección visual más concreta para la interfaz del teléfono y las pantallas de juego. Esta dirección se aplica al menú, al HUD, a los formularios y a los módulos internos; no implica copiar marcas o interfaces propietarias.
+
+Principios visuales:
+- Prioridad al formato vertical de teléfono, con navegación táctil y controles grandes.
+- Identidad caribeña luminosa: cielo azul, colores vivos y superficies claras.
+- Paleta de acento: naranja, verde, azul, morado y amarillo.
+- Contornos oscuros marcados, esquinas redondeadas, sombras inferiores y efecto de botón presionado para simular volumen 3D.
+- Iconos grandes y fáciles de reconocer; tarjetas de acceso para las aplicaciones y los sistemas del juego.
+- Jerarquía clara entre identidad del ciudadano, saldo real, actividad, acceso al mapa y aplicaciones.
+- Barra inferior corta para las secciones frecuentes; un centro secundario reúne los demás sistemas.
+- Tipografía redondeada y amigable, manteniendo legibilidad y tamaños táctiles.
+- El mismo lenguaje se conserva en Inicio, Mapa, Teléfono, Chat, Transporte, Mercado, Empleo, Empresas, Economía y Perfil.
+
+Regla funcional: ningún número del HUD (saldo, batería, presencia, conectividad o progresión) se inventa en el cliente. Debe proceder del servidor o mostrarse como no disponible hasta que exista el sistema persistente correspondiente. La referencia visual incluye nivel y experiencia, pero estos indicadores no se mostrarán como progreso real hasta que se implemente y persista su mecánica.
+
+Esta capa es una interfaz 2D con apariencia arcade/cartoon. No sustituye ni da por construido el mundo 3D, los modelos, las animaciones o la sincronización espacial multijugador; esos sistemas conservan su propio plan técnico.
+
 # 16. Arquitectura técnica: hipótesis inicial, no decisión cerrada
 
 Tecnologías consideradas:
