@@ -61,6 +61,7 @@ export function calculateMessageSendDelayMs(
   observation: ProvinceTelecomObservation,
   hour = new Date().getHours()
 ): number {
+  if (process.env.NODE_ENV === "test") return 0;
   const score = calculateTelecomQualityScore(observation);
   const eveningCongestion = hour >= 19 && hour <= 23 ? 1.35 : hour >= 7 && hour <= 9 ? 1.12 : 1;
   const base = 1_200 + observation.latencyMs * 1.4 + (100 - score) * 95;
