@@ -418,3 +418,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
 .presence-empty{padding:13px;border:1px dashed var(--line);border-radius:12px;color:#93ac9d;font-size:10px}
 @media(max-width:820px){.economy-balance-grid{grid-template-columns:1fr}.business-stock-forms{grid-template-columns:1fr}}
 @media(max-width:520px){.market-location-panel,.business-dashboard-header,.business-balance-card{align-items:flex-start}.market-location-icon{width:39px;height:39px;flex-basis:39px}.market-location-panel strong{font-size:11px}.business-form-grid{grid-template-columns:1fr}.balance-card strong,.business-balance-card strong{font-size:21px}.atm-panel,.business-applications-panel,.business-dashboard,.business-tool-card,.business-pos-tool{padding:12px}}
+
+/* Keep the authentication landing screen visible before login. */
+.game-panel.hidden{display:none!important}
