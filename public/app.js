@@ -740,8 +740,25 @@ async function loadPowerAdminState() {
         detail.textContent = "Modo " + circuit.mode + " · Prioridad " + circuit.priority
           + " · Demanda " + formatPowerKw(circuit.demandKw)
           + " · Respaldo " + formatPowerKw(circuit.backupPowerKw)
+          + " · Suministro " + (Number(circuit.supplyPercent) || 0) + "%"
+          + (circuit.electricityAvailable ? " · CON CORRIENTE" : " · SIN CORRIENTE")
+          + (circuit.scheduledOutage ? " · CORTE ROTATIVO" : "")
           + (circuit.enabled ? " · Habilitado" : " · Deshabilitado");
         info.append(title, detail);
+        const enterpriseSummary = document.createElement("small");
+        const enterpriseStates = (circuit.publicEnterprises || []).map((company) =>
+          company.name + ": " + (company.operatingPercent === null ? "Sin datos" : company.operatingPercent + "%")
+        );
+        enterpriseSummary.textContent = enterpriseStates.length
+          ? "Servicios estatales: " + enterpriseStates.join(" · ")
+          : "Sin servicios estatales asociados a esta localidad.";
+        info.append(enterpriseSummary);
+        if (circuit.outageReason) {
+          const reason = document.createElement("small");
+          reason.className = "power-admin-circuit-reason";
+          reason.textContent = circuit.outageReason;
+          info.append(reason);
+        }
         const edit = document.createElement("button");
         edit.type = "button";
         edit.className = "secondary-button";
