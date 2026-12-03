@@ -1447,6 +1447,7 @@ app.post<{ Body: {
   tankCapacityLiters?: number;
   fuelLiters?: number;
   consumptionLitersPerHour?: number;
+  conditionWearPercentPerHour?: number;
   idempotencyKey?: string;
 } }>("/api/admin/power-grid/generation-fuel-profile", async (request, reply) => {
   if (!process.env.WORLD_ADMIN_TOKEN)
@@ -1460,6 +1461,7 @@ app.post<{ Body: {
   const tankCapacityLiters = request.body?.tankCapacityLiters;
   const fuelLiters = request.body?.fuelLiters ?? 0;
   const consumptionLitersPerHour = request.body?.consumptionLitersPerHour;
+  const conditionWearPercentPerHour = request.body?.conditionWearPercentPerHour ?? 0;
   const idempotencyKey = String(request.body?.idempotencyKey ?? "").trim();
   const { findLocality } = await import("./world-data.js");
 
@@ -1475,6 +1477,9 @@ app.post<{ Body: {
   if (!Number.isFinite(consumptionLitersPerHour) || Number(consumptionLitersPerHour) < 0
     || Number(consumptionLitersPerHour) > 100_000)
     return reply.code(400).send({ error: "El consumo por hora debe estar entre 0 y 100.000 litros." });
+  if (!Number.isFinite(conditionWearPercentPerHour) || Number(conditionWearPercentPerHour) < 0
+    || Number(conditionWearPercentPerHour) > 10)
+    return reply.code(400).send({ error: "El desgaste horario debe estar entre 0 y 10 puntos porcentuales." });
   if (Number(fuelLiters) > 0 && (idempotencyKey.length < 8 || idempotencyKey.length > 120))
     return reply.code(400).send({ error: "La clave idempotente es obligatoria al repostar." });
 
@@ -1535,16 +1540,17 @@ app.post<{ Body: {
       const nextFuelLiters = (existing?.fuel_quantity_liters ?? 0) + Number(fuelLiters);
       db.prepare(`INSERT INTO power_generation_fuel_profiles
         (unit_id, province_id, locality_id, tank_capacity_liters, fuel_quantity_liters,
-         consumption_liters_per_hour, last_settled_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         consumption_liters_per_hour, condition_wear_percent_per_hour, last_settled_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(unit_id) DO UPDATE SET
           tank_capacity_liters = excluded.tank_capacity_liters,
           fuel_quantity_liters = excluded.fuel_quantity_liters,
           consumption_liters_per_hour = excluded.consumption_liters_per_hour,
+          condition_wear_percent_per_hour = excluded.condition_wear_percent_per_hour,
           last_settled_at = excluded.last_settled_at,
           updated_at = excluded.updated_at`)
         .run(unit.id, provinceId, localityId, Number(tankCapacityLiters), nextFuelLiters,
-          Number(consumptionLitersPerHour), timestamp, timestamp);
+          Number(consumptionLitersPerHour), Number(conditionWearPercentPerHour), timestamp, timestamp);
       db.prepare("UPDATE power_generation_units SET fuel_percent = ?, updated_at = ? WHERE id = ?")
         .run(Math.round(nextFuelLiters / Number(tankCapacityLiters) * 10000) / 100, timestamp, unit.id);
 
@@ -1591,7 +1597,8 @@ app.post<{ Body: {
       capacityLiters: profile.tank_capacity_liters,
       fuelLiters: profile.fuel_quantity_liters,
       fuelPercent: Math.round(profile.fuel_quantity_liters / profile.tank_capacity_liters * 100),
-      consumptionLitersPerHour: profile.consumption_liters_per_hour
+      consumptionLitersPerHour: profile.consumption_liters_per_hour,
+      conditionWearPercentPerHour: Number(conditionWearPercentPerHour)
     },
     companyWarehouse: getPublicEnterpriseStockState("empresa-electrica", provinceId, localityId).fuel,
     updatedAt: timestamp
