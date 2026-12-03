@@ -51,6 +51,13 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(firstAliceHeartbeat.statusCode, 200);
   assert.equal(firstBobHeartbeat.statusCode, 200);
 
+  const powerDashboard = await request("GET", "/api/world/power", alice.cookie);
+  assert.equal(powerDashboard.statusCode, 200, powerDashboard.body);
+  assert.equal(powerDashboard.json().nationalReference.observations[0].date, "2026-12-02");
+  assert.equal(powerDashboard.json().nationalReference.observations[0].peakAvailableMw, 1135);
+  assert.equal(powerDashboard.json().nationalReference.observations[0].peakDemandMw, 2800);
+  assert.equal(powerDashboard.json().nationalReference.observations[0].forecastAffectedMw, 1695);
+
   const telecomDashboard = await request("GET", "/api/world/telecom", alice.cookie);
   assert.equal(telecomDashboard.statusCode, 200, telecomDashboard.body);
   assert.equal(telecomDashboard.json().provinces.length, 16);
@@ -1614,6 +1621,148 @@ test("two accounts share server-managed presence, travel and phone charging rule
 
   const bobStillAtOrigin = await request("GET", "/api/presence/locality", bob.cookie);
   assert.equal(bobStillAtOrigin.json().onlineCount, 1);
+
+  // The grid admin can configure a provincial dispatch and locality feeder.
+  const matanzasGrid = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/province",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      defaultMode: "managed",
+      availableGenerationKw: 0,
+      totalDemandKw: 1000,
+      rotationCycleMinutes: 60,
+      rotationOutageMinutes: 0,
+      notes: "Parámetros de prueba del despacho, no datos reales."
+    }
+  });
+  assert.equal(matanzasGrid.statusCode, 200, matanzasGrid.body);
+
+  const matanzasCircuit = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/circuit",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      circuitCode: "MTZ-01",
+      mode: "inherit",
+      priority: 3,
+      demandKw: 1000,
+      backupPowerKw: 0,
+      rotationOffsetMinutes: 0,
+      enabled: true
+    }
+  });
+  assert.equal(matanzasCircuit.statusCode, 200, matanzasCircuit.body);
+  assert.equal(matanzasCircuit.json().circuit.electricityAvailable, false);
+  assert.equal(matanzasCircuit.json().circuit.supplyPercent, 0);
+
+  const matanzasGeneratorLow = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/generation-unit",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      unitCode: "MTZ-G1",
+      name: "Unidad generadora de prueba",
+      generationType: "diesel",
+      capacityKw: 400,
+      availablePercent: 100,
+      fuelPercent: 100,
+      conditionPercent: 100,
+      status: "online"
+    }
+  });
+  assert.equal(matanzasGeneratorLow.statusCode, 200, matanzasGeneratorLow.body);
+  assert.equal(matanzasGeneratorLow.json().affectedCircuits, 1);
+  let matanzasPowerState = db.prepare("SELECT electricity_available FROM locality_infrastructure WHERE province_id = 'matanzas' AND locality_id = 'matanzas-ciudad'")
+    .get() as { electricity_available: number };
+  assert.equal(matanzasPowerState.electricity_available, 0);
+
+  const matanzasGeneratorRestored = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/generation-unit",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      unitCode: "MTZ-G1",
+      name: "Unidad generadora de prueba",
+      generationType: "diesel",
+      capacityKw: 1200,
+      availablePercent: 100,
+      fuelPercent: 100,
+      conditionPercent: 100,
+      status: "online"
+    }
+  });
+  assert.equal(matanzasGeneratorRestored.statusCode, 200, matanzasGeneratorRestored.body);
+  matanzasPowerState = db.prepare("SELECT electricity_available FROM locality_infrastructure WHERE province_id = 'matanzas' AND locality_id = 'matanzas-ciudad'")
+    .get() as { electricity_available: number };
+  assert.equal(matanzasPowerState.electricity_available, 1);
+
+  const enableMatanzasRotation = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/province",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      defaultMode: "rotational",
+      availableGenerationKw: 1200,
+      totalDemandKw: 1000,
+      rotationCycleMinutes: 30,
+      rotationOutageMinutes: 20,
+      notes: "Ciclo de rotación simulado para prueba."
+    }
+  });
+  assert.equal(enableMatanzasRotation.statusCode, 200, enableMatanzasRotation.body);
+  db.prepare("UPDATE province_power_grid SET cycle_started_at = ? WHERE province_id = 'matanzas'")
+    .run(new Date(Date.now() - 5 * 60_000).toISOString());
+  const matanzasScheduledOutage = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/circuit",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      circuitCode: "MTZ-01",
+      mode: "inherit",
+      priority: 3,
+      demandKw: 1000,
+      backupPowerKw: 0,
+      rotationOffsetMinutes: 0,
+      enabled: true
+    }
+  });
+  assert.equal(matanzasScheduledOutage.statusCode, 200, matanzasScheduledOutage.body);
+  assert.equal(matanzasScheduledOutage.json().circuit.scheduledOutage, true);
+  assert.equal(matanzasScheduledOutage.json().circuit.electricityAvailable, false);
+
+  db.prepare("UPDATE province_power_grid SET cycle_started_at = ? WHERE province_id = 'matanzas'")
+    .run(new Date(Date.now() - 25 * 60_000).toISOString());
+  const matanzasScheduledRestoration = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/circuit",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      circuitCode: "MTZ-01",
+      mode: "inherit",
+      priority: 3,
+      demandKw: 1000,
+      backupPowerKw: 0,
+      rotationOffsetMinutes: 0,
+      enabled: true
+    }
+  });
+  assert.equal(matanzasScheduledRestoration.statusCode, 200, matanzasScheduledRestoration.body);
+  assert.equal(matanzasScheduledRestoration.json().circuit.scheduledOutage, false);
+  assert.equal(matanzasScheduledRestoration.json().circuit.electricityAvailable, true);
+  const matanzasGridEvents = db.prepare("SELECT COUNT(*) AS count FROM power_grid_events WHERE province_id = 'matanzas' AND locality_id = 'matanzas-ciudad'")
+    .get() as { count: number };
+  assert.ok(matanzasGridEvents.count >= 3);
 
   const logout = await request("POST", "/api/auth/logout", alice.cookie);
   assert.equal(logout.statusCode, 200);
