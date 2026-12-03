@@ -78,7 +78,8 @@ La aplicación tiene:
 - Acceso y creación de cuenta.
 - Panel de inicio con ubicación, dispositivo, servidor, electricidad y red móvil.
 - Navegación principal: Inicio, Teléfono, Chat, Mapa, Transporte, Mercado, Empleo, Empresas, Economía y Perfil.
-- Teléfono virtual con bloqueo, inicio, Ajustes, batería, cargador y accesos a comunicaciones, tienda, empleo y empresa.
+- Teléfono CS OS con iconos SVG propios, fondos ilustrados y cuadrícula adaptada a pantallas táctiles.
+- Teléfono virtual con bloqueo ilustrado, inicio de cuatro columnas, Ajustes, batería, cargador y aplicaciones propias: MiBarrio, TropiChat, Agenda, Banco, Empleo, Mercado y Empresa.
 - Explorador de regiones/provincias, selección de localidades y estado del viaje.
 - Panel de presencia de ciudadanos por localidad.
 - Mercado local con búsqueda, filtros por tienda, existencias compartidas y recibos.
@@ -103,6 +104,19 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Los iconos Contactos y Mensajes dentro del teléfono abren el módulo de comunicaciones.
 
 **Límites actuales:** no hay llamadas reales, SMS independientes, conversaciones grupales, notificaciones push ni WebSocket. La actualización del chat utiliza solicitudes HTTP periódicas; todavía no es mensajería en tiempo real de baja latencia. La adición de contactos es inmediata y no tiene aún un flujo de invitación/aceptación.
+
+### Aplicaciones sociales del teléfono — etapa 5, primera versión
+
+- **TropiChat:** aplicación de mensajería con identidad visual propia; utiliza las conversaciones privadas persistentes del servidor y permite abrir directamente el chat de un contacto guardado.
+- **MiBarrio:** red social de amistades sin publicaciones multimedia. No tiene selector de archivos ni función para subir fotos o vídeos.
+- La sección «Desde tu agenda» muestra los ciudadanos que ya están guardados en Contactos y permite enviarles una solicitud de amistad.
+- Las solicitudes se guardan en `player_social_friendships`; el destinatario puede aceptar o rechazar.
+- La pestaña de amigos muestra las amistades aceptadas y un botón para abrir su conversación en TropiChat.
+- Las solicitudes nuevas se limitan a contactos guardados; no se puede buscar ni agregar cuentas arbitrarias desde el navegador.
+- El sistema respeta los bloqueos de comunicación existentes.
+- La relación de amistad es independiente de la agenda: guardar a alguien como contacto no lo convierte automáticamente en amigo de MiBarrio.
+
+**Límites actuales:** no existen publicaciones públicas, fotos, vídeos, historias, grupos, llamadas, notificaciones push ni WebSocket. MiBarrio es deliberadamente una red de amistades y acceso al chat de texto, no un muro multimedia.
 
 ### Billetera y banco — etapa 6, parcial
 - Billetera persistente por personaje, con saldos separados de efectivo y banco.
@@ -212,6 +226,15 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 **Límites actuales:** el catálogo solo admite objetos predefinidos del juego; no hay creación libre de artículos, proveedores NPC, compras mayoristas, pedidos, entregas, impuestos, comisiones, sucursales ni caja diaria. El POS no tiene aún arqueo de caja, cierre de turno, comprobante fiscal ni historial de ventas filtrable por empleado; el trabajador no puede cobrar y los permisos manager/cashier siguen acotados.
 
 ## Rediseño visual de la interfaz — diciembre de 2026
+
+### Renovación del teléfono móvil
+
+- Se reorganizó la pantalla de inicio del CS OS en cuatro columnas para facilitar el uso táctil en orientación vertical.
+- Se añadió un fondo ilustrado propio de un barrio caribeño y ocho iconos SVG caricaturescos para las aplicaciones principales.
+- Se diseñaron visualmente MiBarrio y TropiChat con estilos diferenciados: morado para la red de amistades y verde tropical para la mensajería.
+- Las vistas internas se adaptan al área del teléfono con desplazamiento propio, tarjetas compactas y botones grandes.
+- El módulo conserva el funcionamiento en pantalla pequeña y reubica la información del dispositivo debajo del teléfono.
+
 
 Se inició una renovación visual de la aplicación para que se perciba como un videojuego social y de simulación, no como un panel de comercio electrónico:
 
