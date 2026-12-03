@@ -1018,6 +1018,27 @@
                   <button class="primary-button" type="submit">Guardar unidad generadora</button>
                   <p class="feedback" id="power-admin-generator-feedback" role="status" aria-live="polite"></p>
                 </form>
+                <form id="power-admin-resource-form" class="power-admin-form">
+                  <h4>Recursos de la empresa estatal</h4>
+                  <p class="muted">Selecciona la empresa y localidad en el bloque de circuitos. Estos niveles determinan personal disponible, combustible, repuestos y estado técnico.</p>
+                  <label>Empresa pública
+                    <select id="power-admin-resource-company">
+                      <option value="empresa-electrica">Empresa Eléctrica</option>
+                      <option value="telecomunicaciones">Telecomunicaciones Nacionales</option>
+                      <option value="comercio-abastecimiento">Comercio y Abastecimiento</option>
+                      <option value="transporte-provincial">Transporte Provincial</option>
+                    </select>
+                  </label>
+                  <div class="power-admin-form-grid">
+                    <label>Cobertura de personal (%)<input id="power-admin-resource-staffing" type="number" min="0" max="100" step="1" value="100" required></label>
+                    <label>Reserva de combustible (%)<input id="power-admin-resource-fuel" type="number" min="0" max="100" step="1" value="100" required></label>
+                    <label>Disponibilidad de repuestos (%)<input id="power-admin-resource-spares" type="number" min="0" max="100" step="1" value="100" required></label>
+                    <label>Condición de los equipos (%)<input id="power-admin-resource-equipment" type="number" min="0" max="100" step="1" value="100" required></label>
+                  </div>
+                  <label>Observaciones<input id="power-admin-resource-notes" maxlength="240" placeholder="Ej. falta de combustible para las brigadas"></label>
+                  <button class="primary-button" type="submit">Actualizar recursos estatales</button>
+                  <p class="feedback" id="power-admin-resource-feedback" role="status" aria-live="polite"></p>
+                </form>
                 <div class="power-admin-state">
                   <div class="power-admin-state-heading"><h4>Elementos configurados</h4><button class="chat-refresh" id="refresh-power-admin-state" type="button" aria-label="Actualizar configuración">↻</button></div>
                   <div id="power-admin-circuit-list" class="power-admin-item-list"></div>
