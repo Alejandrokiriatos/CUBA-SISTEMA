@@ -1957,6 +1957,66 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(afterLogout.statusCode, 401);
 });
 
+test("public transport consumes the state company's fuel reserve on every departure", async () => {
+  const operator = await register("fuel-operator@example.test");
+  const heartbeat = await request("POST", "/api/presence/heartbeat", operator.cookie);
+  assert.equal(heartbeat.statusCode, 200, heartbeat.body);
+
+  const configureFuelReserve = await app.inject({
+    method: "POST",
+    url: "/api/admin/public-enterprises/resources",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      companyId: "transporte-provincial",
+      provinceId: "la-habana",
+      localityId: "centro-habana",
+      staffingCoveragePercent: 100,
+      fuelReservePercent: 1,
+      sparePartsPercent: 100,
+      equipmentConditionPercent: 100,
+      notes: "Prueba de consumo automático de combustible."
+    }
+  });
+  assert.equal(configureFuelReserve.statusCode, 200, configureFuelReserve.body);
+
+  const transportBefore = await request("GET", "/api/transport", operator.cookie);
+  assert.equal(transportBefore.statusCode, 200, transportBefore.body);
+  assert.equal(transportBefore.json().publicService.fuelReservePercent, 1);
+  const demoRoute = transportBefore.json().routes.find(
+    (route: { id: string }) => route.id === "demo-route-centro-vedado"
+  );
+  assert.ok(demoRoute, "La ruta urbana de demostración debe estar disponible.");
+
+  const board = await request(
+    "POST",
+    "/api/transport/routes/" + demoRoute.id + "/board",
+    operator.cookie,
+    {}
+  );
+  assert.equal(board.statusCode, 202, board.body);
+  assert.equal(board.json().enterpriseFuelConsumedPercent, 1);
+  assert.equal(board.json().enterpriseFuelReserveRemainingPercent, 0);
+
+  const savedFuelReserve = db.prepare(`SELECT fuel_reserve_percent
+    FROM public_enterprise_resource_controls
+    WHERE company_id = 'transporte-provincial'
+      AND province_id = 'la-habana' AND locality_id = 'centro-habana'`)
+    .get() as { fuel_reserve_percent: number };
+  assert.equal(savedFuelReserve.fuel_reserve_percent, 0);
+
+  const publicStatusAfterDeparture = await request("GET", "/api/world/public-enterprises", operator.cookie);
+  const transportCompany = publicStatusAfterDeparture.json().companies.find(
+    (company: { id: string }) => company.id === "transporte-provincial"
+  );
+  assert.equal(transportCompany.resources.fuelReservePercent, 0);
+  assert.equal(transportCompany.operation.operatingPercent, 5);
+  assert.equal(transportCompany.operation.status, "stopped");
+
+  const transportAfter = await request("GET", "/api/transport", operator.cookie);
+  assert.equal(transportAfter.json().publicService.fuelReservePercent, 0);
+  assert.equal(transportAfter.json().publicService.operatingPercent, 5);
+});
+
 after(async () => {
   await app.close();
   db.close();
