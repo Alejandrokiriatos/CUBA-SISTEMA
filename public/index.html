@@ -874,6 +874,33 @@
             <div><p class="eyebrow">INFRAESTRUCTURA COMPARTIDA · ETAPA 4</p><h2>Servicios del país</h2><p class="muted">Consulta la electricidad local y las mediciones provinciales de la red móvil.</p></div>
             <span class="stage-tag">REDES PÚBLICAS</span>
           </div>
+          <section class="power-grid-panel" aria-label="Estado de la red eléctrica">
+            <div class="power-grid-heading">
+              <div><p class="eyebrow">RED ELÉCTRICA</p><h3>Estado del circuito local</h3><p class="muted" id="power-grid-location">Consultando circuito...</p></div>
+              <button class="chat-refresh" id="refresh-power-grid" type="button" aria-label="Actualizar red eléctrica">↻</button>
+            </div>
+            <div class="power-grid-metrics">
+              <article><span>Disponibilidad</span><strong id="power-grid-state">Consultando...</strong></article>
+              <article><span>Circuito</span><strong id="power-grid-circuit">—</strong></article>
+              <article><span>Generación disponible</span><strong id="power-grid-generation">—</strong></article>
+              <article><span>Demanda asignada</span><strong id="power-grid-demand">—</strong></article>
+            </div>
+            <div class="power-grid-capacity">
+              <div><span>Abastecimiento del circuito</span><strong id="power-grid-supply">—</strong></div>
+              <div class="power-grid-track"><span id="power-grid-supply-fill"></span></div>
+            </div>
+            <div class="power-grid-footer">
+              <span id="power-grid-mode">Modo de control: —</span>
+              <span id="power-grid-next-change">Próximo cambio: —</span>
+            </div>
+            <p class="power-grid-reason" id="power-grid-reason"></p>
+            <div class="power-grid-units" id="power-grid-units"></div>
+            <div class="power-grid-history" id="power-grid-history">
+              <p class="presence-empty">No hay cambios recientes de circuito.</p>
+            </div>
+          </section>
+          <p class="system-note"><span class="note-dot"></span> Los kW y capacidades que se muestran aquí son parámetros de simulación del juego configurados por la administración, no mediciones reales de las centrales eléctricas de Cuba.</p>
+
           <section class="telecom-current-panel">
             <div class="telecom-current-heading">
               <div><p class="eyebrow">TU LOCALIDAD</p><h3 id="telecom-current-location">Consultando ubicación...</h3></div>
