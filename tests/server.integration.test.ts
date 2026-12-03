@@ -2183,6 +2183,73 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(tankerAtDestination.current_province_id, "matanzas");
   assert.equal(tankerAtDestination.current_locality_id, "matanzas-ciudad");
 
+  // A plant fault reduces output, opens an electrician work order and can only
+  // be repaired through a qualified employee's active shift and real stock.
+  const generatorTechnician = await register("generator-technician@example.test");
+  const generatorTechnicianId = generatorTechnician.session.character.id;
+  db.prepare("UPDATE characters SET province_id = 'matanzas', locality_id = 'matanzas-ciudad' WHERE id = ?")
+    .run(generatorTechnicianId);
+  db.prepare(`INSERT INTO player_employments (character_id, company_id, job_id, status, hired_at)
+    VALUES (?, 'empresa-electrica', 'operario-electrico', 'active', ?)`)
+    .run(generatorTechnicianId, new Date().toISOString());
+  const generatorRepairShiftId = "generator-repair-shift-0001";
+  db.prepare(`INSERT INTO player_work_shifts
+    (id, character_id, company_id, job_id, started_at, status)
+    VALUES (?, ?, 'empresa-electrica', 'operario-electrico', ?, 'active')`)
+    .run(generatorRepairShiftId, generatorTechnicianId, new Date(Date.now() - 120_000).toISOString());
+
+  const generatorFailure = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/generation-unit/failure",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      unitCode: "MTZ-G1",
+      failureType: "mechanical",
+      severity: "major",
+      reason: "Fallo mecánico en el conjunto de generación.",
+      conditionLossPercent: 35,
+      requiredWork: 1,
+      fuelUnitsPerWork: 0,
+      sparePartsUnitsPerWork: 1
+    }
+  });
+  assert.equal(generatorFailure.statusCode, 201, generatorFailure.body);
+  assert.equal(generatorFailure.json().status, "maintenance");
+  assert.equal(generatorFailure.json().conditionAfter, 65);
+  const failedGenerator = db.prepare("SELECT status, condition_percent FROM power_generation_units WHERE province_id = 'matanzas' AND unit_code = 'MTZ-G1'")
+    .get() as { status: string; condition_percent: number };
+  assert.equal(failedGenerator.status, "maintenance");
+  assert.equal(failedGenerator.condition_percent, 65);
+
+  const generatorRepairTasks = await request("GET", "/api/jobs/tasks", generatorTechnician.cookie);
+  assert.equal(generatorRepairTasks.statusCode, 200, generatorRepairTasks.body);
+  const generatorRepairOrder = generatorRepairTasks.json().maintenanceOrders.find(
+    (order: { id: string }) => order.id === generatorFailure.json().orderId
+  );
+  assert.ok(generatorRepairOrder);
+  assert.equal(generatorRepairOrder.generatorUnitId, failedGenerator ? "MTZ-G1" : null);
+  assert.equal(generatorRepairOrder.canContribute, true);
+
+  const repairGenerator = await request(
+    "POST",
+    "/api/jobs/maintenance-orders/" + generatorFailure.json().orderId + "/work",
+    generatorTechnician.cookie
+  );
+  assert.equal(repairGenerator.statusCode, 200, repairGenerator.body);
+  assert.equal(repairGenerator.json().completed, true);
+  assert.equal(repairGenerator.json().generatorRestored, true);
+  assert.equal(repairGenerator.json().generatorConditionPercent, 100);
+
+  const restoredGenerator = db.prepare("SELECT status, condition_percent FROM power_generation_units WHERE province_id = 'matanzas' AND unit_code = 'MTZ-G1'")
+    .get() as { status: string; condition_percent: number };
+  assert.equal(restoredGenerator.status, "online");
+  assert.equal(restoredGenerator.condition_percent, 100);
+  const resolvedGeneratorIncident = db.prepare("SELECT status FROM power_generation_incidents WHERE id = ?")
+    .get(generatorFailure.json().incidentId) as { status: string };
+  assert.equal(resolvedGeneratorIncident.status, "resolved");
+
   const logout = await request("POST", "/api/auth/logout", alice.cookie);
   assert.equal(logout.statusCode, 200);
   const afterLogout = await request("GET", "/api/presence/locality", alice.cookie);
