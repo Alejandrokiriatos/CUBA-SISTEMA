@@ -9028,6 +9028,7 @@ if (process.env.NODE_ENV !== "test") {
       // Fuel tanks advance independently of online players and open UI screens.
       settlePowerGenerationFuel();
       processPowerFuelDeliveryArrivals();
+      settleConfiguredWaterNetworks();
       const scheduledCircuits = db.prepare(`SELECT c.province_id, c.locality_id
         FROM locality_power_circuits c
         LEFT JOIN province_power_grid g ON g.province_id = c.province_id
