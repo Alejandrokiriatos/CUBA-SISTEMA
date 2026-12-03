@@ -76,15 +76,18 @@ async function checkServer() {
 }
 
 function setScreen(name) {
-  const available = ["home", "phone", "map", "jobs", "chat", "market", "businesses", "inventory", "profile"];
+  const available = ["home", "phone", "map", "transport", "jobs", "chat", "market", "businesses", "inventory", "profile"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
-  $$(".nav-button[data-screen]").forEach((button) => {
+  $("#refresh-fleet")?.addEventListener("click", loadFleetPanel);
+
+$(".nav-button[data-screen]").forEach((button) => {
     const active = button.dataset.screen === name;
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
+  if (name === "transport") loadFleetPanel();
   if (name === "chat") loadContacts();
   if (name === "market") loadMarket();
   if (name === "jobs") loadJobs();
@@ -119,7 +122,8 @@ function initials(value) {
 async function enterGame(session) {
   landing.classList.add("hidden");
   gamePanel.classList.remove("hidden");
-  setScreen("home");
+  const requestedScreen = new URLSearchParams(window.location.search).get("screen");
+  setScreen(requestedScreen || "home");
   updateCitizen(session);
   await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts(), loadEconomy(), loadInventory(), loadJobs(), loadBusinesses()]);
 }
@@ -378,6 +382,189 @@ $("#start-travel").addEventListener("click", async () => {
     button.disabled = false;
   }
 });
+
+function fleetLocalityName(provinceId, localityId) {
+  const province = worldCatalog.find((item) => item.id === provinceId);
+  const locality = province?.localities.find((item) => item.id === localityId);
+  return (locality?.name || localityId) + (province ? " · " + province.name : "");
+}
+
+function fleetMeter(label, value, tone = "") {
+  const wrapper = document.createElement("div");
+  wrapper.className = "fleet-meter";
+  const line = document.createElement("div");
+  line.className = "fleet-meter-label";
+  const name = document.createElement("span");
+  name.textContent = label;
+  const amount = document.createElement("strong");
+  const percent = Math.max(0, Math.min(100, Number(value) || 0));
+  amount.textContent = Math.round(percent) + "%";
+  line.append(name, amount);
+  const track = document.createElement("div");
+  track.className = "fleet-meter-track " + tone;
+  const fill = document.createElement("span");
+  fill.style.width = percent + "%";
+  track.append(fill);
+  wrapper.append(line, track);
+  return wrapper;
+}
+
+async function loadFleetPanel() {
+  const routesEl = $("#fleet-route-list");
+  const vehiclesEl = $("#fleet-vehicle-list");
+  const maintenanceEl = $("#fleet-maintenance-list");
+  const feedback = $("#fleet-feedback");
+  if (!routesEl || !vehiclesEl || !maintenanceEl) return;
+  feedback.textContent = "";
+  try {
+    const data = await api("/api/transport");
+    routesEl.replaceChildren();
+    vehiclesEl.replaceChildren();
+    maintenanceEl.replaceChildren();
+    const location = data.location || {};
+    const travel = await api("/api/travel").catch(() => ({ status: "unknown" }));
+    const inTransit = travel.status === "in_transit";
+
+    if (!data.routes?.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "Todavía no existen líneas de transporte en esta localidad.";
+      routesEl.append(empty);
+    }
+
+    (data.routes || []).forEach((route) => {
+      const card = document.createElement("article");
+      card.className = "fleet-route-card";
+      const head = document.createElement("div");
+      head.className = "fleet-route-head";
+      const icon = document.createElement("span");
+      icon.className = "fleet-route-icon";
+      icon.textContent = "🚌";
+      const copy = document.createElement("div");
+      copy.className = "fleet-route-copy";
+      const title = document.createElement("strong");
+      title.textContent = route.name;
+      const number = document.createElement("small");
+      number.textContent = route.vehicle_code ? route.vehicle_code : "Línea sin vehículo asignado";
+      copy.append(title, number);
+      const badge = document.createElement("span");
+      const operational = route.vehicle_id && route.vehicle_status === "active" && Number(route.fuel_percent) > 0 && Number(route.condition_percent) > 0;
+      badge.className = "fleet-status " + (operational ? "good" : "warning");
+      badge.textContent = operational ? "EN SERVICIO" : "FUERA DE SERVICIO";
+      head.append(icon, copy, badge);
+
+      const path = document.createElement("div");
+      path.className = "fleet-route-path";
+      const from = document.createElement("span");
+      from.textContent = fleetLocalityName(route.origin_province_id, route.origin_locality_id);
+      const arrow = document.createElement("b");
+      arrow.textContent = "➜";
+      const to = document.createElement("span");
+      to.textContent = fleetLocalityName(route.destination_province_id, route.destination_locality_id);
+      path.append(from, arrow, to);
+
+      const meta = document.createElement("div");
+      meta.className = "fleet-route-meta";
+      const fare = document.createElement("span");
+      fare.textContent = "Tarifa: " + (Number(route.fare_cents || 0) / 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " CUP";
+      const interval = document.createElement("span");
+      interval.textContent = "Frecuencia: " + Number(route.interval_minutes || 30) + " min";
+      meta.append(fare, interval);
+
+      const action = document.createElement("button");
+      action.type = "button";
+      action.className = "primary-button fleet-board-button";
+      const atOrigin = location.province_id === route.origin_province_id && location.locality_id === route.origin_locality_id;
+      action.textContent = inTransit ? "Ya estás viajando" : atOrigin ? "Subir al vehículo →" : "Viaja primero a la terminal";
+      action.disabled = !operational || !atOrigin || inTransit;
+      action.addEventListener("click", async () => {
+        action.disabled = true;
+        feedback.textContent = "";
+        try {
+          const result = await api("/api/transport/routes/" + encodeURIComponent(route.id) + "/board", {
+            method: "POST",
+            body: JSON.stringify({})
+          });
+          feedback.textContent = "¡Viaje iniciado! Llegada estimada: " + new Date(result.arrivalAt).toLocaleTimeString() + ".";
+          await Promise.allSettled([loadTravel(), loadWorld(), loadServices(), syncPresence()]);
+          await loadFleetPanel();
+        } catch (error) {
+          feedback.textContent = error.message;
+          action.disabled = false;
+        }
+      });
+      card.append(head, path, meta);
+      if (route.vehicle_id) {
+        const condition = fleetMeter("Estado mecánico", route.condition_percent, "condition");
+        const fuel = fleetMeter("Combustible", route.fuel_percent, "fuel");
+        card.append(condition, fuel);
+      } else {
+        const note = document.createElement("p");
+        note.className = "fleet-card-note";
+        note.textContent = "Esta línea espera la asignación de un vehículo.";
+        card.append(note);
+      }
+      card.append(action);
+      routesEl.append(card);
+    });
+
+    if (!data.vehicles?.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "La empresa todavía no ha incorporado vehículos.";
+      vehiclesEl.append(empty);
+    }
+    (data.vehicles || []).forEach((vehicle) => {
+      const card = document.createElement("article");
+      card.className = "fleet-vehicle-card";
+      const head = document.createElement("div");
+      head.className = "fleet-vehicle-head";
+      const icon = document.createElement("span");
+      icon.textContent = ({ bus: "🚌", minibus: "🚐", truck: "🚚", van: "🚐", service: "🛠️" })[vehicle.vehicle_type] || "🚍";
+      const title = document.createElement("strong");
+      title.textContent = vehicle.code + " · " + vehicle.name;
+      head.append(icon, title);
+      const meta = document.createElement("p");
+      meta.className = "muted";
+      meta.textContent = String(vehicle.vehicle_type).toUpperCase() + " · " + vehicle.capacity + " plazas · " + (vehicle.route_name || "Sin ruta asignada");
+      const status = document.createElement("span");
+      status.className = "fleet-status " + (vehicle.status === "active" ? "good" : "warning");
+      status.textContent = vehicle.status === "active" ? "OPERATIVO" : vehicle.status === "maintenance" ? "EN TALLER" : "FUERA DE SERVICIO";
+      card.append(head, meta, status, fleetMeter("Combustible", vehicle.fuel_percent, "fuel"), fleetMeter("Condición", vehicle.condition_percent, "condition"));
+      vehiclesEl.append(card);
+    });
+
+    if (!data.maintenance?.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "No hay vehículos esperando reparación.";
+      maintenanceEl.append(empty);
+    }
+    (data.maintenance || []).forEach((task) => {
+      const card = document.createElement("article");
+      card.className = "fleet-maintenance-card";
+      const title = document.createElement("strong");
+      title.textContent = task.vehicle_code + " · " + task.title;
+      const description = document.createElement("p");
+      description.className = "muted";
+      description.textContent = task.description || "Orden de taller pendiente de atención.";
+      const status = document.createElement("span");
+      status.className = "fleet-status warning";
+      status.textContent = task.status === "in_progress" ? "EN REPARACIÓN" : "PENDIENTE";
+      card.append(title, description, status);
+      maintenanceEl.append(card);
+    });
+  } catch (error) {
+    [routesEl, vehiclesEl, maintenanceEl].forEach((element) => {
+      element.replaceChildren();
+      const message = document.createElement("p");
+      message.className = "presence-empty";
+      message.textContent = error.message;
+      element.append(message);
+    });
+    feedback.textContent = error.message;
+  }
+}
 
 async function loadContacts() {
   try {
