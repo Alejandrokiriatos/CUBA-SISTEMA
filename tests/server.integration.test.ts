@@ -966,6 +966,23 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(openCashShiftAgain.json().replayed, true);
   assert.equal(openCashShiftAgain.json().shiftId, openCashShift.json().shiftId);
 
+  const ownerCannotRemoveCashierWithOpenTill = await request(
+    "DELETE",
+    "/api/businesses/" + businessId + "/members/" + bob.session.character.id,
+    alice.cookie
+  );
+  assert.equal(ownerCannotRemoveCashierWithOpenTill.statusCode, 409);
+  assert.match(ownerCannotRemoveCashierWithOpenTill.json().error, /cerrar su turno/i);
+
+  const ownerCannotDemoteCashierWithOpenTill = await request(
+    "PATCH",
+    "/api/businesses/" + businessId + "/members/" + bob.session.character.id + "/role",
+    alice.cookie,
+    { role: "worker" }
+  );
+  assert.equal(ownerCannotDemoteCashierWithOpenTill.statusCode, 409);
+  assert.match(ownerCannotDemoteCashierWithOpenTill.json().error, /cerrar su turno/i);
+
   const bobOpenCashShiftState = await request("GET", "/api/businesses", bob.cookie);
   assert.equal(bobOpenCashShiftState.json().businesses[0].cashRegister.openingCashCents, 500);
   assert.equal(bobOpenCashShiftState.json().businesses[0].cashRegister.expectedCashCents, 500);
