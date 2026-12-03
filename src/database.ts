@@ -205,6 +205,42 @@ for (const observation of PROVINCE_TELECOM_OBSERVATIONS) {
 }
 
 
+// Public enterprises persist the operating capacity produced by the shared
+// electricity and mobile-network state of each locality.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS public_enterprise_operations (
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    operating_percent INTEGER NOT NULL CHECK (operating_percent BETWEEN 0 AND 100),
+    status TEXT NOT NULL CHECK (status IN ('operational','strained','limited','critical','stopped')),
+    electricity_available INTEGER NOT NULL CHECK (electricity_available IN (0,1)),
+    mobile_network_available INTEGER NOT NULL CHECK (mobile_network_available IN (0,1)),
+    network_quality_score INTEGER CHECK (network_quality_score BETWEEN 0 AND 100),
+    restrictions_json TEXT NOT NULL DEFAULT '[]',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (company_id, province_id, locality_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_enterprise_operations_locality
+    ON public_enterprise_operations(province_id, locality_id, status);
+
+  CREATE TABLE IF NOT EXISTS public_enterprise_operation_history (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    previous_percent INTEGER NOT NULL,
+    current_percent INTEGER NOT NULL,
+    previous_status TEXT NOT NULL,
+    current_status TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    changed_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_enterprise_operation_history
+    ON public_enterprise_operation_history(company_id, province_id, locality_id, changed_at);
+`);
+
+
 
 // Accepted contacts and persistent direct messages for the first communications module.
 db.exec(`
