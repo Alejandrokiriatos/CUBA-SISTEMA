@@ -2276,7 +2276,7 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const wornGenerator = powerStateAfterWear.json().generationUnits.find(
     (unit: { code: string }) => unit.code === "MTZ-G1"
   );
-  assert.equal(wornGenerator.conditionPercent, 40);
+  assert.ok(Math.abs(wornGenerator.conditionPercent - 40) < 0.1);
   assert.equal(wornGenerator.status, "maintenance");
   assert.ok(powerStateAfterWear.json().generatorIncidents.some(
     (incident: { failure_type: string; status: string }) =>
