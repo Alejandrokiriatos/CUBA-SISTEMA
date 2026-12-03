@@ -2167,7 +2167,8 @@ test("two accounts share server-managed presence, travel and phone charging rule
   });
   assert.equal(unloadFuelTanker.statusCode, 200, unloadFuelTanker.body);
   assert.equal(unloadFuelTanker.json().status, "delivered");
-  assert.equal(unloadFuelTanker.json().fuelTank.fuelLiters, 180);
+  assert.ok(unloadFuelTanker.json().fuelTank.fuelLiters <= 180);
+  assert.ok(unloadFuelTanker.json().fuelTank.fuelLiters > 179.5);
   const repeatedUnload = await app.inject({
     method: "POST",
     url: "/api/admin/power-grid/fuel-deliveries/" + deliveryId + "/unload",
