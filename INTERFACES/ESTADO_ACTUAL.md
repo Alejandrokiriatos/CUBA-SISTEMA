@@ -57,12 +57,16 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - El despacho considera disponibilidad, combustible y condición de cada unidad generadora.
 - Los circuitos esenciales reciben prioridad; los circuitos explícitamente manuales o rotativos no consumen la asignación del modo gestionado.
 - Cada circuito calcula generación asignada, respaldo local, porcentaje de suministro y estado.
+- Los tanques individuales de las unidades generadoras se persisten y consumen litros por hora mientras el generador está activo.
+- El repostaje transfiere combustible del almacén de la Empresa Eléctrica al tanque; el inventario se descuenta con control idempotente y se registra el movimiento.
+- Un trabajador del servidor liquida combustible cada 30 segundos aunque no haya jugadores conectados; los eventos se registran en SQLite.
+- El porcentaje de combustible de cada unidad se calcula desde el contenido del tanque y afecta su capacidad de generación.
 - Los cambios de disponibilidad se reflejan en `locality_infrastructure`, crean eventos/incidencias y afectan cargadores y empresas públicas.
 - API protegida para consultar los servicios de la localidad actual y API ciudadana para consultar el estado eléctrico provincial/local.
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** conectar consumo de combustible a inventarios y logística, mantenimientos/averías temporizadas de centrales, almacenamiento compartido, respaldo doméstico, medición por contador, mapa de cobertura por antena/barrio y efectos detallados sobre agua, refrigeración y transporte. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
+**Pendiente:** automatizar abastecimiento logístico (depósitos, camiones cisterna, rutas y órdenes de suministro), mantenimientos/averías temporizadas de centrales, almacenamiento compartido, respaldo doméstico, medición por contador, mapa de cobertura por antena/barrio y efectos detallados sobre agua, refrigeración y transporte. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
