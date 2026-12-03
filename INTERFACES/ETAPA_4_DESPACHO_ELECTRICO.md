@@ -1,122 +1,117 @@
-# Etapa 4 — infraestructura eléctrica nacional
+# Etapa 4 — electricidad, combustible y agua
 
-**Estado:** despacho provincial integrado; combustible de generadores persistente.  
-**Alcance:** simulación jugable del país. Las cifras configurables no se presentan como telemetría real ni como reparto real de la red cubana.
+**Estado:** sistemas persistentes conectados al servidor; integración de mantenimiento, logística y agua en primera versión.  
+**Alcance:** simulación de juego. Las potencias, demandas, consumos, presiones y reservas configurables no son telemetría oficial ni mediciones de las redes reales de Cuba.
 
-## Motor de generación y distribución
+## Generación y despacho eléctrico
 
 - `src/power-grid-simulation.ts` calcula generación utilizable y distribuye kW entre circuitos.
-- Cada unidad aporta según capacidad, disponibilidad, combustible, condición técnica y estado operativo.
-- El servidor ordena circuitos esenciales primero y respeta prioridades administrativas.
-- El respaldo local solo cubre la parte restante de la demanda de su circuito.
-- Cada circuito devuelve generación asignada, respaldo usado, suministro total, porcentaje y estado.
-- Los cálculos son deterministas: los mismos datos producen el mismo despacho.
-- El motor está conectado a `getPowerGridSnapshot` en `src/server.ts`. Los modos manual y rotativo conservan su lógica propia; el modo gestionado utiliza el despacho compartido.
+- Cada unidad aporta según potencia, disponibilidad, combustible, condición técnica y estado operativo.
+- El modo gestionado prioriza circuitos esenciales y después usa prioridades de administración.
+- El respaldo de un circuito solo cubre su demanda restante; no se cuenta como generación de la red.
+- El modo manual y el rotativo conservan sus reglas específicas.
+- El servidor actualiza `locality_infrastructure` y crea eventos/incidencias cuando cambia la disponibilidad.
+- Los apagones desconectan cargadores domésticos y reducen la capacidad operativa de las empresas públicas afectadas.
 
-## Combustible persistente de generadores
+## Combustible de las centrales
 
-- `src/power-grid-fuel.ts` liquida el consumo por tiempo transcurrido.
-- Cada perfil de generador también permite configurar desgaste técnico por hora de operación. El desgaste se acumula solo cuando la unidad está en línea y tiene combustible.
-- SQLite guarda los tanques en `power_generation_fuel_profiles`.
-- Los repostajes y consumos se registran en `power_generation_fuel_events`.
-- Los camiones cisterna son vehículos reales de la flota (`fleet_vehicles`) registrados en `power_fuel_tankers`.
-- Las órdenes de suministro quedan persistidas en `power_fuel_delivery_orders` y reservan capacidad del tanque de destino.
-- El despacho exige que el camión esté en el almacén de origen, sea un camión activo, tenga combustible y capacidad suficiente, y no esté asignado a otra entrega.
-- La salida descuenta combustible del almacén de la Empresa Eléctrica en la misma transacción que marca la cisterna en tránsito.
-- El servidor calcula el viaje con las reglas del juego: 15 segundos dentro de una provincia y 60 segundos entre provincias.
-- Un ciclo del servidor marca automáticamente las entregas cuyo tiempo de llegada venció. La descarga llena el tanque del generador, registra el movimiento y libera la cisterna en su nueva ubicación.
-- Las órdenes pendientes se pueden cancelar. Las repetidas con la misma clave idempotente no generan órdenes duplicadas.
-- La ruta protegida `POST /api/admin/power-grid/generation-fuel-profile` configura el tanque y puede transferir combustible desde el almacén de la Empresa Eléctrica.
-- El almacén se descuenta en la misma transacción que aumenta el tanque del generador.
-- Las claves idempotentes evitan que repetir una solicitud de repostaje vuelva a descontar y acreditar el mismo combustible.
-- Los generadores en línea consumen litros por hora. Los que están fuera de servicio o en mantenimiento no consumen.
-- Un ciclo del servidor liquida los tanques cada 30 segundos, aunque no haya jugadores conectados. Al volver de una parada, el cálculo recupera hasta siete días y nunca consume más combustible del disponible.
-- El porcentaje de combustible usado en el cálculo de generación se deriva del tanque persistente cuando hay un perfil configurado.
-- El desgaste horario configurable reduce la condición técnica del generador. Al llegar al límite preventivo del 45%, el servidor crea una avería de desgaste y cambia la unidad a mantenimiento automáticamente.
+- `src/power-grid-fuel.ts` liquida el consumo de cada tanque según las horas que el generador estuvo en línea.
+- Los tanques quedan guardados en `power_generation_fuel_profiles`; los repostajes y consumos quedan en `power_generation_fuel_events`.
+- El porcentaje de combustible que usa el despacho se calcula desde el contenido real del tanque configurado.
+- La administración configura el depósito y el consumo horario en `POST /api/admin/power-grid/generation-fuel-profile`.
+- El repostaje directo transfiere combustible del almacén de la Empresa Eléctrica al tanque con una operación idempotente.
+- Un trabajador del servidor liquida el consumo cada 30 segundos, aunque no haya jugadores conectados. Tras una parada del servidor, la recuperación del consumo se limita a siete días.
+- Cada perfil puede incluir desgaste técnico por hora. Solo se acumula cuando el generador está encendido y tiene combustible.
+- Al llegar al umbral preventivo del 45% de condición, se abre automáticamente una incidencia de desgaste y la unidad pasa a mantenimiento.
 
-## Averías y reparación de centrales
+## Averías y reparación mediante empleo
 
-- La ruta protegida `POST /api/admin/power-grid/generation-unit/failure` permite informar averías mecánicas, eléctricas, de combustible o sobrecalentamiento, con severidad, pérdida de condición, trabajo necesario y materiales.
-- Una avería importante pone el generador en mantenimiento; una crítica lo deja fuera de servicio. No se permite abrir varias averías activas para la misma unidad.
-- Cada avería crea un registro en `power_generation_incidents` y una orden de trabajo para la Empresa Eléctrica, asignada al puesto `operario-electrico`.
-- La orden aparece en el listado de trabajo de los empleados de esa localidad. La reparación exige empleo y turno compatibles, tiempo mínimo de turno, combustible y repuestos disponibles, y una aportación de trabajo.
-- Al completar la orden, el servidor recupera la condición técnica registrada antes de la avería, restaura el estado anterior del generador, cierra la incidencia y recalcula el despacho eléctrico.
-- Las incidencias y su orden asociada quedan visibles en `GET /api/admin/power-grid/state?provinceId=...`.
+- `POST /api/admin/power-grid/generation-unit/failure` permite reportar averías mecánicas, eléctricas, de combustible y sobrecalentamiento.
+- Una avería importante pone el generador en mantenimiento; una crítica lo deja fuera de servicio. Una unidad no puede acumular averías abiertas duplicadas.
+- Cada incidencia se guarda en `power_generation_incidents` y genera una orden de reparación para la Empresa Eléctrica, asignada al puesto `operario-electrico`.
+- La orden aparece en el sistema laboral. Repararla requiere empleo compatible, turno activo, tiempo mínimo, combustible, repuestos y aportaciones de trabajo.
+- Al completar el trabajo, el servidor cierra la incidencia, recupera la condición anterior a la avería, restaura el estado operativo previo y recalcula el despacho.
+- El estado y las incidencias se consultan en `GET /api/admin/power-grid/state?provinceId=...`.
 
-## API administrativa
+## Logística de combustible por cisternas
 
-Todas las rutas requieren `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`.
+- Los camiones de la flota se pueden registrar como cisternas en `power_fuel_tankers`.
+- Las órdenes se guardan en `power_fuel_delivery_orders` y reservan espacio en el tanque de destino.
+- El despacho requiere cisterna activa, tipo camión, ubicación correcta, combustible y capacidad de carga suficientes.
+- Al salir, el almacén de origen se descuenta dentro de la misma transacción que pone el vehículo en tránsito.
+- Los viajes usan las reglas actuales del juego: 15 segundos dentro de una provincia y 60 segundos entre provincias.
+- El ciclo del servidor detecta las llegadas. La descarga incrementa el tanque de la central, registra el movimiento y libera la cisterna en la localidad de destino.
+- Se pueden cancelar órdenes pendientes. Las claves idempotentes impiden crear órdenes repetidas.
+
+### Flujo administrativo de una entrega
+
+1. Crear un vehículo de flota de tipo `truck` mediante `POST /api/admin/fleet/vehicles`.
+2. Registrarlo como cisterna con `POST /api/admin/power-grid/fuel-tankers`, indicando capacidad y ubicación inicial.
+3. Crear el tanque del generador con `POST /api/admin/power-grid/generation-fuel-profile`. Para crear un tanque vacío, usar `fuelLiters: 0`.
+4. Crear la orden con `POST /api/admin/power-grid/fuel-deliveries`, indicando generador, almacén de origen, cantidad y clave idempotente.
+5. Despachar con `POST /api/admin/power-grid/fuel-deliveries/:orderId/dispatch` y el `tankerId`.
+6. Consultar `GET /api/admin/power-grid/fuel-logistics` hasta que la orden aparezca como `arrived`.
+7. Descargar con `POST /api/admin/power-grid/fuel-deliveries/:orderId/unload`.
+
+## Acueducto, bombeo y contadores residenciales
+
+- `src/water-system.ts` calcula producción, demanda atendida, demanda no cubierta, almacenamiento, presión y cobertura.
+- Cada localidad puede tener fuente de agua, demanda diaria, depósito, bomba, respaldo eléctrico y condición de tuberías en `locality_water_infrastructure`.
+- Los apagones detienen el bombeo principal. El respaldo configurado puede mantener una producción parcial, mientras el depósito abastece durante un tiempo.
+- Un ciclo del servidor actualiza las redes de agua cada 30 segundos. Las transiciones de servicio quedan registradas en `locality_water_events`.
+- `POST /api/admin/water/locality` configura la red local; `GET /api/admin/water/state?provinceId=...` consulta las localidades configuradas.
+- Los ciudadanos consultan el suministro mediante `GET /api/world/water`; `GET /api/housing` incorpora presión y estado al panel de vivienda.
+- Cada residencia tiene un contador persistente en `housing_water_meters`; las lecturas se guardan en `housing_water_meter_readings`.
+- La asignación inicial es 0,25 m³/día como parámetro de juego y se puede modificar por vivienda. El consumo registrado se ajusta según la presión y la disponibilidad.
+- El contador atribuye a la residencia una parte del consumo agregado de su localidad. No descuenta de nuevo el volumen del depósito, porque la demanda agregada ya se liquidó en la red local.
+- Administración puede consultar contadores con `GET /api/admin/water/meters?provinceId=...`, ajustar asignaciones con `POST /api/admin/water/household-meter` y conectar/desconectar acometidas con `POST /api/admin/water/residence-connection`.
+- La disponibilidad y presión del agua también afectan la capacidad operativa de las cuatro empresas públicas, añadiendo restricciones ante cortes o baja presión.
+
+## Rutas administrativas y ciudadanas
+
+Todas las rutas administrativas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-world-admin-token`.
 
 | Ruta | Función |
 |---|---|
-| `GET /api/admin/power-grid/state?provinceId=...` | Consulta red provincial, circuitos, unidades, tanques y operación de empresas públicas. |
+| `GET /api/admin/power-grid/state?provinceId=...` | Consulta centrales, circuitos, combustible, averías y empresas públicas. |
 | `POST /api/admin/power-grid/province` | Configura el modo y los parámetros provinciales. |
-| `POST /api/admin/power-grid/circuit` | Configura circuito, demanda, prioridad, respaldo y modo. |
+| `POST /api/admin/power-grid/circuit` | Configura demanda, prioridad, respaldo y modo de circuito. |
 | `POST /api/admin/power-grid/generation-unit` | Registra o actualiza una unidad generadora. |
-| `POST /api/admin/power-grid/generation-unit/failure` | Registra una avería, reduce condición y abre la orden de reparación. |
-| `POST /api/admin/power-grid/generation-fuel-profile` | Configura tanque, consumo horario y repostaje desde el almacén estatal. |
-| `POST /api/admin/power-grid/fuel-tankers` | Registra un camión activo como cisterna. |
-| `GET /api/admin/power-grid/fuel-logistics?provinceId=...` | Consulta cisternas y órdenes de suministro. |
-| `POST /api/admin/power-grid/fuel-deliveries` | Crea una orden y reserva capacidad del tanque destino. |
-| `POST /api/admin/power-grid/fuel-deliveries/:orderId/dispatch` | Carga y despacha una cisterna. |
-| `POST /api/admin/power-grid/fuel-deliveries/:orderId/unload` | Descarga el combustible cuando la cisterna llegó. |
-| `POST /api/admin/power-grid/fuel-deliveries/:orderId/cancel` | Cancela una orden todavía pendiente. |
-| `POST /api/admin/water/locality` | Configura fuente, demanda, depósitos, bombas y respaldo de agua por localidad. |
-| `GET /api/admin/water/state?provinceId=...` | Consulta presión, reserva y servicio de agua de las localidades configuradas. |
-| `GET /api/admin/water/meters?provinceId=...` | Consulta contadores domésticos y lecturas acumuladas. |
-| `POST /api/admin/water/household-meter` | Modifica la asignación diaria de un contador doméstico. |
-| `POST /api/admin/water/residence-connection` | Conecta o desconecta el servicio de agua de una residencia. |
-| `GET /api/world/water` | Consulta la red de agua de la residencia y el contador del ciudadano. |
+| `POST /api/admin/power-grid/generation-unit/failure` | Registra una avería y abre su orden de reparación. |
+| `POST /api/admin/power-grid/generation-fuel-profile` | Configura tanque, consumo y repostaje directo. |
+| `POST /api/admin/power-grid/fuel-tankers` | Registra un camión como cisterna. |
+| `GET /api/admin/power-grid/fuel-logistics?provinceId=...` | Consulta cisternas y órdenes de combustible. |
+| `POST /api/admin/power-grid/fuel-deliveries` | Crea una orden de suministro. |
+| `POST /api/admin/power-grid/fuel-deliveries/:orderId/dispatch` | Despacha una cisterna. |
+| `POST /api/admin/power-grid/fuel-deliveries/:orderId/unload` | Descarga en el tanque de la central. |
+| `POST /api/admin/power-grid/fuel-deliveries/:orderId/cancel` | Cancela una orden pendiente. |
+| `POST /api/admin/water/locality` | Configura fuente, demanda, depósito y bombeo de una localidad. |
+| `GET /api/admin/water/state?provinceId=...` | Consulta estado de agua por localidad. |
+| `GET /api/admin/water/meters?provinceId=...` | Consulta contadores domésticos. |
+| `POST /api/admin/water/household-meter` | Ajusta la asignación de un contador. |
+| `POST /api/admin/water/residence-connection` | Conecta o desconecta el servicio de una vivienda. |
+| `GET /api/world/power` | Consulta el estado eléctrico de la localidad del ciudadano. |
+| `GET /api/world/water` | Consulta el acueducto de su residencia y su contador. |
 
-Los ciudadanos consultan el resultado local mediante `GET /api/world/power`. Cuando cambia la disponibilidad, el servidor actualiza `locality_infrastructure`, registra eventos e incidencias, desconecta cargadores domésticos si hay apagón y recalcula las operaciones de las empresas públicas afectadas.
+## Pruebas y validación
 
-## Flujo administrativo de una entrega
+- `tests/power-grid-simulation.test.ts`: generación, prioridades, respaldo y despacho parcial.
+- `tests/power-grid-fuel.test.ts`: consumo temporal, tanque vacío y límite de recuperación.
+- `tests/water-system.test.ts`: bombeo, apagones, respaldo, depósito y límites de red.
+- `tests/public-enterprise-operations.test.ts`: dependencia empresarial del agua y de la presión.
+- `tests/server.integration.test.ts`: combustible, cisternas, averías, reparación laboral, agua residencial, contadores y efecto del agua sobre empresas públicas.
 
-1. Crear un vehículo de flota de tipo `truck` mediante `POST /api/admin/fleet/vehicles`.
-2. Registrar ese vehículo como cisterna con `POST /api/admin/power-grid/fuel-tankers`, indicando capacidad en litros y localidad inicial.
-3. Crear el tanque del generador con `POST /api/admin/power-grid/generation-fuel-profile`. Para crear un tanque vacío, usar `fuelLiters: 0`.
-4. Crear una orden con `POST /api/admin/power-grid/fuel-deliveries`, indicando provincia y código del generador, almacén de origen, litros y una clave idempotente única.
-5. Despachar con `POST /api/admin/power-grid/fuel-deliveries/:orderId/dispatch` y el `tankerId`.
-6. Consultar `GET /api/admin/power-grid/fuel-logistics` hasta que el estado de la orden sea `arrived`.
-7. Descargar con `POST /api/admin/power-grid/fuel-deliveries/:orderId/unload`. El tanque, el porcentaje de combustible del generador, el historial y la posición de la cisterna se actualizan.
-
-La ruta de descarga no permite superar la capacidad del tanque. Las órdenes pendientes reservan la capacidad de destino y el combustible disponible del almacén; cancelar una orden pendiente libera esas reservas. El control está implementado como API administrativa: el panel visual de logística queda para una iteración posterior.
-
-## Pruebas añadidas
-
-- `tests/power-grid-simulation.test.ts`: unidades, combustible, condición, prioridad esencial, desempate, respaldo y entradas inválidas.
-- `tests/power-grid-fuel.test.ts`: consumo por tiempo, unidad apagada, tanque vacío, límite de recuperación y marcas temporales futuras.
-- `tests/water-system.test.ts`: bombeo, consumo agregado, cortes eléctricos, respaldo y límites de depósito.
-- `tests/public-enterprise-operations.test.ts`: dependencia de empresas estatales ante baja presión o falta de agua.
-- `tests/server.integration.test.ts`: transferencia directa, consumo del tanque, cisterna, averías, reparación, desgaste preventivo, configuración de acueducto, medidor doméstico, acometida y efecto de la falta de agua sobre empresas públicas.
-
-La comprobación local aislada previa cubrió solamente los dos módulos puros de cálculo. **Las nuevas rutas del servidor, las migraciones y las pruebas de integración añadidas en este bloque todavía no se han ejecutado**; tampoco se ha ejecutado el conjunto completo del repositorio (`npm test` ni `npm run typecheck`). No se inició GitHub Actions para evitar consumir cuota de CI.
+**Validación pendiente:** las nuevas rutas, migraciones y pruebas de integración de este bloque todavía no se han ejecutado. Tampoco se ha ejecutado el conjunto completo (`npm test` ni `npm run typecheck`). No se inició GitHub Actions para evitar consumir cuota de CI.
 
 ## Límites actuales
 
-- La capacidad, demanda, prioridad, consumo horario y desgaste técnico son parámetros configurables de simulación.
-- Los datos públicos disponibles no permiten inferir la asignación exacta de generación por vivienda, barrio o circuito.
-- La logística implementa viajes directos almacén-generador. Todavía faltan depósitos intermedios, programación de flota, asignación automática de turnos y rutas de retorno.
-- La primera versión de averías y reparación está conectada al empleo de operario eléctrico; faltan contratos preventivos, catálogo de piezas específicas, cuadrillas, tiempo de reparación variable y averías distintas según tecnología de cada central.
-- Faltan almacenamiento eléctrico compartido, respaldo doméstico y medición individual por contador.
-## Acueducto, bombeo y contadores residenciales
+- Los valores de generación, demanda, consumo, presión y desgaste son parámetros de simulación; no corresponden a mediciones oficiales por circuito, barrio o vivienda.
+- La red de agua está modelada por localidad, no por barrios o sectores internos. Faltan válvulas, tuberías, depósitos intermedios, roturas localizadas y presión diferenciada por reparto.
+- Los contadores residenciales aún no registran el consumo detallado de cada aparato.
+- Faltan contratos de mantenimiento preventivo, catálogos de piezas específicas, cuadrillas y averías diferentes por tecnología de central.
+- Faltan almacenamiento eléctrico compartido, respaldo doméstico, rutas de retorno y planificación automática de cisternas.
+- El panel visual de administración de redes y combustible sigue pendiente; el control actual se realiza mediante API protegidas.
 
-- `src/water-system.ts` calcula producción de agua, consumo agregado, almacenamiento, demanda no cubierta, presión y cobertura de suministro.
-- SQLite persiste una red de agua por localidad en `locality_water_infrastructure`, con fuente, capacidad diaria, demanda, depósito, bombas, respaldo y condición de tuberías.
-- Los cortes eléctricos detienen el bombeo principal. Un respaldo configurable puede mantener una capacidad parcial de bombeo.
-- El servidor liquida cada red de agua en el ciclo de infraestructura de 30 segundos y también cuando un ciudadano o administrador consulta su estado.
-- Los cambios de estado quedan en `locality_water_events`; los resultados muestran presión, volumen almacenado, producción y demanda no cubierta.
-- Administración puede configurar una localidad con `POST /api/admin/water/locality` y consultar todas las redes de una provincia con `GET /api/admin/water/state?provinceId=...`.
-- Los ciudadanos consultan su servicio con `GET /api/world/water`. La pantalla de vivienda añade disponibilidad, presión y consumo del contador.
-- Cada residencia tiene un contador persistente en `housing_water_meters`. El historial de lecturas queda en `housing_water_meter_readings`.
-- Cada contador tiene una asignación diaria configurable (el valor inicial de juego es 0,25 m³/día). La lectura se reduce según presión y disponibilidad del servicio.
-- El contador registra la parte residencial del consumo agregado ya descontado por la red de la localidad; no resta dos veces el volumen del depósito.
-- Administración puede consultar contadores con `GET /api/admin/water/meters?provinceId=...`, ajustar la asignación con `POST /api/admin/water/household-meter` y conectar/desconectar una vivienda con `POST /api/admin/water/residence-connection`.
-- Las empresas públicas ya consideran la disponibilidad y presión del agua como dependencia adicional. Una interrupción o baja presión reduce su capacidad operativa y añade restricciones.
-- Estos valores son parámetros de simulación configurables; no son mediciones reales de acueductos o viviendas cubanas.
+## Siguiente bloque
 
-
-
-## Siguiente bloque de la etapa 4
-
-Dividir las redes de agua por barrios/repartos y sectores de presión, con depósitos, válvulas y roturas reparables. Después ampliar el abastecimiento de combustible con depósitos intermedios y planificación automática de cisternas.
+Dividir el acueducto por barrios/repartos, sectores de presión, válvulas y depósitos, de forma que una avería pueda afectar a una zona sin cortar toda la localidad. Después ampliar depósitos intermedios y planificación de cisternas.
