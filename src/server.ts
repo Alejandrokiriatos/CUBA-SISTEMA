@@ -2301,6 +2301,7 @@ type PowerGenerationFailureInput = {
   severity: "minor" | "major" | "critical";
   reason: string;
   conditionLossPercent: number;
+  conditionBeforePercent?: number;
   requiredWork: number;
   fuelUnitsPerWork: number;
   sparePartsUnitsPerWork: number;
@@ -2317,7 +2318,8 @@ function createPowerGenerationIncident(input: PowerGenerationFailureInput) {
       condition_percent: number; status: string; unit_code: string; name: string;
     } | undefined;
   if (!unit) throw new Error("GENERATOR_NOT_FOUND");
-  const conditionBefore = Math.max(0, Math.min(100, unit.condition_percent));
+  const conditionBefore = Math.max(0, Math.min(100,
+    input.conditionBeforePercent ?? unit.condition_percent));
   const conditionAfter = Math.max(0, conditionBefore - Math.max(0, input.conditionLossPercent));
   const incidentId = randomUUID();
   const orderId = randomUUID();
@@ -2404,7 +2406,8 @@ function settlePowerGenerationFuel(provinceId?: string) {
         failureType: "wear",
         severity: "major",
         reason: "Desgaste acumulado: el equipo alcanzó el límite preventivo de condición técnica.",
-        conditionLossPercent: 0,
+        conditionLossPercent: conditionLoss,
+        conditionBeforePercent: row.condition_percent,
         requiredWork: 3,
         fuelUnitsPerWork: 4,
         sparePartsUnitsPerWork: 2
