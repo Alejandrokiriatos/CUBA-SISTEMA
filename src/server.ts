@@ -2080,6 +2080,155 @@ app.post<{ Params: { orderId: string } }>(
   }
 );
 
+app.post<{ Body: {
+  provinceId?: string;
+  localityId?: string;
+  sourceName?: string;
+  sourceCapacityM3PerDay?: number;
+  dailyDemandM3?: number;
+  storageCapacityM3?: number;
+  initialStoredVolumeM3?: number;
+  pumpPowerKw?: number;
+  backupPowerKw?: number;
+  energyKwhPerM3?: number;
+  networkConditionPercent?: number;
+  notes?: string;
+} }>("/api/admin/water/locality", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de agua no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const sourceName = String(request.body?.sourceName ?? "Fuente local").trim().slice(0, 80);
+  const sourceCapacityM3PerDay = request.body?.sourceCapacityM3PerDay;
+  const dailyDemandM3 = request.body?.dailyDemandM3;
+  const storageCapacityM3 = request.body?.storageCapacityM3;
+  const initialStoredVolumeM3 = request.body?.initialStoredVolumeM3;
+  const pumpPowerKw = request.body?.pumpPowerKw;
+  const backupPowerKw = request.body?.backupPowerKw ?? 0;
+  const energyKwhPerM3 = request.body?.energyKwhPerM3;
+  const networkConditionPercent = request.body?.networkConditionPercent ?? 100;
+  const notes = String(request.body?.notes ?? "").trim().slice(0, 240);
+  const { findLocality } = await import("./world-data.js");
+
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad indicada no existe." });
+  if (sourceName.length < 3)
+    return reply.code(400).send({ error: "El nombre de la fuente de agua debe tener al menos 3 caracteres." });
+  for (const [label, value, max] of [
+    ["capacidad de la fuente", sourceCapacityM3PerDay, 10_000_000],
+    ["demanda diaria", dailyDemandM3, 10_000_000],
+    ["capacidad de almacenamiento", storageCapacityM3, 10_000_000],
+    ["potencia de bombeo", pumpPowerKw, 1_000_000],
+    ["potencia de respaldo", backupPowerKw, 1_000_000],
+    ["energía por metro cúbico", energyKwhPerM3, 100_000],
+    ["condición de la red", networkConditionPercent, 100]
+  ] as const) {
+    if (!Number.isFinite(value) || Number(value) < 0 || Number(value) > max)
+      return reply.code(400).send({ error: "El valor de " + label + " no es válido." });
+  }
+  if (Number(energyKwhPerM3) <= 0)
+    return reply.code(400).send({ error: "La energía por metro cúbico debe ser mayor que cero." });
+  if (initialStoredVolumeM3 !== undefined
+    && (!Number.isFinite(initialStoredVolumeM3) || Number(initialStoredVolumeM3) < 0
+      || Number(initialStoredVolumeM3) > Number(storageCapacityM3)))
+    return reply.code(400).send({ error: "El volumen inicial debe estar dentro de la capacidad del depósito." });
+
+  const existing = db.prepare(`SELECT stored_volume_m3 FROM locality_water_infrastructure
+    WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId) as { stored_volume_m3: number } | undefined;
+  if (existing) getLocalityWaterSnapshot(provinceId, localityId);
+  const settledExisting = existing
+    ? db.prepare(`SELECT stored_volume_m3 FROM locality_water_infrastructure
+        WHERE province_id = ? AND locality_id = ?`)
+        .get(provinceId, localityId) as { stored_volume_m3: number }
+    : undefined;
+  const storedVolumeM3 = initialStoredVolumeM3 === undefined
+    ? (settledExisting?.stored_volume_m3 ?? 0)
+    : Number(initialStoredVolumeM3);
+  if (storedVolumeM3 > Number(storageCapacityM3))
+    return reply.code(409).send({ error: "El volumen actual supera la nueva capacidad del depósito." });
+
+  const timestamp = now();
+  db.prepare(`INSERT INTO locality_water_infrastructure
+    (province_id, locality_id, source_name, source_capacity_m3_day, daily_demand_m3,
+     storage_capacity_m3, stored_volume_m3, pump_power_kw, backup_power_kw,
+     energy_kwh_per_m3, network_condition_percent, last_status, last_settled_at, updated_at, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unconfigured', ?, ?, ?)
+    ON CONFLICT(province_id, locality_id) DO UPDATE SET
+      source_name = excluded.source_name,
+      source_capacity_m3_day = excluded.source_capacity_m3_day,
+      daily_demand_m3 = excluded.daily_demand_m3,
+      storage_capacity_m3 = excluded.storage_capacity_m3,
+      stored_volume_m3 = excluded.stored_volume_m3,
+      pump_power_kw = excluded.pump_power_kw,
+      backup_power_kw = excluded.backup_power_kw,
+      energy_kwh_per_m3 = excluded.energy_kwh_per_m3,
+      network_condition_percent = excluded.network_condition_percent,
+      last_settled_at = excluded.last_settled_at,
+      updated_at = excluded.updated_at,
+      notes = excluded.notes`)
+    .run(provinceId, localityId, sourceName, Number(sourceCapacityM3PerDay),
+      Number(dailyDemandM3), Number(storageCapacityM3), storedVolumeM3,
+      Number(pumpPowerKw), Number(backupPowerKw), Number(energyKwhPerM3),
+      Number(networkConditionPercent), timestamp, timestamp, notes);
+  const state = getLocalityWaterSnapshot(provinceId, localityId);
+  audit(null, "water.locality_configured", {
+    provinceId, localityId, sourceName, sourceCapacityM3PerDay,
+    dailyDemandM3, storageCapacityM3, pumpPowerKw, backupPowerKw
+  });
+  return { ok: true, water: state, updatedAt: timestamp };
+});
+
+app.get<{ Querystring: { provinceId?: string } }>("/api/admin/water/state", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Consulta de agua no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const provinceId = String(request.query?.provinceId ?? "").trim();
+  const { PROVINCES } = await import("./world-data.js");
+  const province = PROVINCES.find((entry) => entry.id === provinceId);
+  if (!province) return reply.code(400).send({ error: "La provincia indicada no existe." });
+  const rows = db.prepare(`SELECT locality_id FROM locality_water_infrastructure
+    WHERE province_id = ? ORDER BY locality_id`)
+    .all(provinceId) as { locality_id: string }[];
+  return {
+    province: { id: province.id, name: province.name },
+    localities: rows.map((row) => getLocalityWaterSnapshot(provinceId, row.locality_id)),
+    updatedAt: now()
+  };
+});
+
+app.get("/api/world/water", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character)
+    return reply.code(401).send({ error: "Inicia sesión para consultar el agua de tu localidad." });
+  const travel = refreshTravel(session.character.id);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+  const place = (await import("./world-data.js")).findLocality(character.province_id, character.locality_id);
+  const residence = db.prepare("SELECT water_connected FROM housing_residences WHERE character_id = ?")
+    .get(session.character.id) as { water_connected: number } | undefined;
+  const network = getLocalityWaterSnapshot(character.province_id, character.locality_id);
+  const residenceConnected = Boolean(residence?.water_connected);
+  return {
+    location: {
+      provinceId: character.province_id,
+      provinceName: place?.province.name ?? character.province_id,
+      localityId: character.locality_id,
+      localityName: place?.locality.name ?? character.locality_id
+    },
+    inTransit: travel.status === "in_transit",
+    residenceConnected,
+    waterAvailable: network.configured ? Boolean(network.waterAvailable) && residenceConnected : null,
+    network,
+    updatedAt: now()
+  };
+});
+
 app.post("/api/world/location", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session) return reply.code(401).send({ error: "Inicia sesión para continuar." });
