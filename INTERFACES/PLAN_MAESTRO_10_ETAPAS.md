@@ -388,3 +388,21 @@ Cada etapa generará:
 No se marcará una etapa como completada por tener solamente pantallas. Debe funcionar el recorrido completo: acción del usuario → validación del servidor → cambio persistente → respuesta visible en la interfaz.
 
 **Primera meta jugable:** completar las etapas 1–4 con dos cuentas de prueba, teléfono básico y medio, batería persistente, mapa nacional y apagón simulado. Después se añade comunicación, economía, empleo y el resto de la sociedad.
+
+
+---
+
+## Prioridad revisada: país y servicios públicos antes de ampliar negocios privados
+
+La siguiente fase de trabajo debe completar las dependencias nacionales antes de añadir más funciones de comercio privado:
+
+1. **Electricidad:** configurar capacidad de generación por central/unidad, combustible, averías, mantenimientos, despacho por provincias, prioridades de circuitos, rotaciones, respaldo y restauración.
+2. **Telecomunicaciones:** mantener cobertura, índice nacional, calidad por provincia, latencia, colas de transmisión y degradación cuando falla la electricidad.
+3. **Empresas públicas:** cada servicio estatal debe tener capacidad operativa calculada desde electricidad, telecomunicaciones, plantilla, combustible, repuestos y mantenimiento. Sus fallos han de afectar a lo que los jugadores pueden hacer.
+4. **Vivienda:** residencia principal, dirección, propietario/inquilino, contratos, consumo eléctrico/agua, facturas, contadores, averías domésticas y mudanzas.
+5. **Servicios urbanos:** agua, saneamiento, recogida de residuos, alumbrado, abastecimiento y mantenimiento de barrios.
+6. **Trabajo público:** los empleados reparan incidencias verificables y cambian las métricas de servicio; los NPC cubren guardias esenciales si no hay jugadores.
+
+**Regla de datos:** usar fuentes reales para el contexto nacional y provincial cuando estén disponibles, conservar fecha, fuente, muestra y limitaciones, y no inventar asignación de energía, señal o cortes para un barrio. Los valores locales que no publique una fuente se etiquetan como parámetros de simulación y se administran como tales. Las provincias deben compararse consigo mismas en el tiempo cuando las fuentes no usan la misma hora de corte.
+
+**Regla de alcance:** la expansión de empresas privadas queda pausada hasta completar este bloque nacional.
