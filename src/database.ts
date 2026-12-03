@@ -303,6 +303,38 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_locality_water_events
     ON locality_water_events(province_id, locality_id, created_at DESC);
 
+  CREATE TABLE IF NOT EXISTS locality_water_sectors (
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    neighborhood TEXT NOT NULL COLLATE NOCASE,
+    pipe_condition_percent REAL NOT NULL DEFAULT 100
+      CHECK (pipe_condition_percent BETWEEN 0 AND 100),
+    valve_open INTEGER NOT NULL DEFAULT 1 CHECK (valve_open IN (0,1)),
+    last_status TEXT NOT NULL DEFAULT 'unconfigured'
+      CHECK (last_status IN ('unconfigured','stable','low_pressure','restricted','outage')),
+    last_pressure_percent INTEGER NOT NULL DEFAULT 0
+      CHECK (last_pressure_percent BETWEEN 0 AND 100),
+    updated_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (province_id, locality_id, neighborhood)
+  );
+  CREATE INDEX IF NOT EXISTS idx_locality_water_sectors
+    ON locality_water_sectors(province_id, locality_id, neighborhood);
+
+  CREATE TABLE IF NOT EXISTS locality_water_sector_events (
+    id TEXT PRIMARY KEY,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    neighborhood TEXT NOT NULL COLLATE NOCASE,
+    previous_status TEXT NOT NULL,
+    current_status TEXT NOT NULL,
+    pressure_percent INTEGER NOT NULL CHECK (pressure_percent BETWEEN 0 AND 100),
+    reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_locality_water_sector_events
+    ON locality_water_sector_events(province_id, locality_id, neighborhood, created_at DESC);
+
   -- Household meters allocate a share of the locality's aggregate water demand.
   -- The meter is an accounting/readout ledger; it does not subtract the volume
   -- from the reservoir a second time because the locality model already settles
