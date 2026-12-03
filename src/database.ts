@@ -413,6 +413,7 @@ db.exec(`
     tank_capacity_liters REAL NOT NULL CHECK (tank_capacity_liters > 0),
     fuel_quantity_liters REAL NOT NULL DEFAULT 0 CHECK (fuel_quantity_liters >= 0),
     consumption_liters_per_hour REAL NOT NULL DEFAULT 0 CHECK (consumption_liters_per_hour >= 0),
+    condition_wear_percent_per_hour REAL NOT NULL DEFAULT 0 CHECK (condition_wear_percent_per_hour BETWEEN 0 AND 10),
     last_settled_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     CHECK (fuel_quantity_liters <= tank_capacity_liters)
@@ -434,6 +435,28 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_power_generation_fuel_events_unit
     ON power_generation_fuel_events(unit_id, created_at DESC);
+
+  CREATE TABLE IF NOT EXISTS power_generation_incidents (
+    id TEXT PRIMARY KEY,
+    generator_unit_id TEXT NOT NULL REFERENCES power_generation_units(id) ON DELETE CASCADE,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    failure_type TEXT NOT NULL CHECK (failure_type IN ('manual','wear','overheat','fuel_system','mechanical','electrical')),
+    severity TEXT NOT NULL CHECK (severity IN ('minor','major','critical')),
+    reason TEXT NOT NULL DEFAULT '',
+    condition_before_percent REAL NOT NULL CHECK (condition_before_percent BETWEEN 0 AND 100),
+    condition_after_percent REAL NOT NULL CHECK (condition_after_percent BETWEEN 0 AND 100),
+    previous_status TEXT NOT NULL CHECK (previous_status IN ('online','maintenance','offline')),
+    required_work INTEGER NOT NULL CHECK (required_work BETWEEN 1 AND 100),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved','cancelled')),
+    maintenance_order_id TEXT,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_power_incident_per_unit
+    ON power_generation_incidents(generator_unit_id) WHERE status = 'open';
+  CREATE INDEX IF NOT EXISTS idx_power_generation_incidents_locality
+    ON power_generation_incidents(province_id, locality_id, status, created_at DESC);
 `);
 
 // Reference measurements calibrate the province-wide mobile network simulation.
@@ -918,6 +941,22 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_player_notifications_inbox
     ON player_notifications(character_id, read_at, created_at);
 `);
+
+
+// Safe upgrades for generator maintenance links and runtime condition wear.
+const maintenanceOrderColumns = db.pragma("table_info(public_enterprise_maintenance_orders)") as { name: string }[];
+if (!maintenanceOrderColumns.some((column) => column.name === "generator_unit_id")) {
+  db.exec("ALTER TABLE public_enterprise_maintenance_orders ADD COLUMN generator_unit_id TEXT REFERENCES power_generation_units(id)");
+}
+if (!maintenanceOrderColumns.some((column) => column.name === "power_generation_incident_id")) {
+  db.exec("ALTER TABLE public_enterprise_maintenance_orders ADD COLUMN power_generation_incident_id TEXT REFERENCES power_generation_incidents(id)");
+}
+db.exec("CREATE INDEX IF NOT EXISTS idx_maintenance_generator ON public_enterprise_maintenance_orders(generator_unit_id, status)");
+
+const fuelProfileColumns = db.pragma("table_info(power_generation_fuel_profiles)") as { name: string }[];
+if (!fuelProfileColumns.some((column) => column.name === "condition_wear_percent_per_hour")) {
+  db.exec("ALTER TABLE power_generation_fuel_profiles ADD COLUMN condition_wear_percent_per_hour REAL NOT NULL DEFAULT 0 CHECK (condition_wear_percent_per_hour BETWEEN 0 AND 10)");
+}
 
 
 // Persistent CD OS notifications are additive to the older service-alert table.
