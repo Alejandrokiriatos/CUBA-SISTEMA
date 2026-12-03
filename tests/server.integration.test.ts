@@ -2250,6 +2250,39 @@ test("two accounts share server-managed presence, travel and phone charging rule
     .get(generatorFailure.json().incidentId) as { status: string };
   assert.equal(resolvedGeneratorIncident.status, "resolved");
 
+  const configureGeneratorWear = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/generation-fuel-profile",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      unitCode: "MTZ-G1",
+      localityId: "matanzas-ciudad",
+      tankCapacityLiters: 200,
+      fuelLiters: 0,
+      consumptionLitersPerHour: 0,
+      conditionWearPercentPerHour: 10
+    }
+  });
+  assert.equal(configureGeneratorWear.statusCode, 200, configureGeneratorWear.body);
+  db.prepare("UPDATE power_generation_fuel_profiles SET last_settled_at = ? WHERE unit_id = ?")
+    .run(new Date(Date.now() - 6 * 60 * 60_000).toISOString(), failedGenerator.id);
+  const powerStateAfterWear = await app.inject({
+    method: "GET",
+    url: "/api/admin/power-grid/state?provinceId=matanzas",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  assert.equal(powerStateAfterWear.statusCode, 200, powerStateAfterWear.body);
+  const wornGenerator = powerStateAfterWear.json().generationUnits.find(
+    (unit: { code: string }) => unit.code === "MTZ-G1"
+  );
+  assert.equal(wornGenerator.conditionPercent, 40);
+  assert.equal(wornGenerator.status, "maintenance");
+  assert.ok(powerStateAfterWear.json().generatorIncidents.some(
+    (incident: { failure_type: string; status: string }) =>
+      incident.failure_type === "wear" && incident.status === "open"
+  ));
+
   const logout = await request("POST", "/api/auth/logout", alice.cookie);
   assert.equal(logout.statusCode, 200);
   const afterLogout = await request("GET", "/api/presence/locality", alice.cookie);
