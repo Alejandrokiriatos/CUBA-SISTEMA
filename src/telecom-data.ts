@@ -106,32 +106,6 @@ export function parseProvinceTelecomPage(html: string): ProvinceTelecomObservati
   return observations;
 }
 
-export const TELECOM_OBSERVATION_SOURCE = {");
-      const expression = new RegExp(
-        "(?:#\\s*\\d+\\s*)?" + escaped
-        + "\\s+([0-9]+(?:[.,][0-9]+)?)\\s*Mbps"
-        + "\\s+Upload\\s+([0-9]+(?:[.,][0-9]+)?)"
-        + "\\s*[·•]\\s*([0-9]+)\\s*ms"
-        + "\\s*[·•]\\s*([0-9]+)\\s*tests",
-        "i"
-      );
-      found = section.match(expression);
-      if (found) break;
-    }
-    if (!found) continue;
-    const downloadMbps = Number(found[1].replace(",", "."));
-    const uploadMbps = Number(found[2].replace(",", "."));
-    const latencyMs = Number(found[3]);
-    const sampleCount = Number(found[4]);
-    if (!Number.isFinite(downloadMbps) || downloadMbps <= 0 || downloadMbps > 1000
-      || !Number.isFinite(uploadMbps) || uploadMbps < 0 || uploadMbps > 1000
-      || !Number.isSafeInteger(latencyMs) || latencyMs < 0 || latencyMs > 100_000
-      || !Number.isSafeInteger(sampleCount) || sampleCount < 1 || sampleCount > 1_000_000) continue;
-    observations.push({ provinceId, downloadMbps, uploadMbps, latencyMs, sampleCount });
-  }
-  return observations;
-}
-
 export const TELECOM_OBSERVATION_SOURCE = {
   name: "Cuba Internet Monitor / CubaPK (resumen provincial)",
   url: "https://passionvaradero.com/en/internet-speed-cuba-by-province/",
