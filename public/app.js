@@ -2990,12 +2990,20 @@ function phoneSocialButton(label, tone, onClick, disabled = false) {
   return button;
 }
 
+function socialAvatarEmoji(characterId) {
+  const faces = ["😎", "😊", "🧢", "🌴", "🎸", "🌺", "🦋", "⚽"];
+  const key = String(characterId || "barrio");
+  let hash = 0;
+  for (let index = 0; index < key.length; index += 1) hash = (hash * 31 + key.charCodeAt(index)) >>> 0;
+  return faces[hash % faces.length];
+}
+
 function phoneSocialCard(contact, subtitle, actions = []) {
   const card = document.createElement("article");
   card.className = "phone-social-card";
   const avatar = document.createElement("span");
   avatar.className = "phone-social-avatar";
-  avatar.textContent = initials(contact.displayName);
+  avatar.textContent = socialAvatarEmoji(contact.id);
   const copy = document.createElement("div");
   copy.className = "phone-social-copy";
   const name = document.createElement("strong");
