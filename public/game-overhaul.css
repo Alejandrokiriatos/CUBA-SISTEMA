@@ -1,0 +1,302 @@
+/* CUBA: SISTEMA — identidad visual de videojuego / interfaz 2D */
+:root{
+ --bg:#0b171b;--panel:#14272a;--panel-raised:#1b3435;--panel-soft:#102124;
+ --line:rgba(216,236,215,.13);--text:#f5f0df;--muted:#a9bdb3;
+ --mint:#68e0bd;--mint-dark:#174b43;--blue:#8bc9d0;--danger:#ff8f78;
+ --gold:#f3c66e;--coral:#f08d6d;--cream:#f7ecd5;--ink:#1d302d;
+ --shadow:0 22px 65px rgba(0,0,0,.28);
+}
+html{scroll-behavior:smooth}
+body{
+ background:
+  radial-gradient(ellipse at 82% 4%,rgba(83,155,128,.18),transparent 30%),
+  radial-gradient(ellipse at 7% 72%,rgba(235,145,98,.1),transparent 27%),
+  linear-gradient(135deg,#0b171b 0%,#102326 48%,#101b25 100%);
+ color:var(--text);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+body:before{content:"";position:fixed;inset:0;pointer-events:none;opacity:.12;z-index:-1;background-image:radial-gradient(#d5d9bb .7px,transparent .7px);background-size:18px 18px}
+button,input,select,textarea{font:inherit}
+button{transition:transform .18s ease,filter .18s ease,background .18s ease,border-color .18s ease}
+button:hover:not(:disabled){filter:brightness(1.09);transform:translateY(-2px)}
+button:active:not(:disabled){transform:translateY(0) scale(.98)}
+button:disabled{opacity:.5;cursor:not-allowed}
+.shell{width:min(100% - 34px,1500px);max-width:1500px}
+.hidden{display:none!important}
+.eyebrow{color:var(--gold);font-size:9px;letter-spacing:.2em;font-weight:900}
+.muted{color:var(--muted)}
+.site-header{
+ min-height:76px;border-bottom:1px solid var(--line);gap:14px;position:relative;
+}
+.brand-mark{
+ width:48px;height:48px;border-radius:16px;border:2px solid rgba(255,255,255,.35);
+ color:#133b35;background:linear-gradient(145deg,#ffe39a,#f09b6d 54%,#73dec0);
+ box-shadow:0 8px 26px rgba(0,0,0,.3),inset 0 1px 0 #fff8;font-size:15px;
+}
+.brand-copy h1{font-size:16px;letter-spacing:.17em}
+.server-indicator{padding:9px 13px;border:1px solid var(--line);border-radius:999px;background:rgba(14,32,34,.72);font-size:9px}
+.install-button{border:1px solid rgba(104,224,189,.4);border-radius:999px;background:var(--mint-dark);color:#caffed;padding:9px 15px;font-weight:800}
+.landing{
+ min-height:620px;grid-template-columns:minmax(0,1.18fr) minmax(330px,430px);
+ align-items:stretch;gap:25px;padding:35px 0 45px;
+}
+.hero-copy{
+ max-width:none;min-height:570px;position:relative;overflow:hidden;isolation:isolate;
+ display:flex;flex-direction:column;justify-content:flex-end;padding:clamp(28px,5vw,62px);
+ border:1px solid rgba(246,231,195,.25);border-radius:30px;
+ background:linear-gradient(90deg,rgba(10,28,30,.88),rgba(10,28,30,.34) 64%,rgba(10,28,30,.05)),url('/images/havana-district.svg') center/cover;
+ box-shadow:var(--shadow);
+}
+.hero-copy:after{content:"";position:absolute;inset:auto 0 0;height:56%;background:linear-gradient(0deg,rgba(7,22,24,.76),transparent);z-index:-1}
+.hero-copy .eyebrow{color:#f5d17d}
+.hero-copy h2{max-width:700px;margin:12px 0 18px;font-size:clamp(48px,7vw,92px);line-height:.91;letter-spacing:-.075em;text-shadow:0 5px 25px rgba(0,0,0,.28)}
+.hero-copy h2 em{color:#79e0bd}
+.intro{max-width:540px;color:#e0e8d9;font-size:15px;line-height:1.75}
+.hero-points{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+.hero-points span{padding:10px 13px;border:1px solid rgba(255,255,255,.18);border-radius:999px;background:rgba(10,29,30,.5);backdrop-filter:blur(8px);color:#eff1dc;font-size:11px}
+.hero-points b{color:var(--gold);margin-right:5px}
+.auth-card,.profile-card,.map-card,.travel-card,.detail-card,.presence-panel,.chat-sidebar,.chat-room,.employment-status-panel,.job-task-card,.business-card,.economy-card,.market-panel,.inventory-panel{
+ background:linear-gradient(145deg,rgba(27,51,50,.97),rgba(15,34,37,.98));
+ border:1px solid var(--line);border-radius:22px;box-shadow:0 18px 48px rgba(0,0,0,.18)
+}
+.auth-card{align-self:center;padding:clamp(23px,3vw,34px);border-color:rgba(243,198,110,.2);box-shadow:0 25px 70px rgba(0,0,0,.35)}
+.auth-heading h2{font-size:30px;letter-spacing:-.05em}
+.auth-heading .muted{font-size:13px}
+.tabs{gap:8px;padding:5px;margin:23px 0 21px;border:1px solid var(--line);border-radius:13px;background:#0c2022}
+.tab{flex:1;padding:11px 9px;border:0;border-radius:9px;color:var(--muted);font-size:12px;font-weight:800}
+.tab.active{background:linear-gradient(135deg,#d9bc79,#f3d996);color:#283b32;box-shadow:0 5px 16px rgba(0,0,0,.2)}
+label{color:#e6e9d8;font-size:11px;font-weight:800;letter-spacing:.02em}
+input,select,textarea{
+ color:var(--text)!important;background:#0b1c20!important;border:1px solid rgba(213,232,210,.17)!important;
+ border-radius:11px!important;min-height:44px;padding:11px 13px!important;
+}
+input::placeholder,textarea::placeholder{color:#819891}
+input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-shadow:0 0 0 3px rgba(104,224,189,.1)!important}
+.primary-button,.device-action,.work-shift-button,.charge-button{
+ border:0!important;border-radius:12px!important;background:linear-gradient(135deg,#74e5c4,#41b99d)!important;
+ color:#102c29!important;font-weight:950!important;box-shadow:0 8px 22px rgba(40,190,154,.2)
+}
+.secondary-button,.chat-action-button,.device-link,.chat-refresh,.device-back{
+ background:#203b3d!important;color:#d9e8d9!important;border:1px solid var(--line)!important;border-radius:11px!important
+}
+.feedback{color:#ffb39d;min-height:18px}
+.game-panel{
+ display:grid!important;grid-template-columns:218px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);
+ gap:0 19px;padding:18px 0 32px;align-items:start
+}
+.game-topbar{
+ grid-column:1/-1;grid-row:1;display:flex;align-items:center;justify-content:space-between;gap:16px;
+ min-height:82px;margin-bottom:17px;padding:12px 20px;border:1px solid var(--line);border-radius:20px;
+ background:linear-gradient(100deg,rgba(28,57,54,.96),rgba(15,36,41,.93));
+ box-shadow:0 12px 32px rgba(0,0,0,.2);position:relative;overflow:hidden
+}
+.game-topbar:after{content:"";position:absolute;width:240px;height:240px;right:9%;top:-180px;border-radius:50%;border:1px solid rgba(243,198,110,.14);box-shadow:0 0 0 24px rgba(243,198,110,.025),0 0 0 49px rgba(243,198,110,.02);pointer-events:none}
+.citizen-summary{gap:12px}
+.citizen-avatar{border:2px solid rgba(255,255,255,.32);background:linear-gradient(145deg,#f3c66e,#ed8d6d 60%,#70dabc);color:#193a34;border-radius:15px;box-shadow:0 7px 20px rgba(0,0,0,.25);font-weight:1000}
+.citizen-copy .eyebrow{color:var(--gold)}
+.citizen-copy strong{font-size:14px}
+.citizen-copy .muted{font-size:11px}
+.world-status{gap:9px}
+.status-chip{padding:8px 12px;border:1px solid var(--line);background:rgba(7,24,27,.56);border-radius:999px;font-size:10px;color:#d5e6da}
+.game-nav{
+ grid-column:1;grid-row:2;display:flex!important;flex-direction:column;align-items:stretch;gap:6px;
+ margin:0;padding:14px 11px;border:1px solid var(--line);border-radius:20px;
+ background:linear-gradient(180deg,rgba(26,52,50,.98),rgba(13,31,34,.98));
+ box-shadow:0 16px 42px rgba(0,0,0,.2);position:sticky;top:14px;overflow:visible
+}
+.game-nav:before{content:"MENÚ DEL MUNDO";display:block;padding:4px 11px 11px;color:#819d91;font-size:9px;font-weight:950;letter-spacing:.2em}
+.game-nav .nav-button{
+ position:relative;display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:12px;
+ min-width:0;min-height:46px;padding:0 12px;border:1px solid transparent;border-radius:12px;
+ background:transparent;color:#b5c9bd;font-size:12px;font-weight:800;text-align:left;white-space:nowrap
+}
+.game-nav .nav-button .nav-icon{width:29px;height:29px;display:grid;place-items:center;flex:0 0 29px;border-radius:9px;background:rgba(255,255,255,.055);font-size:16px}
+.game-nav .nav-button.active{border-color:rgba(107,224,190,.25);background:linear-gradient(90deg,rgba(104,224,189,.18),rgba(104,224,189,.045));color:#e8fff3;box-shadow:inset 3px 0 #6fe2bf}
+.game-nav .nav-button.active .nav-icon{background:linear-gradient(145deg,#f1c979,#ee956e);color:#17332f}
+.game-nav .nav-button:hover:not(:disabled){background:rgba(255,255,255,.07);transform:translateX(2px)}
+.nav-badge,.app-unread-badge{background:var(--coral)!important;color:#241e19!important;border:2px solid #163333;border-radius:99px;font-weight:1000}
+.screen-area{
+ grid-column:2;grid-row:2;min-width:0;padding:22px;border:1px solid var(--line);border-radius:22px;
+ background:linear-gradient(145deg,rgba(22,43,44,.9),rgba(12,28,34,.92));box-shadow:var(--shadow);
+ animation:screen-enter .28s ease both
+}
+@keyframes screen-enter{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.game-screen{min-width:0;animation:screen-enter .3s ease both}
+.section-heading{margin:23px 0 12px}
+.section-heading:first-child{margin-top:0}
+.section-heading h3{font-size:17px;letter-spacing:-.03em}
+.screen-title h2{font-size:33px;letter-spacing:-.06em}
+.screen-title .muted{font-size:12px}
+.stage-tag{border-color:rgba(243,198,110,.25);background:rgba(111,83,39,.2);color:var(--gold);font-size:9px}
+.welcome-banner{
+ min-height:250px;position:relative;overflow:hidden;isolation:isolate;padding:clamp(23px,4vw,40px);
+ border:1px solid rgba(245,224,175,.22);border-radius:22px;
+ background:linear-gradient(90deg,rgba(10,30,30,.92),rgba(12,36,34,.7) 55%,rgba(12,36,34,.08)),url('/images/havana-district.svg') center 53%/cover;
+ box-shadow:0 18px 40px rgba(0,0,0,.2)
+}
+.welcome-banner:after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(4,20,22,.55),transparent 65%);z-index:-1}
+.welcome-banner .eyebrow{color:var(--gold)}
+.welcome-banner h2{max-width:720px;font-size:clamp(30px,4vw,48px);text-shadow:0 4px 18px #0007}
+.banner-subtitle{color:#e0ead9;font-size:13px}
+.welcome-symbol{width:94px;height:94px;border:1px solid rgba(255,255,255,.4);border-radius:28px;background:linear-gradient(145deg,#f3c66e,#e98d68 55%,#64cfb0);color:#173e36;display:grid;place-items:center;font-size:29px;font-weight:1000;box-shadow:0 12px 30px #0004;transform:rotate(7deg)}
+.shortcut-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:11px}
+.shortcut-card{
+ position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:7px;min-height:126px;padding:15px;
+ border:1px solid var(--line);border-radius:16px;background:linear-gradient(145deg,#1d3a39,#142b30);color:var(--text);text-align:left;
+ box-shadow:0 10px 25px #0002;overflow:hidden
+}
+.shortcut-card:after{content:"";position:absolute;width:82px;height:82px;right:-29px;bottom:-37px;border:1px solid rgba(243,198,110,.17);border-radius:26px;transform:rotate(35deg);box-shadow:0 0 0 11px rgba(243,198,110,.035)}
+.shortcut-card .shortcut-icon{width:37px;height:37px;display:grid;place-items:center;border-radius:12px;background:linear-gradient(145deg,#f0c879,#ed9670);color:#24413a;font-size:19px}
+.shortcut-card strong{font-size:12px}
+.shortcut-card small{color:#a7bdb1;font-size:10px}
+.shortcut-card .card-arrow{position:absolute;right:13px;top:17px;color:var(--gold)}
+.status-grid{gap:10px}
+.status-card{padding:15px;border:1px solid var(--line);border-radius:15px;background:rgba(24,52,51,.74);box-shadow:inset 0 1px rgba(255,255,255,.025)}
+.status-label{color:#91ab9e;font-size:9px;font-weight:900;letter-spacing:.12em;text-transform:uppercase}
+.status-card strong{display:block;margin:8px 0 4px;font-size:17px;color:#f1dfb8}
+.status-card small{font-size:10px;color:var(--muted)}
+.presence-panel{padding:18px}
+.presence-head strong{font-size:28px;color:var(--gold)}
+.presence-live{color:var(--mint);font-size:10px}
+.presence-avatar{background:linear-gradient(145deg,#f0c879,#ed9670);color:#213e37;border:1px solid rgba(255,255,255,.3);border-radius:12px}
+.system-note{border:1px dashed rgba(243,198,110,.25);border-radius:12px;background:rgba(104,224,189,.045);padding:13px;color:#a9c1b2;font-size:11px}
+.note-dot{background:var(--gold)}
+/* World map */
+.map-layout{grid-template-columns:minmax(0,1.35fr) minmax(285px,.65fr);gap:15px;align-items:start}
+.map-card,.travel-card{padding:18px;background:linear-gradient(145deg,#1a3736,#11282c);border-color:var(--line)}
+.map-card-header h3{font-size:21px;color:#f3dfb2}
+.location-pulse{width:13px;height:13px;background:var(--mint);box-shadow:0 0 0 7px rgba(104,224,189,.1),0 0 18px var(--mint);border-radius:50%;animation:pulse-dot 2s infinite}
+@keyframes pulse-dot{50%{box-shadow:0 0 0 12px rgba(104,224,189,0),0 0 22px var(--mint)}}
+.world-map-frame{position:relative;margin:15px 0 17px;overflow:hidden;border:1px solid rgba(226,241,207,.24);border-radius:19px;background:#4b9d96;box-shadow:0 12px 28px rgba(0,0,0,.24)}
+.world-map-frame img{display:block;width:100%;height:auto;min-height:190px;object-fit:cover}
+.world-map-frame:after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08),inset 0 -45px 60px rgba(14,54,49,.16)}
+.map-art-label{position:absolute;left:13px;bottom:12px;z-index:2;padding:7px 10px;border:1px solid #ffffff44;border-radius:9px;background:rgba(11,38,38,.78);backdrop-filter:blur(8px);color:#f5f0d8;font-size:9px;font-weight:900;letter-spacing:.12em}
+.map-markers{position:absolute;inset:0;z-index:3;pointer-events:none}
+.map-marker{position:absolute;pointer-events:auto;transform:translate(-50%,-50%);border:0;background:transparent;color:#153a34;padding:0;display:grid;justify-items:center;gap:3px}
+.map-marker-dot{display:block;width:13px;height:13px;border:3px solid #fff4d7;border-radius:50%;background:#df775c;box-shadow:0 2px 9px #163c37aa,0 0 0 3px #1f594a55;transition:transform .18s,background .18s}
+.map-marker-name{display:none;padding:3px 6px;border-radius:6px;background:#143a37eF;color:#f9f0d5;font-size:8px;font-weight:900;white-space:nowrap;box-shadow:0 3px 9px #173a3566}
+.map-marker:hover,.map-marker:focus-visible,.map-marker.selected{z-index:5}
+.map-marker:hover .map-marker-name,.map-marker:focus-visible .map-marker-name,.map-marker.selected .map-marker-name{display:block}
+.map-marker.selected .map-marker-dot{background:#ffcf6e;transform:scale(1.35);box-shadow:0 0 0 5px #ffe4a655,0 0 18px #fff2aa}
+.explorer-heading{display:flex;justify-content:space-between;gap:12px;align-items:center}
+.region-tabs{display:flex;flex-wrap:wrap;gap:7px;margin:12px 0}
+.region-tab{padding:8px 12px;border:1px solid var(--line);border-radius:999px;background:#102527;color:#a8c0b3;font-size:10px;font-weight:850}
+.region-tab.active{background:linear-gradient(135deg,#eacb82,#dca36e);color:#233b34;border-color:#f5dc9b}
+.province-list{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+.province-card{padding:10px;border:1px solid var(--line);border-radius:11px;background:rgba(7,25,27,.48);text-align:left}
+.province-card strong{font-size:10px;color:#e8ead7}
+.province-card small{font-size:8px;color:#8da89a}
+.province-card.selected{background:rgba(104,224,189,.13);border-color:#68e0bd88}
+.province-card.selected strong{color:var(--mint)}
+.map-divider{background:var(--line);margin:15px 0}
+.travel-card{position:sticky;top:15px}
+.travel-card h3{font-size:23px;color:#f3dfb2}
+.travel-state{font-size:12px;color:#c5d6c9}
+.travel-progress{height:11px;border-radius:99px;background:#0c2022;border:1px solid #ffffff12}
+.travel-progress>div{background:linear-gradient(90deg,#63d9b8,#f0ca78);box-shadow:0 0 14px #68e0bd66}
+.travel-meta{font-size:10px}
+.travel-meta strong{color:var(--gold)}
+#start-travel{width:100%;margin-top:5px}
+#map-feedback{min-height:20px;margin-top:8px}
+/* Phone */
+.phone-layout{gap:22px}
+.device-frame{border-color:#67877a;background:linear-gradient(145deg,#354d46,#111e20);box-shadow:0 22px 50px #0007}
+.device-screen{background:linear-gradient(165deg,#e9cf9b,#9dc6a5 55%,#4a8f84);color:#183a34}
+.device-status,.device-greeting span,.device-dock{color:#244a40}
+.device-lock{background:linear-gradient(160deg,rgba(25,70,62,.17),rgba(13,50,48,.4))}
+.lock-time{color:#fff7e2;text-shadow:0 3px 16px #173d38}
+.lock-date,.lock-message{color:#fff5da}
+.device-app{background:#ffffffa8;border:1px solid #fff9;border-radius:12px;color:#213e38}
+.device-app small{color:#55746a}
+.app-icon{box-shadow:0 5px 12px #224e4033}
+.phone-details .detail-card{padding:19px}
+.battery-track{background:#0e2427}
+.battery-level{background:linear-gradient(90deg,#f1c66c,#68dfb9)!important}
+.capability-chip{border-radius:999px;background:#20403c;color:#c8e8d6}
+.capability-chip.pending{background:#46382c;color:#edc58b}
+/* Shared modules */
+.chat-layout,.business-layout,.economy-layout,.market-layout{gap:14px}
+.chat-sidebar,.chat-room{padding:16px}
+.contact-list,.job-task-list,.business-list,.market-list,.inventory-list{gap:9px}
+.contact-item,.market-item,.business-item,.job-task-item,.inventory-item{border:1px solid var(--line);border-radius:13px;background:rgba(7,25,27,.44)}
+.conversation-head{border-bottom:1px solid var(--line)}
+.chat-messages{background:rgba(5,19,22,.35);border:1px solid var(--line);border-radius:13px}
+.message-bubble{border-radius:14px;background:#244544;color:#e8f0db}
+.message-bubble.outgoing{background:#c9b178;color:#243b35}
+.employment-status-panel{padding:18px}
+.employment-status-icon{background:linear-gradient(145deg,#f1cb78,#e88f6d);color:#203b35;border-radius:14px}
+.work-shift-control{background:rgba(9,28,29,.55);border:1px solid var(--line);border-radius:13px;padding:12px}
+.job-task-item,.business-item,.market-item{padding:15px}
+.report-dialog{background:#142c2d;color:var(--text);border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow)}
+.report-dialog::backdrop{background:#051114bb;backdrop-filter:blur(5px)}
+.profile-card{padding:22px}
+.profile-top{padding-bottom:17px;border-bottom:1px solid var(--line);margin-bottom:18px}
+.profile-actions{border-top:1px solid var(--line)}
+.site-footer{color:#6e8b7e;border-top:1px solid var(--line);font-size:9px;letter-spacing:.17em}
+/* hoverable illustrated UI accents */
+.shortcut-card,.status-card,.province-card,.detail-card,.travel-card{transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.shortcut-card:hover,.status-card:hover,.province-card:hover{transform:translateY(-3px);border-color:rgba(243,198,110,.35);box-shadow:0 14px 32px rgba(0,0,0,.2)}
+@media(max-width:1100px){
+ .game-panel{grid-template-columns:184px minmax(0,1fr)}
+ .game-nav .nav-button{font-size:11px;gap:8px}
+ .shortcut-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:820px){
+ .shell{width:min(100% - 22px,1500px)}
+ .landing{grid-template-columns:1fr;padding:20px 0 32px;gap:14px}
+ .hero-copy{min-height:430px}
+ .auth-card{width:100%}
+ .game-panel{display:flex!important;flex-direction:column;padding-top:12px;gap:12px}
+ .game-topbar{order:1;width:100%;margin:0}
+ .screen-area{order:2;width:100%;padding:16px}
+ .game-nav{order:3;position:sticky;bottom:8px;top:auto;z-index:20;width:100%;display:flex!important;flex-direction:row;gap:4px;margin:0;padding:7px;overflow-x:auto;scrollbar-width:none;backdrop-filter:blur(16px);background:rgba(13,34,35,.95)}
+ .game-nav::-webkit-scrollbar{display:none}
+ .game-nav:before{display:none}
+ .game-nav .nav-button{flex:0 0 68px;min-width:68px;min-height:58px;display:flex;flex-direction:column;justify-content:center;gap:2px;padding:4px 2px;font-size:9px;text-align:center;border-radius:10px}
+ .game-nav .nav-button .nav-icon{width:25px;height:25px;flex-basis:25px;font-size:15px}
+ .game-nav .nav-button.active{box-shadow:inset 0 -3px var(--mint)}
+ .game-nav .nav-button:hover:not(:disabled){transform:translateY(-2px)}
+ .map-layout{grid-template-columns:1fr}
+ .travel-card{position:relative;top:auto}
+ .map-card{padding:14px}
+ .world-map-frame img{min-height:150px}
+ .province-list{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .welcome-banner{min-height:215px}
+ .shortcut-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .status-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:520px){
+ .site-header{min-height:65px}
+ .brand-mark{width:39px;height:39px}
+ .brand-copy h1{font-size:12px}
+ .brand-copy .eyebrow{font-size:7px}
+ .server-indicator{font-size:8px;padding:7px 9px}
+ .game-topbar{padding:9px 10px;min-height:68px}
+ .citizen-avatar{width:39px;height:39px}
+ .citizen-copy .eyebrow{font-size:7px}
+ .citizen-copy strong{font-size:11px}
+ .citizen-copy .muted{font-size:9px}
+ .world-status{gap:5px;flex-wrap:wrap;justify-content:flex-end}
+ .status-chip{font-size:8px;padding:6px 8px}
+ .screen-area{padding:12px}
+ .screen-title h2{font-size:27px}
+ .stage-tag{font-size:7px;padding:6px 7px}
+ .welcome-banner{min-height:190px;padding:19px}
+ .welcome-symbol{width:63px;height:63px;border-radius:20px;font-size:20px}
+ .shortcut-grid{gap:8px}
+ .shortcut-card{min-height:112px;padding:11px}
+ .shortcut-card strong{font-size:10px}
+ .shortcut-card small{font-size:9px}
+ .status-card{padding:11px}
+ .status-card strong{font-size:14px}
+ .status-card small{font-size:9px}
+ .hero-points{gap:6px}
+ .hero-points span{font-size:9px;padding:8px 9px}
+ .hero-copy{min-height:390px;padding:24px}
+ .hero-copy h2{font-size:55px}
+ .auth-card{padding:21px}
+ .map-marker-name{font-size:7px}
+ .map-marker-dot{width:11px;height:11px}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
+}
