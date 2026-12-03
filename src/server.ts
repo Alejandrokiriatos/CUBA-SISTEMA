@@ -2570,10 +2570,12 @@ function getLocalityWaterSnapshot(provinceId: string, localityId: string) {
 type HouseholdWaterMeterRow = {
   residence_id: string;
   character_id: string;
-  daily_allocation_m3: number;
-  cumulative_consumption_m3: number;
-  last_reading_at: string;
+  province_id: string;
+  locality_id: string;
   water_connected: number;
+  daily_allocation_m3: number | null;
+  cumulative_consumption_m3: number | null;
+  last_reading_at: string | null;
 };
 
 function settleHouseholdWaterMeter(
@@ -2586,13 +2588,7 @@ function settleHouseholdWaterMeter(
     FROM housing_residences r
     LEFT JOIN housing_water_meters m ON m.residence_id = r.id
     WHERE r.character_id = ?`)
-    .get(characterId) as (HouseholdWaterMeterRow & {
-      province_id: string;
-      locality_id: string;
-      daily_allocation_m3: number | null;
-      cumulative_consumption_m3: number | null;
-      last_reading_at: string | null;
-    }) | undefined;
+    .get(characterId) as HouseholdWaterMeterRow | undefined;
   if (!residence) return null;
 
   const timestamp = now();
