@@ -894,7 +894,16 @@
           <div class="telecom-province-list" id="telecom-province-list">
             <p class="presence-empty">Consultando mediciones provinciales...</p>
           </div>
-          <p class="system-note"><span class="note-dot"></span> Las velocidades son una referencia observada de una ventana móvil de siete días, no una garantía de velocidad actual en cada barrio. La electricidad y los cortes locales del juego se gestionan por separado en el servidor.</p>
+          <p class="system-note"><span class="note-dot"></span> Las velocidades son una referencia observada de una ventana móvil de siete días, no una garantía de velocidad actual en cada barrio. Los cortes locales del juego se gestionan por separado en el servidor.</p>
+
+          <div class="section-heading">
+            <div><p class="eyebrow">EMPRESAS ESTATALES</p><h3>Cómo está funcionando tu localidad</h3><p class="muted">La corriente y la conectividad reducen o recuperan la capacidad de los servicios públicos.</p></div>
+            <button class="chat-refresh" id="refresh-public-enterprises" type="button" aria-label="Actualizar empresas estatales">↻</button>
+          </div>
+          <div class="public-enterprise-list" id="public-enterprise-list">
+            <p class="presence-empty">Calculando el estado de las empresas estatales...</p>
+          </div>
+          <p class="feedback" id="public-enterprise-feedback" role="status" aria-live="polite"></p>
           <p class="feedback" id="telecom-feedback" role="status" aria-live="polite"></p>
         </section>
 
