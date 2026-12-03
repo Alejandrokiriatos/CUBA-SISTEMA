@@ -73,7 +73,7 @@ Las amistades se almacenan en SQLite mediante `player_social_friendships`. Añad
 
 ## Interfaz de videojuego y mapa 2D
 
-En teléfonos, la interfaz adopta un estilo arcade-caribeño inspirado en la referencia visual aportada: colores vivos, cielo tropical, tarjetas claras, contornos oscuros, botones con relieve y navegación inferior. La pestaña «Más» reúne Transporte, Empleo, Mercado, Empresas, Economía y Perfil sin eliminar sus pantallas ni sus operaciones existentes.
+En teléfonos, la interfaz adopta un estilo arcade-caribeño inspirado en la referencia visual aportada: colores vivos, cielo tropical, tarjetas claras, contornos oscuros, botones con relieve y navegación inferior. La pestaña «Más» reúne Transporte, Empleo, Mercado, Empresas, Economía y Perfil sin eliminar sus pantallas ni sus operaciones existentes. La pantalla de acceso y registro comparte la misma identidad. Esta capa es visual 2D; el entorno 3D jugable continúa como una fase independiente.
 
 
 El centro de transporte y flotas está integrado en el menú principal. La URL antigua `/flotas.html` redirige a `/?screen=transport` para abrir esa sección después de iniciar sesión.
