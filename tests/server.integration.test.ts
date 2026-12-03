@@ -51,6 +51,16 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(firstAliceHeartbeat.statusCode, 200);
   assert.equal(firstBobHeartbeat.statusCode, 200);
 
+  const telecomDashboard = await request("GET", "/api/world/telecom", alice.cookie);
+  assert.equal(telecomDashboard.statusCode, 200, telecomDashboard.body);
+  assert.equal(telecomDashboard.json().provinces.length, 16);
+  assert.equal(telecomDashboard.json().current.networkQuality.sampleCount, 362);
+  const artemisaNetwork = telecomDashboard.json().provinces.find((province: { provinceId: string }) => province.provinceId === "artemisa");
+  const cienfuegosNetwork = telecomDashboard.json().provinces.find((province: { provinceId: string }) => province.provinceId === "cienfuegos");
+  assert.equal(artemisaNetwork.downloadMbps, 0.3);
+  assert.equal(cienfuegosNetwork.downloadMbps, 3.0);
+  assert.ok(cienfuegosNetwork.qualityScore > artemisaNetwork.qualityScore);
+
   const forbiddenTeleport = await request("POST", "/api/world/location", alice.cookie, {
     provinceId: "matanzas",
     localityId: "varadero"
@@ -111,13 +121,21 @@ test("two accounts share server-managed presence, travel and phone charging rule
   });
   assert.equal(duplicateFriendRequest.statusCode, 409);
 
-  const sentMessage = await request("POST", "/api/messages", alice.cookie, {
+  const firstMessagePayload = {
     recipientId: bob.session.character.id,
-    text: "Hola Bob, ¿estás conectado?"
-  });
+    text: "Hola Bob, ¿estás conectado?",
+    clientMessageId: "alice-chat-message-first-0001"
+  };
+  const sentMessage = await request("POST", "/api/messages", alice.cookie, firstMessagePayload);
   assert.equal(sentMessage.statusCode, 200, sentMessage.body);
   assert.equal(sentMessage.json().message.status, "delivered");
   assert.ok(sentMessage.json().message.deliveredAt);
+
+  const sentMessageRetry = await request("POST", "/api/messages", alice.cookie, firstMessagePayload);
+  assert.equal(sentMessageRetry.statusCode, 200);
+  assert.equal(sentMessageRetry.json().replayed, true);
+  const messagesAfterRetry = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
+  assert.equal(messagesAfterRetry.json().messages.filter((message: { text: string }) => message.text === firstMessagePayload.text).length, 1);
 
   const bobUnread = await request("GET", "/api/contacts", bob.cookie);
   assert.equal(bobUnread.json().contacts[0].unreadCount, 1);
@@ -198,11 +216,14 @@ test("two accounts share server-managed presence, travel and phone charging rule
 
   const blockedMessage = await request("POST", "/api/messages", alice.cookie, {
     recipientId: bob.session.character.id,
-    text: "Este mensaje debe esperar a que vuelva la red."
+    text: "Este mensaje debe esperar a que vuelva la red.",
+    clientMessageId: "alice-chat-outage-queue-0001"
   });
-  assert.equal(blockedMessage.statusCode, 503);
+  assert.equal(blockedMessage.statusCode, 200, blockedMessage.body);
+  assert.equal(blockedMessage.json().message.status, "queued");
   const blockedInbox = await request("GET", "/api/messages/" + aliceId, bob.cookie);
-  assert.equal(blockedInbox.statusCode, 503);
+  assert.equal(blockedInbox.statusCode, 200);
+  assert.equal(blockedInbox.json().messages.at(-1).sendStatus, "queued");
 
   const restoreMobileNetwork = await app.inject({
     method: "POST",
@@ -215,6 +236,16 @@ test("two accounts share server-managed presence, travel and phone charging rule
     }
   });
   assert.equal(restoreMobileNetwork.statusCode, 200, restoreMobileNetwork.body);
+  const aliceNetworkAfterRestore = await request("GET", "/api/world/services", alice.cookie);
+  assert.equal(aliceNetworkAfterRestore.json().mobileNetworkAvailable, true);
+  const bobInboxAfterNetworkRestore = await request("GET", "/api/messages/" + aliceId, bob.cookie);
+  assert.equal(bobInboxAfterNetworkRestore.statusCode, 200);
+  const delayedMessage = bobInboxAfterNetworkRestore.json().messages.find((message: { text: string }) =>
+    message.text === "Este mensaje debe esperar a que vuelva la red."
+  );
+  assert.ok(delayedMessage);
+  assert.ok(delayedMessage.deliveredAt);
+  assert.ok(delayedMessage.readAt);
   const bulletinAfterRestore = await request("GET", "/api/world/events", alice.cookie);
   assert.equal(bulletinAfterRestore.json().services.mobileNetworkAvailable, true);
   assert.equal(bulletinAfterRestore.json().activeCount, 0);
