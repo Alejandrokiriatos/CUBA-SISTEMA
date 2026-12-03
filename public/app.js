@@ -1340,9 +1340,13 @@ async function loadHousing() {
         : water.available
           ? (waterStatusLabels[water.status] || "Servicio activo")
           : "Sin suministro";
+    const sectorLabel = water.sectorConfigured
+      ? "Sector " + water.sectorNeighborhood + " · tuberías " + water.pipeConditionPercent +
+        "% · válvula " + (water.valveOpen ? "abierta" : "cerrada") + " · "
+      : "";
     $("#housing-water-note").textContent = water.status === "unconfigured"
       ? "El acueducto de esta localidad todavía no está configurado"
-      : "Presión " + (water.pressurePercent ?? 0) + "% · Consumo " +
+      : sectorLabel + "Presión " + (water.pressurePercent ?? 0) + "% · Consumo " +
         Number(waterMeter.periodConsumptionM3 || 0).toFixed(3) + " m³ en el último período · Total " +
         Number(waterMeter.cumulativeConsumptionM3 || 0).toFixed(3) + " m³";
 
