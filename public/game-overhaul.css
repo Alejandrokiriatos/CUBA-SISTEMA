@@ -1334,3 +1334,16 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
 .device-notification-item strong{font-size:8px;color:#fff3d6}
 .device-notification-item small{display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical;color:#d8e7ff;font-size:7px;line-height:1.35}
 .device-notification-item:hover{background:#ffffff2a}
+
+
+.job-task-card.maintenance{
+  border-color:rgba(243,198,110,.34);
+  background:linear-gradient(145deg,rgba(55,55,36,.95),rgba(24,39,37,.98));
+}
+.job-task-card.maintenance .job-task-status{
+  border-color:rgba(243,198,110,.35);
+  color:#f1d38b;
+}
+.job-task-card.maintenance .public-enterprise-resource-line{
+  color:#e0c98d;
+}

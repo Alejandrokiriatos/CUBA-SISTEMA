@@ -315,3 +315,5 @@ El panel administrativo de servicios incluye reposición por cantidad para combu
 - Cada aportación consume combustible y repuestos del almacén simulado y deja un movimiento idempotente. Un turno no se puede reutilizar para aportar dos veces.
 - Al completar una orden preventiva, la condición de los equipos aumenta cinco puntos (máximo 100). Las reparaciones de averías continúan restableciendo el servicio compartido.
 - API administrativa: `POST /api/admin/public-enterprises/maintenance-orders`; el trabajador usa `POST /api/jobs/maintenance-orders/:orderId/work`.
+
+El panel administrativo de Servicios permite crear órdenes preventivas asignadas al oficio y empresa pública seleccionados, definiendo prioridad, trabajo necesario y consumo de combustible/repuestos por aportación.

@@ -969,6 +969,42 @@ $("#power-admin-stock-form")?.addEventListener("submit", async (event) => {
   }
 });
 
+$("#power-admin-maintenance-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!adminPowerToken) return;
+  const feedback = $("#power-admin-maintenance-feedback");
+  const button = event.submitter || $("#power-admin-maintenance-form button[type='submit']");
+  button.disabled = true;
+  feedback.style.color = "var(--muted)";
+  feedback.textContent = "Publicando orden de mantenimiento...";
+  try {
+    const result = await api("/api/admin/public-enterprises/maintenance-orders", {
+      method: "POST",
+      headers: powerAdminHeaders(),
+      body: JSON.stringify({
+        companyId: $("#power-admin-resource-company").value,
+        provinceId: $("#power-admin-province").value,
+        localityId: $("#power-admin-circuit-locality").value,
+        title: $("#power-admin-maintenance-title").value,
+        description: $("#power-admin-maintenance-description").value,
+        priority: $("#power-admin-maintenance-priority").value,
+        requiredWork: Number($("#power-admin-maintenance-work").value),
+        fuelUnitsPerWork: Number($("#power-admin-maintenance-fuel").value),
+        sparePartsUnitsPerWork: Number($("#power-admin-maintenance-parts").value)
+      })
+    });
+    feedback.style.color = "var(--mint)";
+    feedback.textContent = "Orden creada. ID: " + result.orderId.slice(0, 12)
+      + " · Ya aparece en el panel Empleo del oficio correspondiente.";
+    await Promise.allSettled([loadPowerAdminState(), loadJobs(), loadPublicEnterprises()]);
+  } catch (error) {
+    feedback.style.color = "var(--danger)";
+    feedback.textContent = error.message || "No se pudo crear la orden.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $("#power-admin-resource-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!adminPowerToken) return;

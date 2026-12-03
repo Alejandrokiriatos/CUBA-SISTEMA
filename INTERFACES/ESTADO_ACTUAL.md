@@ -416,3 +416,5 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Cada contribución consume el stock configurado y deja registro de empleado, turno y materiales; el turno solo puede usarse una vez para una aportación.
 - Terminar una orden preventiva recupera cinco puntos de condición de equipos (hasta 100). La reparación de averías mantiene el restablecimiento del servicio para todos los ciudadanos.
 - Se añadieron pruebas de integración para creación de orden, elegibilidad del trabajador, consumo de piezas y rechazo de una segunda contribución. No se ejecutaron en este cambio.
+
+**Interfaz administrativa:** se añadió un formulario para crear órdenes preventivas por empresa/oficio, localidad, prioridad, aportaciones requeridas y consumo de almacén por avance. Los trabajadores elegibles las reciben en Empleo.

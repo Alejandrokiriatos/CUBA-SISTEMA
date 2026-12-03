@@ -1088,6 +1088,39 @@
                   <button class="primary-button" type="submit">Registrar entrada al almacén</button>
                   <p class="feedback" id="power-admin-stock-feedback" role="status" aria-live="polite"></p>
                 </form>
+                <form id="power-admin-maintenance-form" class="power-admin-form">
+                  <h4>Crear orden de mantenimiento</h4>
+                  <p class="muted">La tarea quedará disponible para trabajadores de la empresa y oficio correspondiente en esta localidad.</p>
+                  <label>Trabajo
+                    <input id="power-admin-maintenance-title" maxlength="100" minlength="4" value="Mantenimiento preventivo de equipos" required>
+                  </label>
+                  <label>Descripción
+                    <textarea id="power-admin-maintenance-description" maxlength="500" rows="2" placeholder="Describe qué debe revisar o reparar la brigada."></textarea>
+                  </label>
+                  <div class="power-admin-form-grid">
+                    <label>Prioridad
+                      <select id="power-admin-maintenance-priority">
+                        <option value="normal">Normal</option>
+                        <option value="low">Baja</option>
+                        <option value="high">Alta</option>
+                        <option value="emergency">Emergencia</option>
+                      </select>
+                    </label>
+                    <label>Aportaciones necesarias
+                      <input id="power-admin-maintenance-work" type="number" min="1" max="100" step="1" value="3" required>
+                    </label>
+                  </div>
+                  <div class="power-admin-form-grid">
+                    <label>Combustible por aporte (L)
+                      <input id="power-admin-maintenance-fuel" type="number" min="0" max="1000" step="1" value="5" required>
+                    </label>
+                    <label>Repuestos por aporte
+                      <input id="power-admin-maintenance-parts" type="number" min="0" max="100" step="1" value="1" required>
+                    </label>
+                  </div>
+                  <button class="primary-button" type="submit">Publicar orden de trabajo</button>
+                  <p class="feedback" id="power-admin-maintenance-feedback" role="status" aria-live="polite"></p>
+                </form>
                 <div class="power-admin-state">
                   <div class="power-admin-state-heading"><h4>Elementos configurados</h4><button class="chat-refresh" id="refresh-power-admin-state" type="button" aria-label="Actualizar configuración">↻</button></div>
                   <div id="power-admin-circuit-list" class="power-admin-item-list"></div>
