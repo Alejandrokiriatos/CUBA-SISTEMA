@@ -162,8 +162,6 @@ authForm.addEventListener("submit", async (event) => {
 
 $("#refresh-fleet")?.addEventListener("click", loadFleetPanel);
 
-$("#refresh-fleet")?.addEventListener("click", loadFleetPanel);
-
 $$(".nav-button[data-screen]").forEach((button) => {
   button.addEventListener("click", () => {
     if (!button.disabled) setScreen(button.dataset.screen);
