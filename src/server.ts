@@ -1595,6 +1595,352 @@ app.post<{ Body: {
   };
 });
 
+app.post<{ Body: {
+  vehicleId?: string;
+  capacityLiters?: number;
+  provinceId?: string;
+  localityId?: string;
+} }>("/api/admin/power-grid/fuel-tankers", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de cisternas no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const vehicleId = String(request.body?.vehicleId ?? "").trim();
+  const capacityLiters = request.body?.capacityLiters;
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La ubicación inicial de la cisterna no existe." });
+  if (!Number.isSafeInteger(capacityLiters) || Number(capacityLiters) < 100
+    || Number(capacityLiters) > 1_000_000)
+    return reply.code(400).send({ error: "La capacidad debe estar entre 100 y 1.000.000 litros." });
+
+  const vehicle = db.prepare(`SELECT id, code, name, vehicle_type, status, assigned_route_id
+    FROM fleet_vehicles WHERE id = ?`)
+    .get(vehicleId) as {
+      id: string; code: string; name: string; vehicle_type: string;
+      status: string; assigned_route_id: string | null;
+    } | undefined;
+  if (!vehicle) return reply.code(404).send({ error: "El vehículo indicado no existe." });
+  if (vehicle.vehicle_type !== "truck" || vehicle.status !== "active" || vehicle.assigned_route_id)
+    return reply.code(409).send({ error: "La cisterna debe ser un camión activo sin ruta de pasajeros asignada." });
+
+  const existing = db.prepare("SELECT id, status FROM power_fuel_tankers WHERE vehicle_id = ?")
+    .get(vehicleId) as { id: string; status: string } | undefined;
+  if (existing && ["in_transit", "arrived"].includes(existing.status))
+    return reply.code(409).send({ error: "No puedes modificar una cisterna que está realizando una entrega." });
+
+  const tankerId = existing?.id ?? randomUUID();
+  const timestamp = now();
+  db.prepare(`INSERT INTO power_fuel_tankers
+    (id, vehicle_id, capacity_liters, current_province_id, current_locality_id, status, updated_at)
+    VALUES (?, ?, ?, ?, ?, 'available', ?)
+    ON CONFLICT(vehicle_id) DO UPDATE SET
+      capacity_liters = excluded.capacity_liters,
+      current_province_id = excluded.current_province_id,
+      current_locality_id = excluded.current_locality_id,
+      status = 'available',
+      updated_at = excluded.updated_at`)
+    .run(tankerId, vehicleId, Number(capacityLiters), provinceId, localityId, timestamp);
+  audit(null, "power_grid.fuel_tanker_configured", {
+    tankerId, vehicleId, vehicleCode: vehicle.code, capacityLiters, provinceId, localityId
+  });
+  return reply.code(existing ? 200 : 201).send({
+    ok: true, tankerId, vehicleId, vehicleCode: vehicle.code,
+    capacityLiters: Number(capacityLiters), provinceId, localityId, status: "available",
+    updatedAt: timestamp
+  });
+});
+
+app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/fuel-logistics", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Logística de combustible no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  processPowerFuelDeliveryArrivals();
+  const provinceId = String(request.query?.provinceId ?? "").trim() || null;
+  const tankers = db.prepare(`SELECT t.id, t.vehicle_id, v.code AS vehicle_code, v.name AS vehicle_name,
+      t.capacity_liters, t.current_province_id, t.current_locality_id, t.status, t.updated_at
+    FROM power_fuel_tankers t JOIN fleet_vehicles v ON v.id = t.vehicle_id
+    WHERE (? IS NULL OR t.current_province_id = ?)
+    ORDER BY v.code COLLATE NOCASE`)
+    .all(provinceId, provinceId);
+  const orders = db.prepare(`SELECT o.*, u.unit_code, u.name AS generator_name,
+      v.code AS tanker_code, v.name AS tanker_name
+    FROM power_fuel_delivery_orders o
+    JOIN power_generation_units u ON u.id = o.generator_unit_id
+    LEFT JOIN power_fuel_tankers t ON t.id = o.tanker_id
+    LEFT JOIN fleet_vehicles v ON v.id = t.vehicle_id
+    WHERE (? IS NULL OR o.origin_province_id = ? OR o.destination_province_id = ?)
+    ORDER BY o.created_at DESC LIMIT 200`)
+    .all(provinceId, provinceId, provinceId);
+  return { tankers, orders, updatedAt: now() };
+});
+
+app.post<{ Body: {
+  provinceId?: string;
+  unitCode?: string;
+  originProvinceId?: string;
+  originLocalityId?: string;
+  quantityLiters?: number;
+  idempotencyKey?: string;
+} }>("/api/admin/power-grid/fuel-deliveries", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Órdenes de suministro no habilitadas." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const unitCode = String(request.body?.unitCode ?? "").trim().toUpperCase();
+  const originProvinceId = String(request.body?.originProvinceId ?? "").trim();
+  const originLocalityId = String(request.body?.originLocalityId ?? "").trim();
+  const quantityLiters = request.body?.quantityLiters;
+  const idempotencyKey = String(request.body?.idempotencyKey ?? "").trim();
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(originProvinceId, originLocalityId))
+    return reply.code(400).send({ error: "El almacén de origen no existe." });
+  if (!/^[A-Z0-9-]{2,24}$/.test(unitCode))
+    return reply.code(400).send({ error: "El código del generador no es válido." });
+  if (!Number.isSafeInteger(quantityLiters) || Number(quantityLiters) < 1 || Number(quantityLiters) > 100_000)
+    return reply.code(400).send({ error: "La entrega debe contener entre 1 y 100.000 litros." });
+  if (idempotencyKey.length < 8 || idempotencyKey.length > 120)
+    return reply.code(400).send({ error: "La clave idempotente de la orden no es válida." });
+
+  const duplicate = db.prepare("SELECT id, status FROM power_fuel_delivery_orders WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; status: string } | undefined;
+  if (duplicate) return { ok: true, replayed: true, orderId: duplicate.id, status: duplicate.status };
+
+  settlePowerGenerationFuel(provinceId);
+  const generator = db.prepare(`SELECT u.id, fp.locality_id, fp.tank_capacity_liters, fp.fuel_quantity_liters
+    FROM power_generation_units u
+    JOIN power_generation_fuel_profiles fp ON fp.unit_id = u.id
+    WHERE u.province_id = ? AND u.unit_code = ?`)
+    .get(provinceId, unitCode) as {
+      id: string; locality_id: string; tank_capacity_liters: number; fuel_quantity_liters: number;
+    } | undefined;
+  if (!generator)
+    return reply.code(404).send({ error: "El generador no existe o todavía no tiene tanque configurado." });
+  const reserved = db.prepare(`SELECT COALESCE(SUM(quantity_liters), 0) AS total
+    FROM power_fuel_delivery_orders
+    WHERE generator_unit_id = ? AND status IN ('pending','in_transit','arrived')`)
+    .get(generator.id) as { total: number };
+  const freeTankCapacity = generator.tank_capacity_liters - generator.fuel_quantity_liters - reserved.total;
+  if (Number(quantityLiters) > freeTankCapacity)
+    return reply.code(409).send({ error: "El tanque no tiene capacidad libre suficiente para reservar esa entrega." });
+
+  const warehouse = getPublicEnterpriseStockState("empresa-electrica", originProvinceId, originLocalityId).fuel;
+  if (warehouse.quantityUnits < Number(quantityLiters))
+    return reply.code(409).send({ error: "El almacén de origen no tiene combustible suficiente para preparar la entrega." });
+
+  const id = randomUUID();
+  const timestamp = now();
+  db.prepare(`INSERT INTO power_fuel_delivery_orders
+    (id, idempotency_key, generator_unit_id, origin_province_id, origin_locality_id,
+     destination_province_id, destination_locality_id, quantity_liters, status, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`)
+    .run(id, idempotencyKey, generator.id, originProvinceId, originLocalityId,
+      provinceId, generator.locality_id, Number(quantityLiters), timestamp, timestamp);
+  audit(null, "power_grid.fuel_delivery_order_created", {
+    orderId: id, unitCode, provinceId, originProvinceId, originLocalityId, quantityLiters
+  });
+  return reply.code(201).send({
+    ok: true, replayed: false, orderId: id, status: "pending",
+    generator: { provinceId, unitCode, localityId: generator.locality_id },
+    origin: { provinceId: originProvinceId, localityId: originLocalityId },
+    quantityLiters: Number(quantityLiters),
+    destinationFreeCapacityLiters: freeTankCapacity - Number(quantityLiters),
+    createdAt: timestamp
+  };
+});
+
+app.post<{ Params: { orderId: string }; Body: { tankerId?: string } }>(
+  "/api/admin/power-grid/fuel-deliveries/:orderId/dispatch", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Despacho de cisternas no habilitado." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+    const order = db.prepare("SELECT * FROM power_fuel_delivery_orders WHERE id = ?")
+      .get(request.params.orderId) as {
+        id: string; status: string; origin_province_id: string; origin_locality_id: string;
+        destination_province_id: string; destination_locality_id: string;
+        quantity_liters: number; generator_unit_id: string;
+      } | undefined;
+    if (!order) return reply.code(404).send({ error: "Orden de combustible no encontrada." });
+    if (order.status !== "pending")
+      return reply.code(409).send({ error: "Solo se pueden despachar órdenes pendientes." });
+    const tankerId = String(request.body?.tankerId ?? "").trim();
+    const tanker = db.prepare(`SELECT t.*, v.code, v.name, v.status AS vehicle_status,
+        v.fuel_percent, v.condition_percent, v.vehicle_type, v.assigned_route_id
+      FROM power_fuel_tankers t JOIN fleet_vehicles v ON v.id = t.vehicle_id
+      WHERE t.id = ?`)
+      .get(tankerId) as {
+        id: string; vehicle_id: string; capacity_liters: number;
+        current_province_id: string; current_locality_id: string; status: string;
+        code: string; name: string; vehicle_status: string; fuel_percent: number;
+        condition_percent: number; vehicle_type: string; assigned_route_id: string | null;
+      } | undefined;
+    if (!tanker) return reply.code(404).send({ error: "Cisterna no encontrada." });
+    if (tanker.status !== "available" || tanker.vehicle_status !== "active"
+      || tanker.vehicle_type !== "truck" || tanker.assigned_route_id)
+      return reply.code(409).send({ error: "La cisterna no está disponible para transportar combustible." });
+    if (tanker.current_province_id !== order.origin_province_id
+      || tanker.current_locality_id !== order.origin_locality_id)
+      return reply.code(409).send({ error: "La cisterna no está en el almacén de origen de la orden." });
+    if (tanker.capacity_liters < order.quantity_liters)
+      return reply.code(409).send({ error: "La capacidad de la cisterna es inferior a la cantidad solicitada." });
+
+    const vehicleFuelCost = order.origin_province_id === order.destination_province_id ? 3 : 8;
+    if (tanker.fuel_percent < vehicleFuelCost || tanker.condition_percent <= 0)
+      return reply.code(409).send({ error: "El camión necesita combustible o mantenimiento antes de salir." });
+    const warehouse = getPublicEnterpriseStockState(
+      "empresa-electrica", order.origin_province_id, order.origin_locality_id
+    ).fuel;
+    if (warehouse.quantityUnits < order.quantity_liters)
+      return reply.code(409).send({ error: "El almacén ya no tiene combustible suficiente para cargar la cisterna." });
+
+    const departureAt = now();
+    const arrivalAt = new Date(Date.now()
+      + getTravelDurationSeconds(order.origin_province_id, order.destination_province_id) * 1000).toISOString();
+    try {
+      db.transaction(() => {
+        consumePublicEnterpriseStock(
+          "empresa-electrica", order.origin_province_id, order.origin_locality_id,
+          "fuel", order.quantity_liters,
+          "Carga de cisterna para orden " + order.id + ".",
+          "fuel-delivery-origin:" + order.id, null, order.id
+        );
+        db.prepare(`UPDATE power_fuel_delivery_orders
+          SET status = 'in_transit', tanker_id = ?, departure_at = ?, arrival_at = ?, updated_at = ?
+          WHERE id = ? AND status = 'pending'`)
+          .run(tanker.id, departureAt, arrivalAt, departureAt, order.id);
+        db.prepare("UPDATE power_fuel_tankers SET status = 'in_transit', updated_at = ? WHERE id = ?")
+          .run(departureAt, tanker.id);
+        db.prepare("UPDATE fleet_vehicles SET fuel_percent = MAX(0, fuel_percent - ?), mileage = mileage + 1 WHERE id = ?")
+          .run(vehicleFuelCost, tanker.vehicle_id);
+      })();
+    } catch (error) {
+      if (error instanceof Error && error.message === "PUBLIC_STOCK_INSUFFICIENT")
+        return reply.code(409).send({ error: "El almacén no tiene combustible suficiente." });
+      request.log.error(error);
+      return reply.code(409).send({ error: "No se pudo despachar la cisterna." });
+    }
+    audit(null, "power_grid.fuel_delivery_dispatched", {
+      orderId: order.id, tankerId: tanker.id, vehicleId: tanker.vehicle_id,
+      quantityLiters: order.quantity_liters, departureAt, arrivalAt
+    });
+    return reply.code(202).send({
+      ok: true, orderId: order.id, status: "in_transit", tankerCode: tanker.code,
+      quantityLiters: order.quantity_liters, departureAt, arrivalAt,
+      durationSeconds: getTravelDurationSeconds(order.origin_province_id, order.destination_province_id)
+    });
+  }
+);
+
+app.post<{ Params: { orderId: string } }>(
+  "/api/admin/power-grid/fuel-deliveries/:orderId/unload", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Descarga de cisternas no habilitada." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    processPowerFuelDeliveryArrivals();
+
+    const order = db.prepare("SELECT * FROM power_fuel_delivery_orders WHERE id = ?")
+      .get(request.params.orderId) as {
+        id: string; status: string; generator_unit_id: string;
+        destination_province_id: string; destination_locality_id: string;
+        quantity_liters: number; tanker_id: string | null;
+      } | undefined;
+    if (!order) return reply.code(404).send({ error: "Orden de combustible no encontrada." });
+    if (order.status !== "arrived" || !order.tanker_id)
+      return reply.code(409).send({ error: "La cisterna todavía no ha llegado o la orden no está lista para descargar." });
+
+    settlePowerGenerationFuel(order.destination_province_id);
+    const tank = db.prepare("SELECT tank_capacity_liters, fuel_quantity_liters FROM power_generation_fuel_profiles WHERE unit_id = ?")
+      .get(order.generator_unit_id) as {
+        tank_capacity_liters: number; fuel_quantity_liters: number;
+      } | undefined;
+    if (!tank) return reply.code(409).send({ error: "El generador perdió su perfil de tanque." });
+    if (tank.fuel_quantity_liters + order.quantity_liters > tank.tank_capacity_liters)
+      return reply.code(409).send({ error: "El tanque ya no tiene espacio suficiente para descargar la cisterna." });
+
+    const timestamp = now();
+    try {
+      db.transaction(() => {
+        const updated = db.prepare(`UPDATE power_generation_fuel_profiles
+          SET fuel_quantity_liters = fuel_quantity_liters + ?, last_settled_at = ?, updated_at = ?
+          WHERE unit_id = ? AND fuel_quantity_liters + ? <= tank_capacity_liters`)
+          .run(order.quantity_liters, timestamp, timestamp, order.generator_unit_id, order.quantity_liters);
+        if (updated.changes !== 1) throw new Error("GENERATOR_TANK_CAPACITY");
+        const remaining = tank.fuel_quantity_liters + order.quantity_liters;
+        db.prepare("UPDATE power_generation_units SET fuel_percent = ?, updated_at = ? WHERE id = ?")
+          .run(Math.round(remaining / tank.tank_capacity_liters * 10000) / 100, timestamp, order.generator_unit_id);
+        db.prepare(`INSERT INTO power_generation_fuel_events
+          (id, idempotency_key, unit_id, province_id, locality_id, event_type,
+           quantity_liters, remaining_liters, reason, created_at)
+          VALUES (?, ?, ?, ?, ?, 'refuel', ?, ?, ?, ?)`)
+          .run(randomUUID(), "fuel-delivery-unload:" + order.id, order.generator_unit_id,
+            order.destination_province_id, order.destination_locality_id,
+            order.quantity_liters, remaining, "Entrega de camión cisterna " + order.tanker_id + ".", timestamp);
+        db.prepare(`UPDATE power_fuel_delivery_orders
+          SET status = 'delivered', delivered_at = ?, updated_at = ?
+          WHERE id = ? AND status = 'arrived'`)
+          .run(timestamp, timestamp, order.id);
+        db.prepare(`UPDATE power_fuel_tankers
+          SET status = 'available', current_province_id = ?, current_locality_id = ?, updated_at = ?
+          WHERE id = ?`)
+          .run(order.destination_province_id, order.destination_locality_id, timestamp, order.tanker_id);
+      })();
+    } catch (error) {
+      if (error instanceof Error && error.message === "GENERATOR_TANK_CAPACITY")
+        return reply.code(409).send({ error: "El tanque no admite toda la entrega." });
+      request.log.error(error);
+      return reply.code(409).send({ error: "No se pudo descargar el combustible." });
+    }
+
+    const circuits = db.prepare("SELECT locality_id FROM locality_power_circuits WHERE province_id = ?")
+      .all(order.destination_province_id) as { locality_id: string }[];
+    for (const circuit of circuits)
+      syncLocalityPowerState(order.destination_province_id, circuit.locality_id);
+    const updatedTank = db.prepare("SELECT tank_capacity_liters, fuel_quantity_liters, consumption_liters_per_hour FROM power_generation_fuel_profiles WHERE unit_id = ?")
+      .get(order.generator_unit_id) as {
+        tank_capacity_liters: number; fuel_quantity_liters: number; consumption_liters_per_hour: number;
+      };
+    audit(null, "power_grid.fuel_delivery_unloaded", {
+      orderId: order.id, tankerId: order.tanker_id, quantityLiters: order.quantity_liters
+    });
+    return {
+      ok: true, orderId: order.id, status: "delivered",
+      fuelTank: {
+        capacityLiters: updatedTank.tank_capacity_liters,
+        fuelLiters: updatedTank.fuel_quantity_liters,
+        fuelPercent: Math.round(updatedTank.fuel_quantity_liters / updatedTank.tank_capacity_liters * 100),
+        consumptionLitersPerHour: updatedTank.consumption_liters_per_hour
+      },
+      updatedAt: timestamp
+    };
+  }
+);
+
+app.post<{ Params: { orderId: string } }>(
+  "/api/admin/power-grid/fuel-deliveries/:orderId/cancel", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Cancelación de órdenes no habilitada." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const changed = db.prepare(`UPDATE power_fuel_delivery_orders
+      SET status = 'cancelled', updated_at = ?
+      WHERE id = ? AND status = 'pending'`)
+      .run(now(), request.params.orderId);
+    if (changed.changes !== 1)
+      return reply.code(409).send({ error: "Solo se pueden cancelar órdenes pendientes." });
+    audit(null, "power_grid.fuel_delivery_cancelled", { orderId: request.params.orderId });
+    return { ok: true, orderId: request.params.orderId, status: "cancelled" };
+  }
+);
+
 app.post("/api/world/location", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session) return reply.code(401).send({ error: "Inicia sesión para continuar." });
