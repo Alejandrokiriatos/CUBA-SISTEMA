@@ -488,7 +488,7 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
   const network = getTelecomQualitySnapshot(character.province_id, character.locality_id);
   const companies = syncPublicEnterpriseOperations(character.province_id, character.locality_id);
   const maintenanceOrders = db.prepare(`SELECT id, company_id, job_id, title, description, priority,
-      required_work, completed_work, status, created_at
+      required_work, completed_work, status, created_at, generator_unit_id, power_generation_incident_id
     FROM public_enterprise_maintenance_orders
     WHERE province_id = ? AND locality_id = ? AND status IN ('open','in_progress')
     ORDER BY CASE priority WHEN 'emergency' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
