@@ -283,6 +283,10 @@ app.get("/api/housing", async (request, reply) => {
         pressurePercent: water.waterPressurePercent,
         supplyCoveragePercent: water.supplyCoveragePercent,
         storedVolumeM3: water.storedVolumeM3,
+        sectorConfigured: water.sectorConfigured ?? false,
+        sectorNeighborhood: water.sectorNeighborhood ?? null,
+        pipeConditionPercent: water.pipeConditionPercent ?? null,
+        valveOpen: water.valveOpen ?? null,
         householdMeter: householdWaterMeter,
         updatedAt: water.updatedAt
       },
