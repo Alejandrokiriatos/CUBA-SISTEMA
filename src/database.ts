@@ -335,6 +335,32 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_locality_water_sector_events
     ON locality_water_sector_events(province_id, locality_id, neighborhood, created_at DESC);
 
+  CREATE TABLE IF NOT EXISTS locality_water_incidents (
+    id TEXT PRIMARY KEY,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    neighborhood TEXT NOT NULL DEFAULT '',
+    asset_key TEXT NOT NULL,
+    failure_type TEXT NOT NULL
+      CHECK (failure_type IN ('pipe_break','valve_failure','pump_failure','source_failure')),
+    severity TEXT NOT NULL CHECK (severity IN ('minor','major','critical')),
+    reason TEXT NOT NULL DEFAULT '',
+    previous_pipe_condition_percent REAL,
+    previous_valve_open INTEGER CHECK (previous_valve_open IN (0,1)),
+    previous_pump_power_kw REAL,
+    previous_source_capacity_m3_day REAL,
+    required_work INTEGER NOT NULL CHECK (required_work BETWEEN 1 AND 100),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved','cancelled')),
+    maintenance_order_id TEXT,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_water_incident_per_asset
+    ON locality_water_incidents(province_id, locality_id, asset_key)
+    WHERE status = 'open';
+  CREATE INDEX IF NOT EXISTS idx_locality_water_incidents
+    ON locality_water_incidents(province_id, locality_id, status, created_at DESC);
+
   -- Household meters allocate a share of the locality's aggregate water demand.
   -- The meter is an accounting/readout ledger; it does not subtract the volume
   -- from the reservoir a second time because the locality model already settles
@@ -1057,7 +1083,11 @@ if (!maintenanceOrderColumns.some((column) => column.name === "generator_unit_id
 if (!maintenanceOrderColumns.some((column) => column.name === "power_generation_incident_id")) {
   db.exec("ALTER TABLE public_enterprise_maintenance_orders ADD COLUMN power_generation_incident_id TEXT REFERENCES power_generation_incidents(id)");
 }
+if (!maintenanceOrderColumns.some((column) => column.name === "water_incident_id")) {
+  db.exec("ALTER TABLE public_enterprise_maintenance_orders ADD COLUMN water_incident_id TEXT REFERENCES locality_water_incidents(id)");
+}
 db.exec("CREATE INDEX IF NOT EXISTS idx_maintenance_generator ON public_enterprise_maintenance_orders(generator_unit_id, status)");
+db.exec("CREATE INDEX IF NOT EXISTS idx_maintenance_water_incident ON public_enterprise_maintenance_orders(water_incident_id, status)");
 
 const fuelProfileColumns = db.pragma("table_info(power_generation_fuel_profiles)") as { name: string }[];
 if (!fuelProfileColumns.some((column) => column.name === "condition_wear_percent_per_hour")) {
