@@ -505,7 +505,8 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
   const network = getTelecomQualitySnapshot(character.province_id, character.locality_id);
   const companies = syncPublicEnterpriseOperations(character.province_id, character.locality_id);
   const maintenanceOrders = db.prepare(`SELECT id, company_id, job_id, title, description, priority,
-      required_work, completed_work, status, created_at, generator_unit_id, power_generation_incident_id
+      required_work, completed_work, status, created_at, generator_unit_id,
+      power_generation_incident_id, water_incident_id
     FROM public_enterprise_maintenance_orders
     WHERE province_id = ? AND locality_id = ? AND status IN ('open','in_progress')
     ORDER BY CASE priority WHEN 'emergency' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
@@ -6119,7 +6120,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
 
   const maintenanceRows = db.prepare(`SELECT id, company_id, job_id, title, description, priority,
       required_work, completed_work, fuel_units_per_work, spare_parts_units_per_work, created_at,
-      generator_unit_id, power_generation_incident_id
+      generator_unit_id, power_generation_incident_id, water_incident_id
     FROM public_enterprise_maintenance_orders
     WHERE province_id = ? AND locality_id = ? AND source_incident_id IS NULL
       AND status IN ('open','in_progress')
@@ -6130,6 +6131,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       priority: string; required_work: number; completed_work: number;
       fuel_units_per_work: number; spare_parts_units_per_work: number; created_at: string;
       generator_unit_id: string | null; power_generation_incident_id: string | null;
+      water_incident_id: string | null;
     }[];
   const maintenanceOrders = maintenanceRows.map((order) => {
     const usedByIncident = shift
@@ -6159,6 +6161,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       sparePartsUnitsPerWork: order.spare_parts_units_per_work,
       generatorUnitId: order.generator_unit_id,
       powerGenerationIncidentId: order.power_generation_incident_id,
+      waterIncidentId: order.water_incident_id,
       canContribute, reason, createdAt: order.created_at
     };
   });
@@ -6239,6 +6242,7 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
       title: string; required_work: number; completed_work: number;
       fuel_units_per_work: number; spare_parts_units_per_work: number;
       generator_unit_id: string | null; power_generation_incident_id: string | null;
+      water_incident_id: string | null;
     } | undefined;
   if (!order) return reply.code(404).send({ error: "La orden no está disponible." });
   if (employment.company_id !== order.company_id || employment.job_id !== order.job_id
