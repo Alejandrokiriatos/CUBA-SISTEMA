@@ -77,7 +77,7 @@ async function checkServer() {
 }
 
 function setScreen(name) {
-  const available = ["home", "phone", "map", "transport", "jobs", "chat", "market", "businesses", "inventory", "profile"];
+  const available = ["home", "phone", "map", "transport", "jobs", "chat", "market", "businesses", "inventory", "profile", "more"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
 $$(".nav-button[data-screen]").forEach((button) => {
@@ -1279,6 +1279,7 @@ async function loadEconomy() {
   try {
     const data = await api("/api/economy");
     $("#cash-balance").textContent = formatCUP(data.cashCents);
+    if ($("#top-cash")) $("#top-cash").textContent = formatCUP(data.cashCents);
     $("#bank-balance").textContent = formatCUP(data.bankCents);
     $("#bank-account-state").textContent = "Operativa";
     $("#bank-account-note").textContent = "Actualizada " + new Date(data.updatedAt).toLocaleTimeString("es-ES", {
