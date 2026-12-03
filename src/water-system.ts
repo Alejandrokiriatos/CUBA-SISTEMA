@@ -95,6 +95,38 @@ export function advanceWaterNetwork(input: WaterNetworkInput): WaterNetworkState
   };
 }
 
+export type WaterSectorInput = {
+  localityWaterAvailable: boolean;
+  localityPressurePercent: number;
+  localityCoveragePercent: number;
+  pipeConditionPercent: number;
+  valveOpen: boolean;
+};
+
+export type WaterSectorState = {
+  waterAvailable: boolean;
+  waterPressurePercent: number;
+  supplyCoveragePercent: number;
+  status: "stable" | "low_pressure" | "restricted" | "outage";
+};
+
+export function calculateWaterSectorState(input: WaterSectorInput): WaterSectorState {
+  const condition = percent(input.pipeConditionPercent);
+  const valveOpen = Boolean(input.valveOpen);
+  const waterPressurePercent = valveOpen
+    ? Math.round(percent(input.localityPressurePercent) * condition / 100)
+    : 0;
+  const supplyCoveragePercent = valveOpen
+    ? Math.round(percent(input.localityCoveragePercent) * condition / 100)
+    : 0;
+  const waterAvailable = valveOpen && input.localityWaterAvailable && waterPressurePercent > 0;
+  const status = !waterAvailable ? "outage"
+    : waterPressurePercent >= 65 && supplyCoveragePercent >= 90 ? "stable"
+      : waterPressurePercent >= 25 ? "low_pressure"
+        : "restricted";
+  return { waterAvailable, waterPressurePercent, supplyCoveragePercent, status };
+}
+
 function nonNegative(value: number): number {
   return Number.isFinite(value) ? Math.max(0, value) : 0;
 }
