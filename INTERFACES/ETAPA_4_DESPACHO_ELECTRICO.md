@@ -16,6 +16,7 @@
 ## Combustible persistente de generadores
 
 - `src/power-grid-fuel.ts` liquida el consumo por tiempo transcurrido.
+- Cada perfil de generador también permite configurar desgaste técnico por hora de operación. El desgaste se acumula solo cuando la unidad está en línea y tiene combustible.
 - SQLite guarda los tanques en `power_generation_fuel_profiles`.
 - Los repostajes y consumos se registran en `power_generation_fuel_events`.
 - Los camiones cisterna son vehículos reales de la flota (`fleet_vehicles`) registrados en `power_fuel_tankers`.
@@ -31,6 +32,16 @@
 - Los generadores en línea consumen litros por hora. Los que están fuera de servicio o en mantenimiento no consumen.
 - Un ciclo del servidor liquida los tanques cada 30 segundos, aunque no haya jugadores conectados. Al volver de una parada, el cálculo recupera hasta siete días y nunca consume más combustible del disponible.
 - El porcentaje de combustible usado en el cálculo de generación se deriva del tanque persistente cuando hay un perfil configurado.
+- El desgaste horario configurable reduce la condición técnica del generador. Al llegar al límite preventivo del 45%, el servidor crea una avería de desgaste y cambia la unidad a mantenimiento automáticamente.
+
+## Averías y reparación de centrales
+
+- La ruta protegida `POST /api/admin/power-grid/generation-unit/failure` permite informar averías mecánicas, eléctricas, de combustible o sobrecalentamiento, con severidad, pérdida de condición, trabajo necesario y materiales.
+- Una avería importante pone el generador en mantenimiento; una crítica lo deja fuera de servicio. No se permite abrir varias averías activas para la misma unidad.
+- Cada avería crea un registro en `power_generation_incidents` y una orden de trabajo para la Empresa Eléctrica, asignada al puesto `operario-electrico`.
+- La orden aparece en el listado de trabajo de los empleados de esa localidad. La reparación exige empleo y turno compatibles, tiempo mínimo de turno, combustible y repuestos disponibles, y una aportación de trabajo.
+- Al completar la orden, el servidor recupera la condición técnica registrada antes de la avería, restaura el estado anterior del generador, cierra la incidencia y recalcula el despacho eléctrico.
+- Las incidencias y su orden asociada quedan visibles en `GET /api/admin/power-grid/state?provinceId=...`.
 
 ## API administrativa
 
@@ -42,6 +53,7 @@ Todas las rutas requieren `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-wor
 | `POST /api/admin/power-grid/province` | Configura el modo y los parámetros provinciales. |
 | `POST /api/admin/power-grid/circuit` | Configura circuito, demanda, prioridad, respaldo y modo. |
 | `POST /api/admin/power-grid/generation-unit` | Registra o actualiza una unidad generadora. |
+| `POST /api/admin/power-grid/generation-unit/failure` | Registra una avería, reduce condición y abre la orden de reparación. |
 | `POST /api/admin/power-grid/generation-fuel-profile` | Configura tanque, consumo horario y repostaje desde el almacén estatal. |
 | `POST /api/admin/power-grid/fuel-tankers` | Registra un camión activo como cisterna. |
 | `GET /api/admin/power-grid/fuel-logistics?provinceId=...` | Consulta cisternas y órdenes de suministro. |
@@ -68,18 +80,19 @@ La ruta de descarga no permite superar la capacidad del tanque. Las órdenes pen
 
 - `tests/power-grid-simulation.test.ts`: unidades, combustible, condición, prioridad esencial, desempate, respaldo y entradas inválidas.
 - `tests/power-grid-fuel.test.ts`: consumo por tiempo, unidad apagada, tanque vacío, límite de recuperación y marcas temporales futuras.
-- `tests/server.integration.test.ts`: transferencia directa, consumo del tanque, cisterna registrada, orden idempotente, descuento del almacén, llegada y descarga sin duplicación.
+- `tests/server.integration.test.ts`: transferencia directa, consumo del tanque, cisterna registrada, orden idempotente, descuento del almacén, llegada, descarga, avería de central, reparación por trabajador y desgaste preventivo automático.
 
 Se hizo una comprobación local aislada de compilación estricta y aserciones para los dos módulos puros de cálculo. **No se ha ejecutado el conjunto completo del repositorio** (`npm test` ni `npm run typecheck`). Tampoco se inició GitHub Actions para no consumir cuota de CI.
 
 ## Límites actuales
 
-- La capacidad, demanda, prioridad y consumo horario de combustible son parámetros configurables de simulación.
+- La capacidad, demanda, prioridad, consumo horario y desgaste técnico son parámetros configurables de simulación.
 - Los datos públicos disponibles no permiten inferir la asignación exacta de generación por vivienda, barrio o circuito.
 - La logística implementa viajes directos almacén-generador. Todavía faltan depósitos intermedios, programación de flota, asignación automática de turnos y rutas de retorno.
-- Faltan mantenimiento programado y averías temporizadas de centrales, almacenamiento eléctrico compartido, respaldo doméstico y medición individual por contador.
+- La primera versión de averías y reparación está conectada al empleo de operario eléctrico; faltan contratos preventivos, catálogo de piezas específicas, cuadrillas, tiempo de reparación variable y averías distintas según tecnología de cada central.
+- Faltan almacenamiento eléctrico compartido, respaldo doméstico y medición individual por contador.
 - Falta extender los efectos eléctricos a bombeo de agua, refrigeración, antenas y transporte.
 
 ## Siguiente bloque de la etapa 4
 
-Extender el abastecimiento con depósitos intermedios, rutas de retorno y planificación automática de flota. Después conectar las afectaciones eléctricas con bombeo de agua, telecomunicaciones y comercios.
+Extender el abastecimiento con depósitos intermedios, rutas de retorno y planificación automática de flota. Después conectar la electricidad al bombeo de agua, la presión por barrios, el almacenamiento y el consumo doméstico.
