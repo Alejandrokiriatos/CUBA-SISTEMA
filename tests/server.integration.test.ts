@@ -2009,6 +2009,67 @@ test("two accounts share server-managed presence, travel and phone charging rule
     .get() as { count: number };
   assert.ok(matanzasGridEvents.count >= 3);
 
+  // Fuel for a generator is transferred from the state electric company's
+  // warehouse into an individual tank, then consumed by the background model.
+  const configureGeneratorFuel = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/generation-fuel-profile",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      unitCode: "MTZ-G1",
+      localityId: "matanzas-ciudad",
+      tankCapacityLiters: 200,
+      fuelLiters: 100,
+      consumptionLitersPerHour: 10,
+      idempotencyKey: "matanzas-fuel-transfer-0001"
+    }
+  });
+  assert.equal(configureGeneratorFuel.statusCode, 200, configureGeneratorFuel.body);
+  assert.equal(configureGeneratorFuel.json().fuelTank.fuelLiters, 100);
+
+  const duplicateGeneratorRefuel = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/generation-fuel-profile",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      unitCode: "MTZ-G1",
+      localityId: "matanzas-ciudad",
+      tankCapacityLiters: 200,
+      fuelLiters: 100,
+      consumptionLitersPerHour: 10,
+      idempotencyKey: "matanzas-fuel-transfer-0001"
+    }
+  });
+  assert.equal(duplicateGeneratorRefuel.statusCode, 200, duplicateGeneratorRefuel.body);
+  assert.equal(duplicateGeneratorRefuel.json().replayed, true);
+  const electricWarehouse = db.prepare(`SELECT quantity_units FROM public_enterprise_stock
+    WHERE company_id = 'empresa-electrica' AND province_id = 'matanzas'
+      AND locality_id = 'matanzas-ciudad' AND resource_type = 'fuel'`)
+    .get() as { quantity_units: number };
+  assert.equal(electricWarehouse.quantity_units, 1700, "Repetir el repostaje no puede volver a descontar ni crear combustible.");
+
+  db.prepare("UPDATE power_generation_fuel_profiles SET last_settled_at = ? WHERE unit_id = (SELECT id FROM power_generation_units WHERE province_id = 'matanzas' AND unit_code = 'MTZ-G1')")
+    .run(new Date(Date.now() - 2 * 60 * 60_000).toISOString());
+  const powerStateAfterFuelUse = await app.inject({
+    method: "GET",
+    url: "/api/admin/power-grid/state?provinceId=matanzas",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  assert.equal(powerStateAfterFuelUse.statusCode, 200, powerStateAfterFuelUse.body);
+  const savedGeneratorFuel = powerStateAfterFuelUse.json().generationUnits.find(
+    (unit: { code: string }) => unit.code === "MTZ-G1"
+  ).fuelTank;
+  assert.equal(savedGeneratorFuel.fuelLiters, 80);
+  assert.equal(savedGeneratorFuel.fuelPercent, 40);
+  const generatorFuelConsumption = db.prepare(`SELECT COALESCE(SUM(quantity_liters), 0) AS total
+    FROM power_generation_fuel_events
+    WHERE unit_id = (SELECT id FROM power_generation_units WHERE province_id = 'matanzas' AND unit_code = 'MTZ-G1')
+      AND event_type = 'consumption'`)
+    .get() as { total: number };
+  assert.equal(generatorFuelConsumption.total, 20);
+
   const logout = await request("POST", "/api/auth/logout", alice.cookie);
   assert.equal(logout.statusCode, 200);
   const afterLogout = await request("GET", "/api/presence/locality", alice.cookie);
