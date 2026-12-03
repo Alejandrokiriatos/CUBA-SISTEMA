@@ -1089,7 +1089,8 @@ app.post<{ Body: {
     "empresa-electrica": "operario-electrico",
     "telecomunicaciones": "tecnico-telecom",
     "comercio-abastecimiento": "dependiente-comercio",
-    "transporte-provincial": "mecanico-transporte"
+    "transporte-provincial": "mecanico-transporte",
+    "empresa-acueducto": "operario-acueducto"
   };
 
   if (!jobByCompany[companyId])
@@ -3999,7 +4000,8 @@ const PUBLIC_ENTERPRISE_STOCK_CAPACITIES: Record<string, { fuel: number; spare_p
   "empresa-electrica": { fuel: 1800, spare_parts: 160 },
   "telecomunicaciones": { fuel: 900, spare_parts: 120 },
   "comercio-abastecimiento": { fuel: 450, spare_parts: 90 },
-  "transporte-provincial": { fuel: 3200, spare_parts: 160 }
+  "transporte-provincial": { fuel: 3200, spare_parts: 160 },
+  "empresa-acueducto": { fuel: 1400, spare_parts: 220 }
 };
 
 function ensurePublicEnterpriseStock(companyId: string, provinceId: string, localityId: string,
