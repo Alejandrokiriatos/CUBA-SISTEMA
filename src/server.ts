@@ -434,7 +434,8 @@ app.get("/api/world/telecom", async (request, reply) => {
         latencyMs: observation.latency_ms,
         sampleCount: observation.sample_count
       }),
-      sampleCount: observation.sample_count
+      sampleCount: observation.sample_count,
+      importedAt: observation.imported_at
     };
   });
 
@@ -1274,7 +1275,8 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
       source: TELECOM_OBSERVATION_SOURCE.name,
       sourceUrl: TELECOM_OBSERVATION_SOURCE.url,
       measurementWindowHours: TELECOM_OBSERVATION_SOURCE.windowHours,
-      measurementTimeNote: TELECOM_OBSERVATION_SOURCE.timestampNote
+      measurementTimeNote: TELECOM_OBSERVATION_SOURCE.timestampNote,
+      importedAt: null
     };
   }
 
@@ -1317,7 +1319,8 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
     source: observation.source_name,
     sourceUrl: observation.source_url,
     measurementWindowHours: observation.measurement_window_hours,
-    measurementTimeNote: observation.measurement_time_note
+    measurementTimeNote: observation.measurement_time_note,
+    importedAt: observation.imported_at
   };
 }
 
