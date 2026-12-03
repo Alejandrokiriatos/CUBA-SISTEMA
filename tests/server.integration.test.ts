@@ -2316,6 +2316,26 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const waterSectorRestored = await request("GET", "/api/world/water", generatorTechnician.cookie);
   assert.equal(waterSectorRestored.json().network.waterAvailable, true);
   assert.equal(waterSectorRestored.json().network.status, "stable");
+  assert.ok(waterSectorRestored.json().network.sectorEvents.length >= 2);
+  const sectorEventCount = db.prepare(`SELECT COUNT(*) AS count
+    FROM locality_water_sector_events
+    WHERE province_id = 'matanzas' AND locality_id = 'matanzas-ciudad'
+      AND neighborhood = 'Cayo Hueso' COLLATE NOCASE`)
+    .get() as { count: number };
+  assert.ok(sectorEventCount.count >= 3);
+  const adminWaterStateWithSectors = await app.inject({
+    method: "GET",
+    url: "/api/admin/water/state?provinceId=matanzas",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  assert.equal(adminWaterStateWithSectors.statusCode, 200, adminWaterStateWithSectors.body);
+  const adminMatanzasWater = adminWaterStateWithSectors.json().localities.find(
+    (locality: { localityId: string }) => locality.localityId === "matanzas-ciudad"
+  );
+  assert.ok(adminMatanzasWater.sectors.some(
+    (sector: { sectorNeighborhood: string; valveOpen: boolean }) =>
+      sector.sectorNeighborhood === "Cayo Hueso" && sector.valveOpen
+  ));
 
   const housingWaterBeforeFailure = await request("GET", "/api/housing", generatorTechnician.cookie);
   assert.equal(housingWaterBeforeFailure.statusCode, 200, housingWaterBeforeFailure.body);
