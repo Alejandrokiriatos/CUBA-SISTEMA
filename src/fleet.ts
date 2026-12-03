@@ -13,9 +13,10 @@ type Dependencies = {
   getTravelDurationSeconds: (fromProvince: string, toProvince: string) => number;
   getPublicEnterpriseOperation: (companyId: string, provinceId: string, localityId: string) => any;
   refreshLiveNetworkStatus: () => Promise<unknown>;
+  syncLocalityPowerState: (provinceId: string, localityId: string) => any;
 };
 
-export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookieName, now, audit, isWorldAdmin, getTravelDurationSeconds, getPublicEnterpriseOperation, refreshLiveNetworkStatus }: Dependencies) {
+export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookieName, now, audit, isWorldAdmin, getTravelDurationSeconds, getPublicEnterpriseOperation, refreshLiveNetworkStatus, syncLocalityPowerState }: Dependencies) {
   const sessionFor = (request: any, reply: any) => {
     const session = getSession(request.cookies[cookieName]);
     if (!session?.character) reply.code(401).send({ error: "Inicia sesión para continuar." });
@@ -38,6 +39,7 @@ export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookie
     if (!session?.character) return;
     refreshTravel(session.character.id);
     const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?").get(session.character.id);
+    syncLocalityPowerState(character.province_id, character.locality_id);
     await refreshLiveNetworkStatus();
     const publicOperation = getPublicEnterpriseOperation(
       "transporte-provincial", character.province_id, character.locality_id
@@ -72,6 +74,7 @@ export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookie
     if (!route) return reply.code(404).send({ error: "Ruta no disponible." });
     const vehicle = db.prepare("SELECT * FROM fleet_vehicles WHERE assigned_route_id = ? AND status = 'active' AND fuel_percent > 0 AND condition_percent > 0 ORDER BY condition_percent DESC LIMIT 1").get(route.id);
     if (!vehicle) return reply.code(409).send({ error: "Esta ruta no tiene un vehículo operativo." });
+    syncLocalityPowerState(route.origin_province_id, route.origin_locality_id);
     await refreshLiveNetworkStatus();
     const publicOperation = getPublicEnterpriseOperation(
       "transporte-provincial", route.origin_province_id, route.origin_locality_id
