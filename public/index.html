@@ -12,6 +12,7 @@
   <meta name="description" content="CUBA: SISTEMA — videojuego social y económico multijugador.">
   <title>CUBA: SISTEMA</title>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/game-overhaul.css">
 </head>
 <body>
   <main class="shell">
@@ -79,15 +80,15 @@
       </div>
 
       <nav class="game-nav" aria-label="Secciones principales">
-        <button class="nav-button active" type="button" data-screen="home" aria-current="page"><span class="nav-icon">⌂</span><span>Inicio</span></button>
-        <button class="nav-button" type="button" data-screen="phone"><span class="nav-icon">▣</span><span>Teléfono</span></button>
-        <button class="nav-button" type="button" data-screen="chat" title="Mensajes y contactos"><span class="nav-icon">◌</span><span>Chat</span><span class="nav-badge hidden" id="chat-unread-badge">0</span></button>
-        <button class="nav-button" type="button" data-screen="map"><span class="nav-icon">⌖</span><span>Mapa</span></button>
-        <button class="nav-button" type="button" data-screen="market" title="Tiendas y abastecimiento"><span class="nav-icon">▧</span><span>Mercado</span></button>
-        <button class="nav-button" type="button" data-screen="jobs" title="Ofertas de empleo"><span class="nav-icon">▣</span><span>Empleo</span></button>
-        <button class="nav-button" type="button" data-screen="businesses" title="Crear y gestionar tu negocio"><span class="nav-icon">▥</span><span>Empresas</span></button>
-        <button class="nav-button" type="button" data-screen="inventory" title="Ver el estado del módulo de economía"><span class="nav-icon">＄</span><span>Economía</span></button>
-        <button class="nav-button" type="button" data-screen="profile"><span class="nav-icon">◉</span><span>Perfil</span></button>
+        <button class="nav-button active" type="button" data-screen="home" aria-current="page"><span class="nav-icon">🏡</span><span>Inicio</span></button>
+        <button class="nav-button" type="button" data-screen="phone"><span class="nav-icon">📱</span><span>Teléfono</span></button>
+        <button class="nav-button" type="button" data-screen="chat" title="Mensajes y contactos"><span class="nav-icon">💬</span><span>Chat</span><span class="nav-badge hidden" id="chat-unread-badge">0</span></button>
+        <button class="nav-button" type="button" data-screen="map"><span class="nav-icon">🗺️</span><span>Mapa</span></button>
+        <button class="nav-button" type="button" data-screen="market" title="Tiendas y abastecimiento"><span class="nav-icon">🛒</span><span>Mercado</span></button>
+        <button class="nav-button" type="button" data-screen="jobs" title="Ofertas de empleo"><span class="nav-icon">🧰</span><span>Empleo</span></button>
+        <button class="nav-button" type="button" data-screen="businesses" title="Crear y gestionar tu negocio"><span class="nav-icon">🏢</span><span>Empresas</span></button>
+        <button class="nav-button" type="button" data-screen="inventory" title="Ver el estado del módulo de economía"><span class="nav-icon">💰</span><span>Economía</span></button>
+        <button class="nav-button" type="button" data-screen="profile"><span class="nav-icon">👤</span><span>Perfil</span></button>
       </nav>
 
       <div class="screen-area">
@@ -98,7 +99,7 @@
               <h2>Hola, <span id="welcome-name">ciudadano</span>.</h2>
               <p id="welcome-location" class="banner-subtitle">Prepara tu siguiente paso.</p>
             </div>
-            <div class="welcome-symbol" aria-hidden="true">CS</div>
+            <div class="welcome-symbol" aria-hidden="true">🌴</div>
           </div>
 
           <div class="section-heading">
@@ -237,6 +238,11 @@
           </div>
           <div class="map-layout">
             <div class="map-card">
+              <div class="world-map-frame" aria-label="Mapa ilustrado interactivo de Cuba">
+                <img src="/images/cuba-map-illustration.svg" alt="Mapa ilustrado del archipiélago cubano con carreteras, relieve e islas" loading="eager">
+                <div class="map-markers" id="map-markers" aria-label="Seleccionar provincia en el mapa"></div>
+                <span class="map-art-label">CUBA · MAPA DE EXPLORACIÓN</span>
+              </div>
               <div class="map-card-header"><div><p class="eyebrow">UBICACIÓN ACTUAL</p><h3 id="current-location">Consultando ubicación...</h3></div><span class="location-pulse"></span></div>
               <div class="map-divider"></div>
               <div class="explorer-heading"><span class="eyebrow">EXPLORAR POR REGIÓN</span><span class="muted" id="province-count">16 territorios</span></div>
