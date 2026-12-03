@@ -78,6 +78,9 @@
           <span class="status-chip"><i></i><span id="connection-label">Conectado</span></span>
           <span class="status-chip" id="top-battery">Batería —</span>
           <span class="status-chip status-chip-money">💰 <span id="top-cash">—</span></span>
+          <button type="button" class="notification-bell" data-open-screen="notifications" aria-label="Abrir avisos">
+            <span aria-hidden="true">🔔</span><b id="notification-unread-badge" class="hidden">0</b>
+          </button>
         </div>
       </div>
 
@@ -822,6 +825,7 @@
           </div>
           <div class="more-section-title"><div><p class="eyebrow">VIDA DIARIA</p><h3>Ciudad y comunidad</h3></div></div>
           <div class="more-grid">
+            <button class="more-tile tile-notifications" type="button" data-open-screen="notifications"><span>🔔</span><strong>Avisos del país</strong><small>Apagones y servicios</small><b class="more-notification-badge hidden" id="more-notification-badge">0</b><b>↗</b></button>
             <button class="more-tile tile-chat" type="button" data-open-screen="chat"><span>💬</span><strong>TropiChat</strong><small>Mensajes y contactos</small><b>↗</b></button>
             <button class="more-tile tile-market" type="button" data-open-screen="market"><span>🛒</span><strong>Mercado</strong><small>Tiendas de tu localidad</small><b>↗</b></button>
             <button class="more-tile tile-jobs" type="button" data-open-screen="jobs"><span>🧰</span><strong>Empleo</strong><small>Trabajos y turnos</small><b>↗</b></button>
@@ -831,6 +835,20 @@
           </div>
           <div class="more-section-title"><div><p class="eyebrow">CUENTA</p><h3>Tu ciudadano</h3></div></div>
           <button class="more-profile-card" type="button" data-open-screen="profile"><span>👤</span><span><strong>Mi perfil</strong><small>Identidad y sesión</small></span><b>→</b></button>
+        </section>
+
+        <section class="game-screen hidden" id="screen-notifications">
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">CENTRO DE NOTIFICACIONES</p><h2>Avisos del país</h2><p class="muted">Recibe los cambios importantes que afectan a tu localidad.</p></div>
+            <span class="stage-tag">AVISOS DEL SERVIDOR</span>
+          </div>
+          <div class="notifications-toolbar">
+            <span id="notifications-summary">Consultando avisos...</span>
+            <button type="button" class="secondary-button" id="notifications-read-all">Marcar todo como leído</button>
+          </div>
+          <div class="notifications-list" id="notifications-list" aria-live="polite">
+            <p class="notifications-empty">Cargando tu bandeja...</p>
+          </div>
         </section>
 
         <section class="game-screen hidden" id="screen-profile">
