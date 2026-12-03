@@ -5582,7 +5582,8 @@ app.post<{ Body: { reportedCharacterId?: string; reason?: string; description?: 
 registerFleetRoutes({
   app, db, getSession, refreshTravel, cookieName: COOKIE_NAME, now, audit,
   isWorldAdmin, getTravelDurationSeconds, getPublicEnterpriseOperation,
-  refreshLiveNetworkStatus: () => getLiveTelecomIndex()
+  refreshLiveNetworkStatus: () => getLiveTelecomIndex(),
+  syncLocalityPowerState
 });
 
 app.setNotFoundHandler((request, reply) => {
