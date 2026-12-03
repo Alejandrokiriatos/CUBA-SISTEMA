@@ -10,6 +10,9 @@ export type PublicEnterpriseServiceInput = {
   electricityAvailable: boolean;
   mobileNetworkAvailable: boolean;
   networkQualityScore: number | null;
+  /** Undefined means the locality has no water model configured yet. */
+  waterAvailable?: boolean;
+  waterPressurePercent?: number | null;
   resources?: Partial<PublicEnterpriseResourceInput>;
 };
 
@@ -17,8 +20,10 @@ export type PublicEnterpriseOperation = {
   companyId: string;
   powerDependency: number;
   networkDependency: number;
+  waterDependency: number;
   backupPowerFactor: number;
   backupNetworkFactor: number;
+  backupWaterFactor: number;
   operatingPercent: number;
   status: "operational" | "strained" | "limited" | "critical" | "stopped";
   statusLabel: string;
@@ -38,32 +43,40 @@ export const PUBLIC_ENTERPRISE_PROFILES = [
     companyId: "empresa-electrica",
     powerDependency: 0.55,
     networkDependency: 0.25,
+    waterDependency: 0.12,
     backupPowerFactor: 0.82,
     backupNetworkFactor: 0.45,
+    backupWaterFactor: 0.55,
     impactSummary: "El personal puede mantener brigadas y guardias, pero una caída de corriente reduce el control y la supervisión de la red."
   },
   {
     companyId: "telecomunicaciones",
     powerDependency: 0.72,
     networkDependency: 0.62,
+    waterDependency: 0.1,
     backupPowerFactor: 0.52,
     backupNetworkFactor: 0.2,
+    backupWaterFactor: 0.6,
     impactSummary: "Las antenas, repetidores y equipos de transmisión necesitan energía y enlaces estables."
   },
   {
     companyId: "comercio-abastecimiento",
     powerDependency: 0.66,
     networkDependency: 0.48,
+    waterDependency: 0.25,
     backupPowerFactor: 0.28,
     backupNetworkFactor: 0.35,
+    backupWaterFactor: 0.35,
     impactSummary: "La falta de corriente afecta refrigeración, iluminación y terminales; una red lenta retrasa pagos y control de existencias."
   },
   {
     companyId: "transporte-provincial",
     powerDependency: 0.48,
     networkDependency: 0.52,
+    waterDependency: 0.12,
     backupPowerFactor: 0.46,
     backupNetworkFactor: 0.38,
+    backupWaterFactor: 0.5,
     impactSummary: "Las terminales, coordinación de rutas y comunicación entre bases pierden capacidad cuando fallan los servicios."
   }
 ] as const;
@@ -81,6 +94,11 @@ export function calculatePublicEnterpriseOperation(
     : 0.72 + Math.max(0, Math.min(100, services.networkQualityScore)) / 100 * 0.28;
   const networkFactor = services.mobileNetworkAvailable
     ? measuredNetworkFactor : profile.backupNetworkFactor;
+  const waterFactor = services.waterAvailable === undefined
+    ? 1
+    : !services.waterAvailable
+      ? profile.backupWaterFactor
+      : 0.55 + Math.max(0, Math.min(100, services.waterPressurePercent ?? 100)) / 100 * 0.45;
 
   const resources: PublicEnterpriseResourceInput = {
     staffingCoveragePercent: Math.max(0, Math.min(100, services.resources?.staffingCoveragePercent ?? 100)),
@@ -99,7 +117,8 @@ export function calculatePublicEnterpriseOperation(
   const resourceFactor = 0.55 + resourceReadiness / 100 * 0.45;
   const utilityCapacity = 1
     - profile.powerDependency * (1 - powerFactor)
-    - profile.networkDependency * (1 - networkFactor);
+    - profile.networkDependency * (1 - networkFactor)
+    - profile.waterDependency * (1 - waterFactor);
   let operatingPercent = Math.max(0, Math.min(100, Math.round(
     utilityCapacity * resourceFactor * 100
   )));
@@ -131,6 +150,10 @@ export function calculatePublicEnterpriseOperation(
   if (!services.mobileNetworkAvailable) activeRestrictions.push("Sin red móvil: sistemas de control, coordinación y pagos no disponibles.");
   else if (services.networkQualityScore !== null && services.networkQualityScore < 55)
     activeRestrictions.push("Internet lento: las operaciones digitales pueden tardar más.");
+  if (services.waterAvailable === false)
+    activeRestrictions.push("Sin suministro de agua: limpieza, higiene, refrigeración y operaciones auxiliares reducidas.");
+  else if (services.waterAvailable === true && (services.waterPressurePercent ?? 100) < 55)
+    activeRestrictions.push("Baja presión de agua: algunas operaciones de la empresa trabajan de forma limitada.");
   if (resources.staffingCoveragePercent < 70)
     activeRestrictions.push("Falta personal para cubrir todas las guardias y turnos.");
   if (resources.fuelReservePercent === 0)
@@ -150,8 +173,10 @@ export function calculatePublicEnterpriseOperation(
     companyId,
     powerDependency: profile.powerDependency,
     networkDependency: profile.networkDependency,
+    waterDependency: profile.waterDependency,
     backupPowerFactor: profile.backupPowerFactor,
     backupNetworkFactor: profile.backupNetworkFactor,
+    backupWaterFactor: profile.backupWaterFactor,
     operatingPercent,
     status,
     statusLabel,
