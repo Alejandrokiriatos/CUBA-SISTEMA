@@ -16,6 +16,7 @@ const app = Fastify({ logger: true, bodyLimit: 16_384 });
 const PORT = Number(process.env.PORT ?? 3000);
 const COOKIE_NAME = "cuba_session";
 const SESSION_DAYS = 14;
+const PRESENCE_TIMEOUT_MS = 45_000;
 const secureCookie = process.env.NODE_ENV === "production";
 
 await app.register(cookie);
@@ -651,13 +652,28 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
 
 function processMessageOutbox(characterId: string) {
   const travel = refreshTravel(characterId);
-  if (travel.status === "in_transit") return { queued: 0, sending: 0, sent: 0 };
+  if (travel.status === "in_transit") {
+    db.prepare(`UPDATE player_messages SET send_status = 'queued', send_after = NULL
+      WHERE sender_character_id = ? AND send_status = 'sending'`).run(characterId);
+    return { queued: 0, sending: 0, sent: 0 };
+  }
+
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(characterId) as { province_id: string; locality_id: string } | undefined;
   if (!character) return { queued: 0, sending: 0, sent: 0 };
 
   const infrastructure = getLocalityInfrastructure(character.province_id, character.locality_id);
-  if (!infrastructure.mobile_network_available) {
+  const senderOnline = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
+    .get(characterId, new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString()));
+  const phone = updatePhoneBattery(characterId);
+  const canTransmit = Boolean(infrastructure.mobile_network_available)
+    && senderOnline
+    && Boolean(phone.is_powered_on)
+    && phone.battery_percent > 0;
+
+  if (!canTransmit) {
+    db.prepare(`UPDATE player_messages SET send_status = 'queued', send_after = NULL
+      WHERE sender_character_id = ? AND send_status = 'sending'`).run(characterId);
     const counts = db.prepare(`SELECT
         SUM(CASE WHEN send_status = 'queued' THEN 1 ELSE 0 END) AS queued,
         SUM(CASE WHEN send_status = 'sending' THEN 1 ELSE 0 END) AS sending
@@ -680,7 +696,6 @@ function processMessageOutbox(characterId: string) {
     WHERE sender_character_id = ? AND send_status = 'queued'
     ORDER BY sent_at ASC LIMIT 40`)
     .all(characterId) as { id: string }[];
-  const timestamp = now();
 
   for (const message of queue) {
     const delayMs = Math.round(calculateMessageSendDelayMs(measured) * powerPenalty);
@@ -691,11 +706,13 @@ function processMessageOutbox(characterId: string) {
       .run(sendAfter, delayMs, message.id);
   }
 
+  // Use a fresh clock reading after scheduling, not the timestamp from before
+  // the queue loop, so zero-delay test sends and very fast connections can settle.
   db.prepare(`UPDATE player_messages
     SET send_status = 'sent'
     WHERE sender_character_id = ? AND send_status = 'sending'
       AND send_after IS NOT NULL AND send_after <= ?`)
-    .run(characterId, timestamp);
+    .run(characterId, now());
 
   const counts = db.prepare(`SELECT
       SUM(CASE WHEN send_status = 'queued' THEN 1 ELSE 0 END) AS queued,
@@ -949,8 +966,6 @@ app.post<{ Body: { provinceId?: string; localityId?: string } }>("/api/travel", 
     arrivalAt: arrival.toISOString(), destination: destination.locality.name
   });
 });
-const PRESENCE_TIMEOUT_MS = 45_000;
-
 app.post("/api/presence/heartbeat", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
