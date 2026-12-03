@@ -146,7 +146,7 @@ export function calculatePublicEnterpriseOperation(
 
   const activeRestrictions: string[] = [];
   if (!services.electricityAvailable) activeRestrictions.push("Sin suministro eléctrico estable; trabaja con respaldo de emergencia.");
-  else if (operatingPercent < 92) activeRestrictions.push("La conectividad está reduciendo el ritmo de las operaciones.");
+  else if (operatingPercent < 92) activeRestrictions.push("Los servicios básicos disponibles están reduciendo el ritmo de las operaciones.");
   if (!services.mobileNetworkAvailable) activeRestrictions.push("Sin red móvil: sistemas de control, coordinación y pagos no disponibles.");
   else if (services.networkQualityScore !== null && services.networkQualityScore < 55)
     activeRestrictions.push("Internet lento: las operaciones digitales pueden tardar más.");
