@@ -479,10 +479,10 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
 });
 
 app.get("/api/world/power", async (request, reply) => {
-  await refreshNationalPowerFeed();
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar la red eléctrica." });
 
+  await refreshNationalPowerFeed();
   refreshTravel(session.character.id);
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
@@ -1424,7 +1424,7 @@ function findDatedPowerRows(value: unknown, depth = 0): Record<string, any>[] {
   if (Array.isArray(value)) {
     const rows = value.filter((entry) => entry && typeof entry === "object"
       && typeof entry.date === "string"
-      && /^\\d{4}-\\d{2}-\\d{2}$/.test(entry.date)
+      && /^\d{4}-\d{2}-\d{2}$/.test(entry.date)
       && ("forecast_peak_mw" in entry || "peak_available_mw" in entry || "peak_deficit_mw" in entry));
     if (rows.length) return rows as Record<string, any>[];
     for (const entry of value) {
@@ -1513,24 +1513,24 @@ async function getLiveTelecomIndex(force = false) {
     if (!response.ok) throw new Error("HTTP " + response.status);
     const html = await response.text();
     const visible = html
-      .replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
-      .replace(/<style[\\s\\S]*?<\\/style>/gi, " ")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
       .replace(/<[^>]+>/g, " ")
       .replace(/&nbsp;|&#160;/gi, " ")
       .replace(/&amp;/gi, "&")
       .replace(/&quot;/gi, '"')
       .replace(/&#39;|&apos;/gi, "'")
-      .replace(/\\s+/g, " ");
+      .replace(/\s+/g, " ");
     const decimal = (pattern: RegExp) => {
       const match = visible.match(pattern);
       if (!match) return null;
       const parsed = Number(match[1].replace(",", "."));
       return Number.isFinite(parsed) ? parsed : null;
     };
-    const score = decimal(/(?:^|\\s)(\\d{1,3})\\s*\\/\\s*100(?:\\s|$)/);
-    const download = decimal(/Descarga\\s*\\(Cuba\\)\\s*([\\d.,]+)\\s*Mbps/i);
-    const latency = decimal(/Latencia\\s*\\(Cuba\\)\\s*([\\d.,]+)\\s*ms/i);
-    const updated = visible.match(/Actualizado:\\s*([^|]{5,60}?)(?:\\s+Descarga|\\s+Latencia|$)/i)?.[1]?.trim() ?? null;
+    const score = decimal(/(?:^|\s)(\d{1,3})\s*\/\s*100(?:\s|$)/);
+    const download = decimal(/Descarga\s*\(Cuba\)\s*([\d.,]+)\s*Mbps/i);
+    const latency = decimal(/Latencia\s*\(Cuba\)\s*([\d.,]+)\s*ms/i);
+    const updated = visible.match(/Actualizado:\s*([^|]{5,60}?)(?:\s+Descarga|\s+Latencia|$)/i)?.[1]?.trim() ?? null;
     const status = /BLOQUEADO/i.test(visible) ? "Bloqueado"
       : /DEGRADADO/i.test(visible) ? "Degradado"
         : /OPERATIVO/i.test(visible) ? "Operativo" : "Sin clasificación";
