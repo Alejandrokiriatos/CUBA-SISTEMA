@@ -715,3 +715,32 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
  .notification-content>p{font-size:8px}
  .notification-read-button{padding:6px 7px;font-size:7px}
 }
+
+
+/* Employee-specific cash till and end-of-shift reconciliation */
+.business-cash-shift-panel{
+  display:grid;gap:11px;margin:14px 0;padding:15px;
+  border:1px solid rgba(104,224,189,.26);border-radius:16px;
+  background:linear-gradient(145deg,rgba(25,65,57,.72),rgba(13,34,38,.82));
+}
+.business-cash-shift-panel .business-panel-heading{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.business-cash-shift-panel h4{margin:3px 0;color:#f3dfb2}
+.business-cash-shift-panel .business-intro{margin:0}
+.business-cash-shift-panel .business-status-pill.available{
+  border-color:#65d8a7;background:#d9f8e9;color:#176346;
+}
+.business-cash-shift-panel .business-status-pill.unavailable{
+  border-color:#d88c79;background:#ffe7df;color:#8a382e;
+}
+.business-cash-shift-form{
+  display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,auto);
+  align-items:end;gap:10px;
+}
+.business-cash-shift-form label{display:grid;gap:7px}
+.business-cash-shift-form .feedback{grid-column:1/-1;margin:0;min-height:16px}
+.business-cash-shift-form button{min-height:44px}
+@media(max-width:620px){
+  .business-cash-shift-form{grid-template-columns:minmax(0,1fr)}
+}
