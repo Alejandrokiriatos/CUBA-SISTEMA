@@ -353,18 +353,21 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Las velocidades de referencia provinciales usan observaciones agregadas de siete días, con número de pruebas, descarga, subida y latencia.
 - El servidor actualiza desde la página de Cuba Internet Monitor/CubaPK el ranking provincial cada seis horas. Requiere al menos 12 filas válidas de las 16 provincias del juego y solo actualiza los registros que coinciden con el catálogo; si falla la descarga o cambia la página, conserva los últimos datos válidos.
 - El índice nacional se consulta cada cinco minutos y su último valor válido se guarda en SQLite, por lo que se recupera tras reiniciar el servidor.
-- La hora de importación se guarda separada de la ventana móvil de 168 horas; la fuente no publica un timestamp exacto por prueba y el juego no inventa uno.
-- La fuente publica una ventana móvil de 168 horas, sin timestamp exacto por medición. El juego conserva la cantidad de pruebas y no presenta la hora de descarga como hora de medición.
+- La fuente publica una ventana móvil de 168 horas, sin timestamp exacto por medición. La hora de importación se guarda aparte y no se presenta como hora de cada prueba.
 - La capacidad de la empresa estatal de telecomunicaciones añade congestión a la calidad calculada. Los mensajes sufren retrasos y las incidencias de red requieren 3–5 puntos de trabajo según la capacidad de la empresa pública.
-- El estado nacional se actualiza desde CubaPK cuando el monitor está disponible; el último valor válido queda guardado en SQLite y se recupera después de reiniciar el servidor.
+- El último índice nacional de CubaPK se guarda en SQLite y se recupera después de reiniciar el servidor.
 - TropiChat aplica un retardo simulado a los mensajes según la calidad provincial, latencia, apagón y lectura nacional. Los mensajes permanecen en cola cuando no hay señal, batería o conexión válida y reanudan el envío al recuperar el servicio.
 - Se conservan los estados de cola, envío, enviado, entregado y leído, además de idempotencia para no duplicar mensajes al reintentar.
 
-### Efectos sobre empresas públicas
+### Efectos y gestión de las empresas públicas
 - Electricidad e Internet modifican la capacidad operativa de electricidad, telecomunicaciones, comercio/abastecimiento y transporte provincial.
+- Cada empresa tiene controles persistentes por provincia y localidad para cobertura de personal, reserva de combustible, repuestos y condición de equipos. Se guardan en `public_enterprise_resource_controls`, con historial separado de cambios administrativos.
+- El administrador puede ajustar esos cuatro recursos en la pantalla Servicios, junto a la gestión de red eléctrica, con `WORLD_ADMIN_TOKEN`. El cambio recalcula inmediatamente la capacidad y las restricciones de la empresa.
+- La falta total de personal detiene la operación; sin combustible el transporte no puede sacar vehículos, y la escasez extrema de repuestos o el mal estado de equipos limita los servicios técnicos.
+- Los niveles iniciales son 100% para no penalizar empresas sin configuración. Son parámetros de simulación, no inventarios ni cifras reales verificadas.
 - El mercado estatal limita la cantidad por compra si el servicio comercial está en capacidad crítica y detiene ventas cuando la empresa está paralizada.
 - Las rutas de transporte tardan más y consumen combustible adicional en condiciones degradadas; no admiten nuevos pasajeros cuando la empresa de transporte queda paralizada.
-- Empleo y Servicios presentan el nivel operativo y las restricciones. Los parámetros de dependencia y respaldo son reglas explícitas de gameplay, todavía sujetas a balance.
+- Empleo y Servicios presentan el nivel operativo, la preparación de recursos y las restricciones. Los pesos y umbrales son reglas explícitas de gameplay, todavía sujetas a balance.
 
 ### Mi Vivienda
 - El ciudadano tiene una residencia principal persistente con dirección, tipo, contador eléctrico y conexión de agua.
@@ -372,4 +375,4 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Una mudanza requiere que el personaje llegue primero a la nueva localidad y confirme el cambio; queda guardada en el historial y se traslada la asociación del cargador doméstico.
 - El estado eléctrico, el Internet provincial y el cargador del hogar se muestran en la ficha de residencia.
 
-**Pendiente antes de ampliar otros sistemas:** incorporar recursos administrativos por empresa (personal/NPC, combustible, repuestos, mantenimiento e inventario); añadir agua y saneamiento; detallar brigadas y asignación de zonas de trabajo; añadir facturación y consumo por vivienda; y conectar los partes públicos con un balance provincial de recursos. Los datos reales nacionales/provinciales deben seguir separados de los parámetros simulados de cada circuito y barrio.
+**Pendiente antes de ampliar otros sistemas:** enlazar la cobertura administrativa de personal con trabajadores reales y turnos de NPC; convertir los porcentajes de combustible y repuestos en inventarios consumibles con almacenes, compras, entregas y gastos; crear órdenes de mantenimiento y trabajos técnicos propios de cada empresa; añadir agua y saneamiento; e incorporar facturación y consumo por contador de cada vivienda. Los datos reales nacionales/provinciales deben seguir separados de los parámetros simulados de cada circuito y barrio.
