@@ -1396,6 +1396,8 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const initialRepairTasks = await request("GET", "/api/jobs/tasks", alice.cookie);
   assert.equal(initialRepairTasks.json().tasks.length, 1);
   assert.equal(initialRepairTasks.json().tasks[0].completedWork, 0);
+  const requiredRepairWork = initialRepairTasks.json().tasks[0].requiredWork;
+  assert.ok(requiredRepairWork >= 3 && requiredRepairWork <= 5);
   assert.equal(initialRepairTasks.json().tasks[0].canContribute, false);
 
   const startShift = await request("POST", "/api/jobs/shift/start", alice.cookie);
@@ -1445,8 +1447,8 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const jobsAfterShift = await request("GET", "/api/jobs", alice.cookie);
   assert.equal(jobsAfterShift.json().activeShift, null);
 
-  // The same worker must complete two more separate shifts to finish the shared repair.
-  for (let contributionNumber = 2; contributionNumber <= 3; contributionNumber += 1) {
+  // Each contribution requires a separate shift; the required total reflects public-enterprise capacity.
+  for (let contributionNumber = 2; contributionNumber <= requiredRepairWork; contributionNumber += 1) {
     const nextShift = await request("POST", "/api/jobs/shift/start", alice.cookie);
     assert.equal(nextShift.statusCode, 201, nextShift.body);
     db.prepare("UPDATE player_work_shifts SET started_at = ? WHERE id = ?")
@@ -1458,7 +1460,7 @@ test("two accounts share server-managed presence, travel and phone charging rule
     const contribution = await request("POST", "/api/jobs/tasks/" + openTask.id + "/work", alice.cookie);
     assert.equal(contribution.statusCode, 200, contribution.body);
     assert.equal(contribution.json().completedWork, contributionNumber);
-    assert.equal(contribution.json().resolved, contributionNumber === 3);
+    assert.equal(contribution.json().resolved, contributionNumber === requiredRepairWork);
 
     const closeShift = await request("POST", "/api/jobs/shift/end", alice.cookie);
     assert.equal(closeShift.statusCode, 200, closeShift.body);
