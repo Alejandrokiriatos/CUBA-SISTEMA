@@ -70,6 +70,16 @@ export const PUBLIC_ENTERPRISE_PROFILES = [
     impactSummary: "La falta de corriente afecta refrigeración, iluminación y terminales; una red lenta retrasa pagos y control de existencias."
   },
   {
+    companyId: "empresa-acueducto",
+    powerDependency: 0.84,
+    networkDependency: 0.18,
+    waterDependency: 0,
+    backupPowerFactor: 0.42,
+    backupNetworkFactor: 0.55,
+    backupWaterFactor: 1,
+    impactSummary: "Las estaciones de bombeo, depósitos y válvulas dependen de la energía eléctrica y de la coordinación de brigadas para mantener el suministro por barrios."
+  },
+  {
     companyId: "transporte-provincial",
     powerDependency: 0.48,
     networkDependency: 0.52,
@@ -127,10 +137,10 @@ export function calculatePublicEnterpriseOperation(
   if (resources.staffingCoveragePercent === 0) operatingPercent = 0;
   if (resources.equipmentConditionPercent <= 5) operatingPercent = Math.min(operatingPercent, 15);
   if (resources.sparePartsPercent === 0
-    && ["empresa-electrica", "telecomunicaciones", "transporte-provincial"].includes(companyId))
+    && ["empresa-electrica", "telecomunicaciones", "transporte-provincial", "empresa-acueducto"].includes(companyId))
     operatingPercent = Math.min(operatingPercent, 25);
   if (resources.fuelReservePercent === 0
-    && ["empresa-electrica", "telecomunicaciones"].includes(companyId))
+    && ["empresa-electrica", "telecomunicaciones", "empresa-acueducto"].includes(companyId))
     operatingPercent = Math.min(operatingPercent, 25);
   if (resources.fuelReservePercent === 0 && companyId === "transporte-provincial")
     operatingPercent = Math.min(operatingPercent, 5);
@@ -200,7 +210,8 @@ export const PUBLIC_ENTERPRISE_STAFFING_DEFAULTS: Record<string, PublicEnterpris
   "empresa-electrica": { requiredStaffCount: 8, npcDayStaffCount: 4, npcNightStaffCount: 3, dayShiftStartHour: 6, dayShiftEndHour: 18 },
   "telecomunicaciones": { requiredStaffCount: 6, npcDayStaffCount: 3, npcNightStaffCount: 2, dayShiftStartHour: 6, dayShiftEndHour: 18 },
   "comercio-abastecimiento": { requiredStaffCount: 8, npcDayStaffCount: 4, npcNightStaffCount: 2, dayShiftStartHour: 6, dayShiftEndHour: 18 },
-  "transporte-provincial": { requiredStaffCount: 6, npcDayStaffCount: 3, npcNightStaffCount: 2, dayShiftStartHour: 5, dayShiftEndHour: 23 }
+  "transporte-provincial": { requiredStaffCount: 6, npcDayStaffCount: 3, npcNightStaffCount: 2, dayShiftStartHour: 5, dayShiftEndHour: 23 },
+  "empresa-acueducto": { requiredStaffCount: 8, npcDayStaffCount: 4, npcNightStaffCount: 3, dayShiftStartHour: 6, dayShiftEndHour: 18 }
 };
 
 export function calculatePublicEnterpriseStaffing(input: {
