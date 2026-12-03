@@ -834,6 +834,7 @@ async function loadPowerAdminState() {
         unitList.append(row);
       }
     }
+    loadPowerAdminResourceControls();
     $("#power-admin-auth-feedback").style.color = "var(--mint)";
     $("#power-admin-auth-feedback").textContent = "Acceso administrativo verificado para " + data.province.name + ".";
     return data;
