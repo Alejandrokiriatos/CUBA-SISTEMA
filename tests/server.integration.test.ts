@@ -2198,6 +2198,48 @@ test("two accounts share server-managed presence, travel and phone charging rule
     VALUES (?, ?, 'empresa-electrica', 'operario-electrico', ?, 'active')`)
     .run(generatorRepairShiftId, generatorTechnicianId, new Date(Date.now() - 120_000).toISOString());
 
+  const managedMatanzasGrid = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/province",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      defaultMode: "managed",
+      availableGenerationKw: 1200,
+      totalDemandKw: 1000,
+      rotationCycleMinutes: 60,
+      rotationOutageMinutes: 0,
+      notes: "Despacho gestionado para prueba de agua y bombeo."
+    }
+  });
+  assert.equal(managedMatanzasGrid.statusCode, 200, managedMatanzasGrid.body);
+
+  const configureMatanzasWater = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/locality",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      sourceName: "Acueducto de prueba",
+      sourceCapacityM3PerDay: 200,
+      dailyDemandM3: 100,
+      storageCapacityM3: 50,
+      initialStoredVolumeM3: 20,
+      pumpPowerKw: 20,
+      backupPowerKw: 0,
+      energyKwhPerM3: 2,
+      networkConditionPercent: 100,
+      notes: "Valores de simulación para prueba de integración."
+    }
+  });
+  assert.equal(configureMatanzasWater.statusCode, 200, configureMatanzasWater.body);
+  const waterBeforeFailure = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(waterBeforeFailure.statusCode, 200, waterBeforeFailure.body);
+  assert.equal(waterBeforeFailure.json().network.electricityAvailable, true);
+  assert.equal(waterBeforeFailure.json().waterAvailable, true);
+  assert.equal(waterBeforeFailure.json().network.status, "stable");
+
   const generatorFailure = await app.inject({
     method: "POST",
     url: "/api/admin/power-grid/generation-unit/failure",
@@ -2240,6 +2282,12 @@ test("two accounts share server-managed presence, travel and phone charging rule
     .get() as { id: string; status: string; condition_percent: number };
   assert.equal(failedGenerator.status, "maintenance");
   assert.equal(failedGenerator.condition_percent, 65);
+  const waterDuringGeneratorOutage = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(waterDuringGeneratorOutage.statusCode, 200, waterDuringGeneratorOutage.body);
+  assert.equal(waterDuringGeneratorOutage.json().network.electricityAvailable, false);
+  assert.equal(waterDuringGeneratorOutage.json().waterAvailable, true);
+  assert.equal(waterDuringGeneratorOutage.json().network.backupActive, false);
+  assert.equal(waterDuringGeneratorOutage.json().network.status, "restricted");
 
   const generatorRepairTasks = await request("GET", "/api/jobs/tasks", generatorTechnician.cookie);
   assert.equal(generatorRepairTasks.statusCode, 200, generatorRepairTasks.body);
@@ -2264,6 +2312,11 @@ test("two accounts share server-managed presence, travel and phone charging rule
     .get() as { status: string; condition_percent: number };
   assert.equal(restoredGenerator.status, "online");
   assert.equal(restoredGenerator.condition_percent, 100);
+  const waterAfterGeneratorRepair = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(waterAfterGeneratorRepair.statusCode, 200, waterAfterGeneratorRepair.body);
+  assert.equal(waterAfterGeneratorRepair.json().network.electricityAvailable, true);
+  assert.equal(waterAfterGeneratorRepair.json().waterAvailable, true);
+  assert.equal(waterAfterGeneratorRepair.json().network.status, "stable");
   const resolvedGeneratorIncident = db.prepare("SELECT status FROM power_generation_incidents WHERE id = ?")
     .get(generatorFailure.json().incidentId) as { status: string };
   assert.equal(resolvedGeneratorIncident.status, "resolved");
