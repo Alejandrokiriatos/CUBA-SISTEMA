@@ -5,7 +5,16 @@ import { resolve } from "node:path";
 import argon2 from "argon2";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { db, audit } from "./database.js";
-import { findPhoneModel, PHONE_MODELS } from "./phone-data.js";
+import {
+  calculatePhoneAppDownloadMs,
+  calculatePhoneSmsDelayMs,
+  findPhoneApplication,
+  findPhoneModel,
+  getPhoneCallQualityLabel,
+  MAX_PHONE_USED_PRICE_CENTS,
+  PHONE_APPLICATIONS,
+  PHONE_MODELS
+} from "./phone-data.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
@@ -2465,6 +2474,88 @@ function refreshTravel(characterId: string) {
   return { status, departureAt: trip.departure_at, arrivalAt: trip.arrival_at };
 }
 
+
+
+function getPhoneConnectivity(characterId: string) {
+  const travel = refreshTravel(characterId);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(characterId) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return null;
+  const phone = updatePhoneBattery(characterId);
+  const infrastructure = getLocalityInfrastructure(character.province_id, character.locality_id);
+  const network = getTelecomQualitySnapshot(character.province_id, character.locality_id);
+  const online = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
+    .get(characterId, new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString()));
+  return { travel, character, phone, infrastructure, network, online };
+}
+
+function hasInstalledPhoneApplication(characterId: string, appId: string): boolean {
+  const phone = db.prepare("SELECT model_id FROM player_phones WHERE character_id = ?")
+    .get(characterId) as { model_id: string } | undefined;
+  if (!phone) return false;
+  const model = findPhoneModel(phone.model_id);
+  const application = findPhoneApplication(appId);
+  if (!model || !application || !model.apps.includes(application.name)) return false;
+  return Boolean(db.prepare(`SELECT 1 FROM player_phone_installed_apps
+    WHERE character_id = ? AND model_id = ? AND app_id = ? AND download_ready_at <= ?`)
+    .get(characterId, phone.model_id, appId, now()));
+}
+
+function processPhoneSmsOutbox(characterId: string) {
+  const connection = getPhoneConnectivity(characterId);
+  if (!connection || connection.travel.status === "in_transit"
+      || !connection.phone.is_powered_on || connection.phone.battery_percent <= 0
+      || !connection.infrastructure.mobile_network_available) {
+    return { queued: 0, sending: 0, sent: 0 };
+  }
+
+  const queue = db.prepare(`SELECT id FROM player_phone_sms
+    WHERE sender_character_id = ? AND send_status = 'queued'
+    ORDER BY sent_at ASC LIMIT 30`).all(characterId) as { id: string }[];
+  const delayMs = calculatePhoneSmsDelayMs(
+    connection.network.qualityScore,
+    connection.network.latencyMs
+  );
+  for (const item of queue) {
+    const sendAfter = new Date(Date.now() + delayMs).toISOString();
+    db.prepare(`UPDATE player_phone_sms
+      SET send_status = 'sending', send_after = ?, send_delay_ms = ?
+      WHERE id = ? AND send_status = 'queued'`)
+      .run(sendAfter, delayMs, item.id);
+  }
+
+  db.prepare(`UPDATE player_phone_sms SET send_status = 'sent'
+    WHERE sender_character_id = ? AND send_status = 'sending'
+      AND send_after IS NOT NULL AND send_after <= ?`).run(characterId, now());
+
+  const counts = db.prepare(`SELECT
+      SUM(CASE WHEN send_status = 'queued' THEN 1 ELSE 0 END) AS queued,
+      SUM(CASE WHEN send_status = 'sending' THEN 1 ELSE 0 END) AS sending,
+      SUM(CASE WHEN send_status = 'sent' AND delivered_at IS NULL THEN 1 ELSE 0 END) AS sent
+    FROM player_phone_sms WHERE sender_character_id = ?`)
+    .get(characterId) as { queued: number | null; sending: number | null; sent: number | null };
+  return { queued: counts.queued ?? 0, sending: counts.sending ?? 0, sent: counts.sent ?? 0 };
+}
+
+function deliverPhoneSms(recipientCharacterId: string) {
+  const connection = getPhoneConnectivity(recipientCharacterId);
+  if (!connection || connection.travel.status === "in_transit"
+      || !connection.phone.is_powered_on || connection.phone.battery_percent <= 0
+      || !connection.infrastructure.mobile_network_available) return 0;
+  return db.prepare(`UPDATE player_phone_sms
+    SET delivered_at = COALESCE(delivered_at, ?)
+    WHERE recipient_character_id = ? AND send_status = 'sent' AND delivered_at IS NULL`)
+    .run(now(), recipientCharacterId).changes;
+}
+
+function settlePhoneCallTimeouts() {
+  const timestamp = now();
+  db.prepare(`UPDATE player_phone_calls
+    SET status = 'missed', ended_at = ?, end_reason = 'Sin respuesta'
+    WHERE status = 'ringing' AND ring_expires_at <= ?`)
+    .run(timestamp, timestamp);
+}
+
 app.get("/api/phone", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
@@ -2475,19 +2566,68 @@ app.get("/api/phone", async (request, reply) => {
 
   db.prepare(`INSERT OR IGNORE INTO player_phone_owned_models
     (character_id, model_id, acquired_at, purchase_price_cents)
-    VALUES (?, ?, ?, 0)`)
-    .run(characterId, model.id, now());
+    VALUES (?, ?, ?, 0)`).run(characterId, model.id, now());
+
+  const installedCount = db.prepare(`SELECT COUNT(*) AS count
+    FROM player_phone_installed_apps WHERE character_id = ? AND model_id = ?`)
+    .get(characterId, model.id) as { count: number };
+
+  // Existing accounts get the apps that were part of their model before this catalogue existed.
+  if (installedCount.count === 0) {
+    const insertApp = db.prepare(`INSERT OR IGNORE INTO player_phone_installed_apps
+      (character_id, model_id, app_id, installed_at, download_ready_at)
+      VALUES (?, ?, ?, ?, ?)`);
+    const timestamp = now();
+    for (const app of PHONE_APPLICATIONS.filter((item) => model.apps.includes(item.name))) {
+      insertApp.run(characterId, model.id, app.id, timestamp, timestamp);
+    }
+  }
+
+  const installedRows = db.prepare(`SELECT app_id, installed_at, download_ready_at
+    FROM player_phone_installed_apps WHERE character_id = ? AND model_id = ?`)
+    .all(characterId, model.id) as { app_id: string; installed_at: string; download_ready_at: string }[];
+  const installedById = new Map(installedRows.map((row) => [row.app_id, row]));
+  const timestamp = now();
+
   const ownedRows = db.prepare(`SELECT model_id, acquired_at, purchase_price_cents
     FROM player_phone_owned_models WHERE character_id = ? ORDER BY acquired_at`)
     .all(characterId) as { model_id: string; acquired_at: string; purchase_price_cents: number }[];
   const ownedIds = new Set(ownedRows.map((row) => row.model_id));
   const wallet = ensureWallet(characterId);
+  const location = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(characterId) as { province_id: string; locality_id: string } | undefined;
+  const network = location
+    ? getTelecomQualitySnapshot(location.province_id, location.locality_id)
+    : null;
+
+  const appCatalog = PHONE_APPLICATIONS.filter((item) => model.apps.includes(item.name)).map((item) => {
+    const row = installedById.get(item.id);
+    const downloading = Boolean(row && row.download_ready_at > timestamp);
+    return {
+      ...item,
+      supported: true,
+      installed: Boolean(row && !downloading),
+      downloading,
+      readyAt: downloading ? row!.download_ready_at : null
+    };
+  });
+  const installedNames = appCatalog.filter((item) => item.installed).map((item) => item.name);
 
   return {
     model,
     batteryPercent: Math.round(phone.battery_percent * 10) / 10,
     poweredOn: Boolean(phone.is_powered_on),
-    apps: model.apps,
+    apps: installedNames,
+    availableApps: model.apps,
+    appCatalog,
+    network: network ? {
+      available: network.available,
+      status: network.status,
+      qualityScore: network.qualityScore,
+      downloadMbps: network.downloadMbps,
+      latencyMs: network.latencyMs,
+      powerAffected: network.powerAffected
+    } : null,
     charging: Boolean(phone.is_charging),
     canCharge: Boolean(phone.can_charge) || Boolean(phone.is_charging),
     chargeReason: phone.charge_reason,
@@ -2593,6 +2733,11 @@ app.post<{ Body: { modelId?: string } }>("/api/phone/model", async (request, rep
     WHERE character_id = ? AND model_id = ?`).get(characterId, modelId);
   if (!owned) return reply.code(403).send({ error: "Primero debes comprar ese teléfono." });
 
+  const activeListing = db.prepare(`SELECT 1 FROM player_phone_used_listings
+    WHERE seller_character_id = ? AND model_id = ? AND status = 'active'`)
+    .get(characterId, modelId);
+  if (activeListing) return reply.code(409).send({ error: "Retira la publicación de Drak Market antes de activar ese teléfono." });
+
   const current = updatePhoneBattery(characterId);
   if (current.model_id !== modelId) {
     db.prepare("UPDATE player_phones SET model_id = ?, last_battery_update = ? WHERE character_id = ?")
@@ -2637,6 +2782,622 @@ app.post<{ Body: { poweredOn?: boolean } }>("/api/phone/power", async (request, 
   audit(session.account.id, poweredOn ? "phone.powered_on" : "phone.powered_off");
   return { ok: true, poweredOn };
 });
+
+
+
+app.post<{ Body: { appId?: string; action?: string } }>("/api/phone/apps", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para administrar aplicaciones." });
+  const characterId = session.character.id;
+  const appId = String(request.body?.appId ?? "").trim();
+  const action = String(request.body?.action ?? "").trim();
+  const application = findPhoneApplication(appId);
+  if (!application || !["install", "uninstall"].includes(action))
+    return reply.code(400).send({ error: "Selecciona una aplicación y una acción válidas." });
+
+  const connection = getPhoneConnectivity(characterId);
+  if (!connection) return reply.code(404).send({ error: "No se encontró tu teléfono." });
+  if (connection.travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes administrar aplicaciones durante un viaje." });
+  const model = findPhoneModel(connection.phone.model_id) ?? PHONE_MODELS[0];
+  if (!model.apps.includes(application.name))
+    return reply.code(403).send({ error: "Esta aplicación no es compatible con tu modelo actual." });
+
+  const existing = db.prepare(`SELECT download_ready_at FROM player_phone_installed_apps
+    WHERE character_id = ? AND model_id = ? AND app_id = ?`)
+    .get(characterId, model.id, appId) as { download_ready_at: string } | undefined;
+
+  if (action === "uninstall") {
+    if (application.system) return reply.code(403).send({ error: "Esta aplicación es necesaria para el sistema y no se puede eliminar." });
+    if (!existing) return reply.code(404).send({ error: "La aplicación no está instalada." });
+    db.prepare(`DELETE FROM player_phone_installed_apps
+      WHERE character_id = ? AND model_id = ? AND app_id = ?`).run(characterId, model.id, appId);
+    audit(session.account.id, "phone.app_uninstalled", { modelId: model.id, appId });
+    return { ok: true, action, appId };
+  }
+
+  if (!connection.phone.is_powered_on || connection.phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Enciende el teléfono y comprueba la batería antes de descargar." });
+  if (!connection.infrastructure.mobile_network_available)
+    return reply.code(503).send({ error: "No hay red móvil. La descarga no ha comenzado." });
+  if (!hasInstalledPhoneApplication(characterId, "store"))
+    return reply.code(403).send({ error: "Drak Apps no está instalado en este dispositivo." });
+  if (existing) {
+    return reply.code(409).send({
+      error: existing.download_ready_at > now()
+        ? "La aplicación todavía se está descargando."
+        : "La aplicación ya está instalada."
+    });
+  }
+
+  const installedRows = db.prepare(`SELECT app_id FROM player_phone_installed_apps
+    WHERE character_id = ? AND model_id = ?`).all(characterId, model.id) as { app_id: string }[];
+  const usedStorageMb = installedRows.reduce((sum, row) =>
+    sum + (findPhoneApplication(row.app_id)?.sizeMb ?? 0), 0);
+  const capacityMb = model.storageGb * 1024;
+  if (usedStorageMb + application.sizeMb > capacityMb)
+    return reply.code(409).send({ error: "No hay espacio suficiente. Libera almacenamiento y vuelve a intentarlo." });
+
+  const downloadMs = calculatePhoneAppDownloadMs(
+    application.sizeMb, connection.network.downloadMbps, connection.network.qualityScore
+  );
+  const startedAt = now();
+  const readyAt = new Date(Date.now() + downloadMs).toISOString();
+  db.prepare(`INSERT INTO player_phone_installed_apps
+    (character_id, model_id, app_id, installed_at, download_ready_at)
+    VALUES (?, ?, ?, ?, ?)`)
+    .run(characterId, model.id, appId, startedAt, readyAt);
+  audit(session.account.id, "phone.app_download_started", { modelId: model.id, appId, downloadMs });
+  return reply.code(202).send({ ok: true, action, appId, downloadMs, readyAt });
+});
+
+app.get("/api/phone/communications", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar las llamadas." });
+  const characterId = session.character.id;
+  if (!hasInstalledPhoneApplication(characterId, "calls"))
+    return reply.code(403).send({ error: "La aplicación Llamadas no está instalada." });
+
+  processPhoneSmsOutbox(characterId);
+  deliverPhoneSms(characterId);
+  settlePhoneCallTimeouts();
+  const activeRows = db.prepare(`SELECT * FROM player_phone_calls
+    WHERE status = 'active' AND (caller_character_id = ? OR recipient_character_id = ?)`)
+    .all(characterId, characterId) as {
+      id: string; caller_character_id: string; recipient_character_id: string;
+      status: string; answered_at: string | null; last_activity_at: string
+    }[];
+  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+  for (const call of activeRows) {
+    const caller = getPhoneConnectivity(call.caller_character_id);
+    const recipient = getPhoneConnectivity(call.recipient_character_id);
+    const callerPresent = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
+      .get(call.caller_character_id, cutoff));
+    const recipientPresent = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
+      .get(call.recipient_character_id, cutoff));
+    const communicationBlocked = getCommunicationBlock(call.caller_character_id, call.recipient_character_id).blocked;
+    const bothReady = Boolean(caller && recipient && !communicationBlocked
+      && caller.phone.is_powered_on && caller.phone.battery_percent > 0 && caller.infrastructure.mobile_network_available
+      && recipient.phone.is_powered_on && recipient.phone.battery_percent > 0 && recipient.infrastructure.mobile_network_available
+      && callerPresent && recipientPresent);
+    if (!bothReady) {
+      db.prepare(`UPDATE player_phone_calls SET status = 'ended', ended_at = ?, end_reason = ?
+        WHERE id = ? AND status = 'active'`)
+        .run(now(), communicationBlocked ? "Comunicación bloqueada" : "Conexión perdida", call.id);
+    } else {
+      db.prepare("UPDATE player_phone_calls SET last_activity_at = ? WHERE id = ? AND status = 'active'")
+        .run(now(), call.id);
+    }
+  }
+
+  const calls = db.prepare(`SELECT pc.id, pc.caller_character_id, pc.recipient_character_id,
+      pc.status, pc.started_at, pc.answered_at, pc.ended_at, pc.quality_score, pc.end_reason,
+      caller.display_name AS caller_name, recipient.display_name AS recipient_name
+    FROM player_phone_calls pc
+    JOIN characters caller ON caller.id = pc.caller_character_id
+    JOIN characters recipient ON recipient.id = pc.recipient_character_id
+    WHERE pc.caller_character_id = ? OR pc.recipient_character_id = ?
+    ORDER BY pc.started_at DESC LIMIT 40`)
+    .all(characterId, characterId) as {
+      id: string; caller_character_id: string; recipient_character_id: string; status: string;
+      started_at: string; answered_at: string | null; ended_at: string | null;
+      quality_score: number | null; end_reason: string; caller_name: string; recipient_name: string
+    }[];
+  const activeCall = calls.find((call) => call.status === "active") ?? null;
+  const incomingCalls = calls.filter((call) => call.status === "ringing" && call.recipient_character_id === characterId);
+  const connection = getPhoneConnectivity(characterId);
+  const unreadSms = db.prepare(`SELECT COUNT(*) AS count FROM player_phone_sms
+    WHERE recipient_character_id = ? AND delivered_at IS NOT NULL AND read_at IS NULL`)
+    .get(characterId) as { count: number };
+  const missedCalls = db.prepare(`SELECT COUNT(*) AS count FROM player_phone_calls
+    WHERE recipient_character_id = ? AND status = 'missed' AND started_at >= ?`)
+    .get(characterId, new Date(Date.now() - 86_400_000).toISOString()) as { count: number };
+
+  return {
+    activeCall: activeCall ? {
+      id: activeCall.id,
+      otherCharacterId: activeCall.caller_character_id === characterId ? activeCall.recipient_character_id : activeCall.caller_character_id,
+      otherDisplayName: activeCall.caller_character_id === characterId ? activeCall.recipient_name : activeCall.caller_name,
+      direction: activeCall.caller_character_id === characterId ? "outgoing" : "incoming",
+      startedAt: activeCall.started_at,
+      answeredAt: activeCall.answered_at,
+      qualityScore: activeCall.quality_score,
+      qualityLabel: getPhoneCallQualityLabel(activeCall.quality_score)
+    } : null,
+    incomingCalls: incomingCalls.map((call) => ({
+      id: call.id, callerId: call.caller_character_id, callerName: call.caller_name, startedAt: call.started_at
+    })),
+    history: calls.map((call) => ({
+      id: call.id,
+      otherCharacterId: call.caller_character_id === characterId ? call.recipient_character_id : call.caller_character_id,
+      otherDisplayName: call.caller_character_id === characterId ? call.recipient_name : call.caller_name,
+      direction: call.caller_character_id === characterId ? "outgoing" : "incoming",
+      status: call.status,
+      startedAt: call.started_at,
+      endedAt: call.ended_at,
+      durationSeconds: call.answered_at && call.ended_at
+        ? Math.max(0, Math.round((new Date(call.ended_at).getTime() - new Date(call.answered_at).getTime()) / 1000))
+        : 0,
+      qualityLabel: getPhoneCallQualityLabel(call.quality_score),
+      endReason: call.end_reason
+    })),
+    unreadSmsCount: unreadSms.count,
+    missedCallCount: missedCalls.count,
+    incomingCallCount: incomingCalls.length,
+    network: connection ? {
+      available: Boolean(connection.infrastructure.mobile_network_available),
+      status: connection.network.status,
+      qualityScore: connection.network.qualityScore,
+      latencyMs: connection.network.latencyMs
+    } : null
+  };
+});
+
+app.post<{ Body: { contactId?: string } }>("/api/phone/calls", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para llamar." });
+  const callerId = session.character.id;
+  const recipientId = String(request.body?.contactId ?? "").trim();
+  if (!recipientId || recipientId === callerId)
+    return reply.code(400).send({ error: "Selecciona un contacto válido." });
+  if (!hasInstalledPhoneApplication(callerId, "calls"))
+    return reply.code(403).send({ error: "La aplicación Llamadas no está instalada." });
+  const contact = db.prepare("SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?")
+    .get(callerId, recipientId);
+  if (!contact) return reply.code(403).send({ error: "Solo puedes llamar a ciudadanos de tu agenda." });
+  if (getCommunicationBlock(callerId, recipientId).blocked)
+    return reply.code(403).send({ error: "La comunicación con este ciudadano está restringida." });
+
+  const caller = getPhoneConnectivity(callerId);
+  if (!caller || caller.travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes llamar durante un viaje." });
+  if (!caller.phone.is_powered_on || caller.phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería." });
+  if (!caller.infrastructure.mobile_network_available)
+    return reply.code(503).send({ error: "No hay cobertura móvil para iniciar la llamada." });
+
+  const activeForCaller = db.prepare(`SELECT 1 FROM player_phone_calls
+    WHERE status IN ('ringing','active') AND (caller_character_id = ? OR recipient_character_id = ?)`)
+    .get(callerId, callerId);
+  if (activeForCaller) return reply.code(409).send({ error: "Ya tienes una llamada en curso." });
+
+  const recipient = getPhoneConnectivity(recipientId);
+  const recipientPresent = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
+    .get(recipientId, new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString()));
+  const recipientBusy = Boolean(db.prepare(`SELECT 1 FROM player_phone_calls
+    WHERE status IN ('ringing','active') AND (caller_character_id = ? OR recipient_character_id = ?)`)
+    .get(recipientId, recipientId));
+  const available = Boolean(recipient && recipientPresent && recipient.travel.status !== "in_transit"
+    && recipient.phone.is_powered_on && recipient.phone.battery_percent > 0
+    && recipient.infrastructure.mobile_network_available && !recipientBusy);
+
+  const timestamp = now();
+  const callId = randomUUID();
+  const qualityScore = Math.min(
+    caller.network.qualityScore ?? 45,
+    recipient?.network.qualityScore ?? 45
+  );
+  const recipientPhoneOff = !recipient || !recipient.phone.is_powered_on || recipient.phone.battery_percent <= 0;
+  const recipientHasNoCoverage = !recipient || !recipient.infrastructure.mobile_network_available;
+  const missedReason = recipientBusy ? "Ocupado"
+    : !recipientPresent ? "No disponible"
+      : recipientPhoneOff ? "Teléfono apagado"
+        : recipientHasNoCoverage ? "Sin cobertura" : "No disponible";
+  db.prepare(`INSERT INTO player_phone_calls
+    (id, caller_character_id, recipient_character_id, status, started_at, ring_expires_at,
+      answered_at, ended_at, last_activity_at, quality_score, end_reason)
+    VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`)
+    .run(
+      callId, callerId, recipientId, available ? "ringing" : "missed",
+      timestamp, new Date(Date.now() + 30_000).toISOString(),
+      available ? null : timestamp, timestamp, qualityScore, available ? "" : missedReason
+    );
+  audit(session.account.id, "phone.call_started", { recipientId, callId, status: available ? "ringing" : "missed" });
+  return reply.code(201).send({
+    ok: true, callId, status: available ? "ringing" : "missed",
+    message: available ? "Llamando..." : "La llamada no pudo completarse: " + missedReason + "."
+  });
+});
+
+app.post<{ Params: { callId: string }; Body: { action?: string } }>(
+  "/api/phone/calls/:callId/respond", async (request, reply) => {
+    const session = getSession(request.cookies[COOKIE_NAME]);
+    if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para responder." });
+    const characterId = session.character.id;
+    if (!hasInstalledPhoneApplication(characterId, "calls"))
+      return reply.code(403).send({ error: "La aplicación Llamadas no está instalada." });
+    const action = String(request.body?.action ?? "");
+    if (action !== "accept" && action !== "decline")
+      return reply.code(400).send({ error: "La respuesta no es válida." });
+    const call = db.prepare("SELECT * FROM player_phone_calls WHERE id = ? AND recipient_character_id = ?")
+      .get(request.params.callId, characterId) as {
+        id: string; caller_character_id: string; status: string; ring_expires_at: string
+      } | undefined;
+    if (!call) return reply.code(404).send({ error: "No se encontró esa llamada entrante." });
+    if (call.status !== "ringing") return reply.code(409).send({ error: "La llamada ya no está disponible." });
+    if (new Date(call.ring_expires_at).getTime() <= Date.now()) {
+      db.prepare("UPDATE player_phone_calls SET status = 'missed', ended_at = ?, end_reason = 'Sin respuesta' WHERE id = ?")
+        .run(now(), call.id);
+      return reply.code(409).send({ error: "La llamada expiró." });
+    }
+    if (action === "decline") {
+      db.prepare("UPDATE player_phone_calls SET status = 'declined', ended_at = ?, end_reason = 'Rechazada' WHERE id = ? AND status = 'ringing'")
+        .run(now(), call.id);
+      audit(session.account.id, "phone.call_declined", { callId: call.id });
+      return { ok: true, status: "declined" };
+    }
+
+    const self = getPhoneConnectivity(characterId);
+    const caller = getPhoneConnectivity(call.caller_character_id);
+    const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+    const bothOnline = Boolean(self?.online && caller?.online
+      && self.phone.is_powered_on && self.phone.battery_percent > 0 && self.infrastructure.mobile_network_available
+      && caller.phone.is_powered_on && caller.phone.battery_percent > 0 && caller.infrastructure.mobile_network_available
+      && db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?").get(call.caller_character_id, cutoff));
+    if (!bothOnline) {
+      db.prepare("UPDATE player_phone_calls SET status = 'missed', ended_at = ?, end_reason = 'Conexión perdida' WHERE id = ? AND status = 'ringing'")
+        .run(now(), call.id);
+      return reply.code(409).send({ error: "La otra persona perdió la conexión." });
+    }
+    db.prepare(`UPDATE player_phone_calls SET status = 'active', answered_at = ?, last_activity_at = ?
+      WHERE id = ? AND status = 'ringing'`).run(now(), now(), call.id);
+    audit(session.account.id, "phone.call_answered", { callId: call.id });
+    return { ok: true, status: "active" };
+  }
+);
+
+app.post<{ Params: { callId: string } }>("/api/phone/calls/:callId/end", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para colgar." });
+  const call = db.prepare(`SELECT id, caller_character_id, recipient_character_id, status
+    FROM player_phone_calls WHERE id = ? AND (caller_character_id = ? OR recipient_character_id = ?)`)
+    .get(request.params.callId, session.character.id, session.character.id) as {
+      id: string; caller_character_id: string; recipient_character_id: string; status: string
+    } | undefined;
+  if (!call) return reply.code(404).send({ error: "No se encontró esa llamada." });
+  if (!["ringing", "active"].includes(call.status)) return { ok: true, status: call.status };
+  const nextStatus = call.status === "ringing" && call.caller_character_id === session.character.id
+    ? "cancelled" : "ended";
+  db.prepare("UPDATE player_phone_calls SET status = ?, ended_at = ?, end_reason = ? WHERE id = ?")
+    .run(nextStatus, now(), nextStatus === "cancelled" ? "Cancelada" : "Finalizada", call.id);
+  audit(session.account.id, "phone.call_ended", { callId: call.id, status: nextStatus });
+  return { ok: true, status: nextStatus };
+});
+
+app.get<{ Params: { contactId: string } }>("/api/phone/sms/:contactId", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para abrir SMS." });
+  const characterId = session.character.id;
+  const contactId = request.params.contactId;
+  if (!hasInstalledPhoneApplication(characterId, "sms"))
+    return reply.code(403).send({ error: "La aplicación SMS no está instalada." });
+  if (!db.prepare("SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?")
+    .get(characterId, contactId)) return reply.code(403).send({ error: "Este ciudadano no está en tu agenda." });
+  if (getCommunicationBlock(characterId, contactId).blocked)
+    return reply.code(403).send({ error: "La comunicación con este ciudadano está restringida." });
+
+  processPhoneSmsOutbox(characterId);
+  processPhoneSmsOutbox(contactId);
+  deliverPhoneSms(characterId);
+  deliverPhoneSms(contactId);
+  const connection = getPhoneConnectivity(characterId);
+  if (connection?.infrastructure.mobile_network_available && connection.phone.is_powered_on) {
+    db.prepare(`UPDATE player_phone_sms SET read_at = COALESCE(read_at, ?)
+      WHERE sender_character_id = ? AND recipient_character_id = ? AND delivered_at IS NOT NULL AND read_at IS NULL`)
+      .run(now(), contactId, characterId);
+  }
+
+  const messages = db.prepare(`SELECT id, sender_character_id, recipient_character_id, body,
+      sent_at, send_status, send_after, send_delay_ms, delivered_at, read_at
+    FROM (
+      SELECT * FROM player_phone_sms
+      WHERE (sender_character_id = ? AND recipient_character_id = ?)
+         OR (sender_character_id = ? AND recipient_character_id = ?)
+      ORDER BY sent_at DESC LIMIT 100
+    ) ORDER BY sent_at ASC`)
+    .all(characterId, contactId, contactId, characterId) as {
+      id: string; sender_character_id: string; recipient_character_id: string; body: string;
+      sent_at: string; send_status: "queued" | "sending" | "sent"; send_after: string | null;
+      send_delay_ms: number; delivered_at: string | null; read_at: string | null
+    }[];
+
+  return {
+    contactId,
+    network: connection ? {
+      available: Boolean(connection.infrastructure.mobile_network_available),
+      status: connection.network.status,
+      qualityScore: connection.network.qualityScore,
+      latencyMs: connection.network.latencyMs
+    } : null,
+    messages: messages.map((message) => ({
+      id: message.id,
+      senderId: message.sender_character_id,
+      text: message.body,
+      sentAt: message.sent_at,
+      sendStatus: message.send_status,
+      sendDelayMs: message.send_delay_ms,
+      remainingMs: message.send_status === "sending" && message.send_after
+        ? Math.max(0, new Date(message.send_after).getTime() - Date.now()) : 0,
+      deliveredAt: message.delivered_at,
+      readAt: message.read_at,
+      status: message.read_at ? "read" : message.delivered_at ? "delivered" : message.send_status
+    }))
+  };
+});
+
+app.post<{ Body: { recipientId?: string; text?: string; clientMessageId?: string } }>(
+  "/api/phone/sms", async (request, reply) => {
+    const session = getSession(request.cookies[COOKIE_NAME]);
+    if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para enviar SMS." });
+    const senderId = session.character.id;
+    const recipientId = String(request.body?.recipientId ?? "").trim();
+    const body = typeof request.body?.text === "string" ? request.body.text.trim() : "";
+    const clientMessageId = String(request.body?.clientMessageId ?? randomUUID()).trim();
+    if (!recipientId || recipientId === senderId)
+      return reply.code(400).send({ error: "Selecciona un contacto válido." });
+    if (!body || body.length > 320)
+      return reply.code(400).send({ error: "El SMS debe tener entre 1 y 320 caracteres." });
+    if (clientMessageId.length < 8 || clientMessageId.length > 100)
+      return reply.code(400).send({ error: "No se pudo validar el identificador del SMS." });
+    if (!hasInstalledPhoneApplication(senderId, "sms"))
+      return reply.code(403).send({ error: "La aplicación SMS no está instalada." });
+    if (!db.prepare("SELECT 1 FROM player_contacts WHERE owner_character_id = ? AND contact_character_id = ?")
+      .get(senderId, recipientId)) return reply.code(403).send({ error: "Agrega al ciudadano a tu agenda antes de enviarle un SMS." });
+    if (getCommunicationBlock(senderId, recipientId).blocked)
+      return reply.code(403).send({ error: "La comunicación con este ciudadano está restringida." });
+
+    const connection = getPhoneConnectivity(senderId);
+    if (!connection || connection.travel.status === "in_transit")
+      return reply.code(409).send({ error: "No puedes enviar SMS durante un viaje." });
+    if (!connection.phone.is_powered_on || connection.phone.battery_percent <= 0)
+      return reply.code(409).send({ error: "El teléfono está apagado o sin batería." });
+
+    const existing = db.prepare(`SELECT id, recipient_character_id, body, sent_at, send_status, delivered_at
+      FROM player_phone_sms WHERE sender_character_id = ? AND client_message_id = ?`)
+      .get(senderId, clientMessageId) as {
+        id: string; recipient_character_id: string; body: string; sent_at: string;
+        send_status: string; delivered_at: string | null
+      } | undefined;
+    if (existing) {
+      if (existing.recipient_character_id !== recipientId || existing.body !== body)
+        return reply.code(409).send({ error: "El identificador ya se usó con otro SMS." });
+      return { ok: true, replayed: true, smsId: existing.id, sendStatus: existing.send_status, deliveredAt: existing.delivered_at };
+    }
+
+    const cutoff = new Date(Date.now() - 60_000).toISOString();
+    const sentCount = db.prepare("SELECT COUNT(*) AS count FROM player_phone_sms WHERE sender_character_id = ? AND sent_at >= ?")
+      .get(senderId, cutoff) as { count: number };
+    if (sentCount.count >= 20) return reply.code(429).send({ error: "Has enviado demasiados SMS. Espera un minuto." });
+
+    const smsId = randomUUID();
+    db.prepare(`INSERT INTO player_phone_sms
+      (id, client_message_id, sender_character_id, recipient_character_id, body, sent_at, send_status)
+      VALUES (?, ?, ?, ?, ?, ?, 'queued')`)
+      .run(smsId, clientMessageId, senderId, recipientId, body, now());
+    processPhoneSmsOutbox(senderId);
+    deliverPhoneSms(recipientId);
+    const saved = db.prepare("SELECT send_status, send_delay_ms, send_after FROM player_phone_sms WHERE id = ?")
+      .get(smsId) as { send_status: string; send_delay_ms: number; send_after: string | null };
+    audit(session.account.id, "phone.sms_sent", { recipientId, smsId, sendStatus: saved.send_status });
+    return reply.code(201).send({
+      ok: true, smsId, sendStatus: saved.send_status, sendDelayMs: saved.send_delay_ms,
+      remainingMs: saved.send_after ? Math.max(0, new Date(saved.send_after).getTime() - Date.now()) : 0
+    });
+  }
+);
+
+app.get("/api/phone/used-market", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para abrir Drak Market." });
+  const connection = getPhoneConnectivity(session.character.id);
+  if (!connection || connection.travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes consultar el mercado durante un viaje." });
+  if (!connection.phone.is_powered_on || connection.phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Necesitas el teléfono encendido." });
+  if (!connection.infrastructure.mobile_network_available)
+    return reply.code(503).send({ error: "Drak Market no está disponible sin conexión móvil." });
+  if (!hasInstalledPhoneApplication(session.character.id, "store"))
+    return reply.code(403).send({ error: "Drak Apps no está instalado." });
+
+  const listings = db.prepare(`SELECT l.id, l.seller_character_id, l.model_id, l.price_cents, l.created_at,
+      c.display_name AS seller_name
+    FROM player_phone_used_listings l
+    JOIN characters c ON c.id = l.seller_character_id
+    WHERE l.status = 'active'
+    ORDER BY l.created_at DESC LIMIT 80`).all() as {
+      id: string; seller_character_id: string; model_id: string; price_cents: number;
+      created_at: string; seller_name: string
+    }[];
+  const ownedRows = db.prepare("SELECT model_id FROM player_phone_owned_models WHERE character_id = ?")
+    .all(session.character.id) as { model_id: string }[];
+  const ownedIds = new Set(ownedRows.map((row) => row.model_id));
+  const currentModel = connection.phone.model_id;
+  return {
+    listings: listings.map((listing) => ({
+      id: listing.id,
+      model: findPhoneModel(listing.model_id),
+      sellerId: listing.seller_character_id,
+      sellerName: listing.seller_name,
+      priceCents: listing.price_cents,
+      createdAt: listing.created_at,
+      ownListing: listing.seller_character_id === session.character!.id,
+      alreadyOwned: ownedIds.has(listing.model_id),
+      canBuy: listing.seller_character_id !== session.character!.id
+        && !ownedIds.has(listing.model_id)
+        && currentModel !== listing.model_id
+    }))
+  };
+});
+
+app.post<{ Body: { modelId?: string; priceCents?: number } }>("/api/phone/used-market/list", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para publicar un teléfono." });
+  const characterId = session.character.id;
+  const modelId = String(request.body?.modelId ?? "").trim();
+  const priceCents = request.body?.priceCents;
+  const model = findPhoneModel(modelId);
+  if (!model || !Number.isSafeInteger(priceCents) || Number(priceCents) < 100 || Number(priceCents) > MAX_PHONE_USED_PRICE_CENTS)
+    return reply.code(400).send({ error: "Comprueba el modelo y el precio de publicación." });
+  const connection = getPhoneConnectivity(characterId);
+  if (!connection || connection.travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes publicar durante un viaje." });
+  if (!connection.phone.is_powered_on || !connection.infrastructure.mobile_network_available)
+    return reply.code(503).send({ error: "Necesitas el teléfono encendido y conexión móvil." });
+  if (!hasInstalledPhoneApplication(characterId, "store"))
+    return reply.code(403).send({ error: "Drak Apps no está instalado." });
+  if (connection.phone.model_id === modelId)
+    return reply.code(409).send({ error: "No puedes vender el teléfono que estás utilizando." });
+  const owns = db.prepare("SELECT 1 FROM player_phone_owned_models WHERE character_id = ? AND model_id = ?")
+    .get(characterId, modelId);
+  if (!owns) return reply.code(403).send({ error: "No tienes ese modelo en tu colección." });
+  const listingId = randomUUID();
+  try {
+    db.prepare(`INSERT INTO player_phone_used_listings
+      (id, seller_character_id, model_id, price_cents, status, created_at)
+      VALUES (?, ?, ?, ?, 'active', ?)`)
+      .run(listingId, characterId, modelId, Number(priceCents), now());
+  } catch (error) {
+    return reply.code(409).send({ error: "Ya tienes una publicación activa de ese modelo." });
+  }
+  audit(session.account.id, "phone.used_listing_created", { listingId, modelId, priceCents });
+  return reply.code(201).send({ ok: true, listingId });
+});
+
+app.post<{ Params: { listingId: string } }>("/api/phone/used-market/:listingId/cancel", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para retirar la publicación." });
+  const result = db.prepare(`UPDATE player_phone_used_listings SET status = 'cancelled'
+    WHERE id = ? AND seller_character_id = ? AND status = 'active'`)
+    .run(request.params.listingId, session.character.id);
+  if (!result.changes) return reply.code(404).send({ error: "No tienes una publicación activa con ese identificador." });
+  audit(session.account.id, "phone.used_listing_cancelled", { listingId: request.params.listingId });
+  return { ok: true, status: "cancelled" };
+});
+
+app.post<{ Params: { listingId: string }; Body: { paymentMethod?: string; idempotencyKey?: string } }>(
+  "/api/phone/used-market/:listingId/buy", async (request, reply) => {
+    const session = getSession(request.cookies[COOKIE_NAME]);
+    if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para comprar." });
+    const buyerId = session.character.id;
+    const paymentMethod = String(request.body?.paymentMethod ?? "bank");
+    const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+    if (paymentMethod !== "bank" && paymentMethod !== "cash")
+      return reply.code(400).send({ error: "Selecciona un método de pago válido." });
+    if (suppliedKey.length < 8 || suppliedKey.length > 100)
+      return reply.code(400).send({ error: "No se pudo validar la clave de compra." });
+    const connection = getPhoneConnectivity(buyerId);
+    if (!connection || connection.travel.status === "in_transit")
+      return reply.code(409).send({ error: "No puedes comprar durante un viaje." });
+    if (!connection.phone.is_powered_on || connection.phone.battery_percent <= 0
+        || !connection.infrastructure.mobile_network_available)
+      return reply.code(503).send({ error: "Necesitas el teléfono encendido y conexión móvil." });
+    if (!hasInstalledPhoneApplication(buyerId, "store"))
+      return reply.code(403).send({ error: "Drak Apps no está instalado." });
+
+    const idempotencyKey = "phone-used:" + buyerId + ":" + suppliedKey;
+    try {
+      const purchase = db.transaction(() => {
+        const previous = db.prepare(`SELECT id, listing_id, model_id, payment_method, amount_cents
+          FROM player_phone_used_transactions WHERE idempotency_key = ?`)
+          .get(idempotencyKey) as {
+            id: string; listing_id: string; model_id: string; payment_method: "bank" | "cash"; amount_cents: number
+          } | undefined;
+        if (previous) {
+          if (previous.listing_id !== request.params.listingId || previous.payment_method !== paymentMethod)
+            throw new Error("IDEMPOTENCY_CONFLICT");
+          return { replayed: true, transactionId: previous.id, modelId: previous.model_id, amountCents: previous.amount_cents };
+        }
+
+        const listing = db.prepare(`SELECT seller_character_id, model_id, price_cents
+          FROM player_phone_used_listings WHERE id = ? AND status = 'active'`)
+          .get(request.params.listingId) as { seller_character_id: string; model_id: string; price_cents: number } | undefined;
+        if (!listing) throw new Error("LISTING_UNAVAILABLE");
+        if (listing.seller_character_id === buyerId) throw new Error("OWN_LISTING");
+        if (db.prepare("SELECT 1 FROM player_phone_owned_models WHERE character_id = ? AND model_id = ?")
+          .get(buyerId, listing.model_id)) throw new Error("ALREADY_OWNED");
+        const sellerOwns = db.prepare("SELECT 1 FROM player_phone_owned_models WHERE character_id = ? AND model_id = ?")
+          .get(listing.seller_character_id, listing.model_id);
+        if (!sellerOwns) throw new Error("SELLER_NO_LONGER_OWNS");
+        const sellerPhone = db.prepare("SELECT model_id FROM player_phones WHERE character_id = ?")
+          .get(listing.seller_character_id) as { model_id: string } | undefined;
+        if (sellerPhone?.model_id === listing.model_id) throw new Error("SELLER_PHONE_IN_USE");
+
+        const buyerWallet = ensureWallet(buyerId);
+        const sellerWallet = ensureWallet(listing.seller_character_id);
+        const timestamp = now();
+        const column = paymentMethod === "bank" ? "bank_cents" : "cash_cents";
+        const debit = db.prepare(`UPDATE player_wallets SET ${column} = ${column} - ?, updated_at = ?
+          WHERE character_id = ? AND ${column} >= ?`)
+          .run(listing.price_cents, timestamp, buyerId, listing.price_cents);
+        if (!debit.changes) throw new Error(paymentMethod === "bank" ? "INSUFFICIENT_BANK" : "INSUFFICIENT_CASH");
+        db.prepare(`UPDATE player_wallets SET ${column} = ${column} + ?, updated_at = ?
+          WHERE character_id = ?`).run(listing.price_cents, timestamp, listing.seller_character_id);
+
+        const removed = db.prepare("DELETE FROM player_phone_owned_models WHERE character_id = ? AND model_id = ?")
+          .run(listing.seller_character_id, listing.model_id);
+        if (!removed.changes) throw new Error("SELLER_NO_LONGER_OWNS");
+        db.prepare(`INSERT INTO player_phone_owned_models
+          (character_id, model_id, acquired_at, purchase_price_cents) VALUES (?, ?, ?, ?)`)
+          .run(buyerId, listing.model_id, timestamp, listing.price_cents);
+        const sold = db.prepare(`UPDATE player_phone_used_listings
+          SET status = 'sold', sold_at = ?, buyer_character_id = ?
+          WHERE id = ? AND status = 'active'`).run(timestamp, buyerId, request.params.listingId);
+        if (!sold.changes) throw new Error("LISTING_UNAVAILABLE");
+
+        const transactionId = randomUUID();
+        db.prepare(`INSERT INTO player_phone_used_transactions
+          (id, listing_id, idempotency_key, buyer_character_id, seller_character_id, model_id, payment_method, amount_cents, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(transactionId, request.params.listingId, idempotencyKey, buyerId,
+            listing.seller_character_id, listing.model_id, paymentMethod, listing.price_cents, timestamp);
+        const updatedBuyer = ensureWallet(buyerId);
+        const updatedSeller = ensureWallet(listing.seller_character_id);
+        return {
+          replayed: false, transactionId, modelId: listing.model_id, amountCents: listing.price_cents,
+          buyerCashCents: updatedBuyer.cash_cents, buyerBankCents: updatedBuyer.bank_cents,
+          sellerCashCents: updatedSeller.cash_cents, sellerBankCents: updatedSeller.bank_cents
+        };
+      });
+      const result = purchase();
+      if (!result.replayed) audit(session.account.id, "phone.used_market_purchased", {
+        listingId: request.params.listingId, modelId: result.modelId, amountCents: result.amountCents
+      });
+      return reply.code(result.replayed ? 200 : 201).send({ ok: true, ...result, paymentMethod });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      if (message === "INSUFFICIENT_BANK") return reply.code(409).send({ error: "No tienes saldo bancario suficiente." });
+      if (message === "INSUFFICIENT_CASH") return reply.code(409).send({ error: "No tienes efectivo suficiente." });
+      if (message === "ALREADY_OWNED") return reply.code(409).send({ error: "Ya tienes este modelo en tu colección." });
+      if (message === "OWN_LISTING") return reply.code(403).send({ error: "No puedes comprar tu propia publicación." });
+      if (message === "SELLER_NO_LONGER_OWNS") return reply.code(409).send({ error: "El vendedor ya no posee ese teléfono." });
+      if (message === "SELLER_PHONE_IN_USE") return reply.code(409).send({ error: "El vendedor activó ese teléfono y ya no puede transferirse." });
+      if (message === "LISTING_UNAVAILABLE") return reply.code(409).send({ error: "La publicación ya no está disponible." });
+      if (message === "IDEMPOTENCY_CONFLICT") return reply.code(409).send({ error: "La clave de compra ya se usó con otros datos." });
+      request.log.error(error);
+      return reply.code(409).send({ error: "No se pudo completar la compra del teléfono usado." });
+    }
+  }
+);
 
 app.get("/api/travel", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);

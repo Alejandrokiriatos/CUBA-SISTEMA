@@ -28,6 +28,11 @@ const pendingMarketKeys = new Map();
 let phoneState = null;
 let socialState = null;
 const pendingPhonePurchaseKeys = new Map();
+const pendingUsedPhoneKeys = new Map();
+let phoneCommunications = null;
+let selectedPhoneSmsContactId = null;
+let phoneSmsThread = null;
+let phoneUsedMarket = null;
 let phoneUnlocked = false;
 let activePhoneApp = null;
 let lastArrivalNotice = "";
@@ -4295,14 +4300,10 @@ async function loadTravel() {
 }
 
 const PHONE_APP_CAPABILITIES = {
-  mibarrio: "MiBarrio",
-  contacts: "Contactos",
-  messages: "TropiChat",
-  bank: "Banco",
-  jobs: "Empleo",
-  market: "Mercado",
-  business: "Empresa",
-  settings: "Ajustes"
+  calls: "Llamadas", contacts: "Contactos", sms: "SMS",
+  mibarrio: "MiBarrio", messages: "TropiChat", bank: "Banco",
+  jobs: "Empleo", market: "Mercado", business: "Empresa",
+  maps: "Mapas", browser: "Navegador", store: "Drak Apps", settings: "Ajustes"
 };
 
 function renderPhone() {
@@ -4319,16 +4320,29 @@ function renderPhone() {
   const brandTag = $("#device-brand-tag");
   if (brandTag) brandTag.textContent = "CUBA DRAK · " + phoneState.model.brand + " " + phoneState.model.name;
 
+  const signal = $("#device-signal");
+  if (signal && phoneState.network) {
+    signal.textContent = !phoneState.network.available ? "SIN RED"
+      : phoneState.network.qualityScore === null ? "MÓVIL"
+        : phoneState.network.qualityScore < 30 ? "1/4"
+          : phoneState.network.qualityScore < 55 ? "2/4"
+            : phoneState.network.qualityScore < 75 ? "3/4" : "4/4";
+    signal.title = phoneState.network.status || "Red móvil";
+  }
+
   $$("[data-phone-app]").forEach((button) => {
     const feature = PHONE_APP_CAPABILITIES[button.dataset.phoneApp];
-    const supported = Boolean(feature && phoneState.apps.includes(feature));
-    button.disabled = !supported;
-    button.classList.toggle("is-locked", !supported);
-    button.title = supported ? "" : "No compatible con " + phoneState.model.name;
+    const compatible = Boolean(feature && (phoneState.availableApps || []).includes(feature));
+    const installed = Boolean(feature && phoneState.apps.includes(feature));
+    button.disabled = !installed;
+    button.classList.toggle("is-locked", !installed);
+    button.title = installed ? "" : compatible
+      ? "No está instalada. Abre Drak Apps para instalarla."
+      : "No compatible con " + phoneState.model.name;
     const hint = button.querySelector("small");
     if (hint) {
       if (!hint.dataset.defaultText) hint.dataset.defaultText = hint.textContent || "";
-      hint.textContent = supported ? hint.dataset.defaultText : "No compatible";
+      hint.textContent = installed ? hint.dataset.defaultText : compatible ? "No instalada" : "No compatible";
     }
   });
   $("#phone-off-screen").classList.toggle("hidden", powered);
@@ -4369,7 +4383,7 @@ async function loadPhone() {
     capabilities.replaceChildren();
     (phoneState.apps || []).forEach((name) => {
       const chip = document.createElement("span");
-      chip.className = "capability-chip" + (["Llamadas", "Contactos", "SMS"].includes(name) ? " pending" : "");
+      chip.className = "capability-chip";
       chip.textContent = name;
       capabilities.append(chip);
     });
@@ -4377,9 +4391,525 @@ async function loadPhone() {
     renderPhone();
     renderPhoneMarket();
     if (activePhoneApp === "settings") renderPhoneApp("settings");
+    if (activePhoneApp === "store") renderPhoneApp("store");
+    if (!$("#screen-phone").classList.contains("hidden")) {
+      loadPhoneUsedMarket();
+      loadPhoneCommunications().catch(() => {});
+    }
   } catch (error) {
     $("#phone-note").textContent = error.message;
     $("#home-battery").textContent = "Estado no disponible";
+  }
+}
+
+
+function phoneNetworkCaption(network) {
+  if (!network || !network.available) return "Sin conexión móvil";
+  if (network.qualityScore === null || network.qualityScore === undefined) return "Red móvil · sin medición provincial";
+  return (network.status || "Red móvil") + " · calidad " + Math.round(network.qualityScore) + "/100";
+}
+
+async function ensurePhoneContacts() {
+  const result = await api("/api/contacts");
+  contacts = result.contacts || [];
+  return contacts;
+}
+
+async function loadPhoneCommunications() {
+  phoneCommunications = await api("/api/phone/communications");
+  const callsBadge = $("#phone-calls-badge");
+  const smsBadge = $("#phone-sms-badge");
+  if (callsBadge) {
+    const missedAndIncoming = (phoneCommunications.missedCallCount || 0) + (phoneCommunications.incomingCallCount || 0);
+    callsBadge.textContent = String(missedAndIncoming);
+    callsBadge.classList.toggle("hidden", !(missedAndIncoming > 0));
+  }
+  if (smsBadge) {
+    smsBadge.textContent = String(phoneCommunications.unreadSmsCount || 0);
+    smsBadge.classList.toggle("hidden", !(phoneCommunications.unreadSmsCount > 0));
+  }
+  if (activePhoneApp === "calls") renderPhoneCalls();
+  return phoneCommunications;
+}
+
+function addPhoneSectionTitle(parent, title, subtitle = "") {
+  const wrap = document.createElement("div");
+  wrap.className = "phone-system-section-title";
+  const heading = document.createElement("strong");
+  heading.textContent = title;
+  wrap.append(heading);
+  if (subtitle) {
+    const note = document.createElement("small");
+    note.textContent = subtitle;
+    wrap.append(note);
+  }
+  parent.append(wrap);
+}
+
+function appendPhoneAction(parent, label, tone, onClick) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "phone-system-action " + (tone || "");
+  button.textContent = label;
+  button.addEventListener("click", onClick);
+  parent.append(button);
+  return button;
+}
+
+function renderPhoneCalls() {
+  const info = $("#phone-app-info");
+  if (!info || activePhoneApp !== "calls") return;
+  const state = phoneCommunications;
+  info.replaceChildren();
+  info.className = "app-view-info phone-app-info phone-social-content";
+  const network = document.createElement("div");
+  network.className = "phone-network-note";
+  network.textContent = phoneNetworkCaption(state?.network);
+  info.append(network);
+
+  if (state?.activeCall) {
+    const active = state.activeCall;
+    const card = document.createElement("article");
+    card.className = "phone-call-active-card";
+    const heading = document.createElement("strong");
+    heading.textContent = active.otherDisplayName;
+    const detail = document.createElement("p");
+    detail.textContent = "En llamada · Calidad: " + active.qualityLabel;
+    card.append(heading, detail);
+    appendPhoneAction(card, "Colgar", "danger", () => endPhoneCall(active.id));
+    info.append(card);
+  } else {
+    (state?.incomingCalls || []).forEach((call) => {
+      const card = document.createElement("article");
+      card.className = "phone-call-incoming-card";
+      const title = document.createElement("strong");
+      title.textContent = "Llamada entrante: " + call.callerName;
+      const note = document.createElement("small");
+      note.textContent = "El teléfono está sonando";
+      card.append(title, note);
+      appendPhoneAction(card, "Contestar", "success", () => respondPhoneCall(call.id, "accept"));
+      appendPhoneAction(card, "Rechazar", "danger", () => respondPhoneCall(call.id, "decline"));
+      info.append(card);
+    });
+    const outgoing = (state?.history || []).find((call) => call.status === "ringing" && call.direction === "outgoing");
+    if (outgoing) {
+      const card = document.createElement("article");
+      card.className = "phone-call-active-card";
+      const title = document.createElement("strong");
+      title.textContent = "Llamando a " + outgoing.otherDisplayName + "...";
+      card.append(title);
+      appendPhoneAction(card, "Cancelar llamada", "danger", () => endPhoneCall(outgoing.id));
+      info.append(card);
+    }
+    if (!(state?.incomingCalls || []).length && !outgoing) {
+      const form = document.createElement("div");
+      form.className = "phone-call-dialer";
+      addPhoneSectionTitle(form, "Llamar a un contacto", "Ambos ciudadanos deben estar conectados y tener cobertura.");
+      const select = document.createElement("select");
+      select.className = "phone-system-select";
+      const empty = document.createElement("option");
+      empty.value = "";
+      empty.textContent = "Selecciona un ciudadano";
+      select.append(empty);
+      contacts.forEach((person) => {
+        const option = document.createElement("option");
+        option.value = person.id;
+        option.textContent = person.displayName + (person.online ? " · En línea" : " · Desconectado");
+        select.append(option);
+      });
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "phone-system-action success";
+      button.textContent = "Llamar";
+      button.disabled = contacts.length === 0;
+      button.addEventListener("click", () => startPhoneCall(select.value, button));
+      form.append(select, button);
+      info.append(form);
+    }
+  }
+
+  addPhoneSectionTitle(info, "Historial reciente");
+  const history = (state?.history || []).slice(0, 12);
+  if (!history.length) {
+    const empty = document.createElement("p");
+    empty.className = "phone-system-empty";
+    empty.textContent = "Todavía no tienes llamadas.";
+    info.append(empty);
+  }
+  history.forEach((call) => {
+    const row = document.createElement("div");
+    row.className = "phone-call-history-row";
+    const name = document.createElement("strong");
+    name.textContent = (call.direction === "outgoing" ? "↗ " : "↙ ") + call.otherDisplayName;
+    const detail = document.createElement("small");
+    const status = call.status === "missed" ? "Perdida"
+      : call.status === "declined" ? "Rechazada"
+        : call.status === "cancelled" ? "Cancelada"
+          : call.status === "ended" ? "Finalizada"
+            : call.status === "ringing" ? "Llamando" : "En curso";
+    detail.textContent = status + (call.durationSeconds ? " · " + call.durationSeconds + " s" : "")
+      + (call.endReason ? " · " + call.endReason : "");
+    row.append(name, detail);
+    info.append(row);
+  });
+}
+
+async function startPhoneCall(contactId, button) {
+  if (!contactId) return;
+  button.disabled = true;
+  try {
+    await api("/api/phone/calls", { method: "POST", body: JSON.stringify({ contactId }) });
+    await loadPhoneCommunications();
+  } catch (error) {
+    const info = $("#phone-app-info");
+    if (info) {
+      const message = document.createElement("p");
+      message.className = "phone-system-feedback error";
+      message.textContent = error.message || "No se pudo iniciar la llamada.";
+      info.prepend(message);
+    }
+    button.disabled = false;
+  }
+}
+
+async function respondPhoneCall(callId, action) {
+  try {
+    await api("/api/phone/calls/" + encodeURIComponent(callId) + "/respond", {
+      method: "POST", body: JSON.stringify({ action })
+    });
+    await loadPhoneCommunications();
+  } catch (error) {
+    const info = $("#phone-app-info");
+    if (info) {
+      const message = document.createElement("p");
+      message.className = "phone-system-feedback error";
+      message.textContent = error.message || "No se pudo responder a la llamada.";
+      info.prepend(message);
+    }
+  }
+}
+
+async function endPhoneCall(callId) {
+  try {
+    await api("/api/phone/calls/" + encodeURIComponent(callId) + "/end", { method: "POST" });
+    await loadPhoneCommunications();
+  } catch (error) {
+    const info = $("#phone-app-info");
+    if (info) info.textContent = error.message || "No se pudo finalizar la llamada.";
+  }
+}
+
+async function renderPhoneSmsApp() {
+  const info = $("#phone-app-info");
+  if (!info) return;
+  info.replaceChildren();
+  info.className = "app-view-info phone-app-info phone-social-content";
+  const note = document.createElement("p");
+  note.className = "phone-network-note";
+  note.textContent = "SMS · Servicio de texto de la red móvil";
+  info.append(note);
+  const contactsList = await ensurePhoneContacts().catch(() => []);
+  const selector = document.createElement("select");
+  selector.className = "phone-system-select";
+  selector.id = "phone-sms-contact-select";
+  const empty = document.createElement("option");
+  empty.value = "";
+  empty.textContent = "Selecciona un contacto";
+  selector.append(empty);
+  contactsList.forEach((person) => {
+    const option = document.createElement("option");
+    option.value = person.id;
+    option.textContent = person.displayName;
+    selector.append(option);
+  });
+  selector.value = selectedPhoneSmsContactId || "";
+  selector.addEventListener("change", () => {
+    selectedPhoneSmsContactId = selector.value || null;
+    loadPhoneSmsThread();
+  });
+  info.append(selector);
+  const thread = document.createElement("div");
+  thread.id = "phone-sms-thread";
+  thread.className = "phone-sms-thread";
+  info.append(thread);
+  if (selectedPhoneSmsContactId) await loadPhoneSmsThread();
+  else {
+    const emptyThread = document.createElement("p");
+    emptyThread.className = "phone-system-empty";
+    emptyThread.textContent = "Selecciona a alguien de tu agenda para abrir la conversación.";
+    thread.append(emptyThread);
+  }
+}
+
+async function loadPhoneSmsThread() {
+  if (!selectedPhoneSmsContactId || activePhoneApp !== "sms") return;
+  try {
+    phoneSmsThread = await api("/api/phone/sms/" + encodeURIComponent(selectedPhoneSmsContactId));
+    renderPhoneSmsThread();
+    await loadPhoneCommunications().catch(() => {});
+  } catch (error) {
+    const thread = $("#phone-sms-thread");
+    if (thread) {
+      thread.replaceChildren();
+      const message = document.createElement("p");
+      message.className = "phone-system-feedback error";
+      message.textContent = error.message || "No se pudo abrir la conversación SMS.";
+      thread.append(message);
+    }
+  }
+}
+
+function renderPhoneSmsThread() {
+  const thread = $("#phone-sms-thread");
+  if (!thread || !phoneSmsThread) return;
+  thread.replaceChildren();
+  const network = document.createElement("p");
+  network.className = "phone-network-note";
+  network.textContent = phoneNetworkCaption(phoneSmsThread.network);
+  thread.append(network);
+  const messages = document.createElement("div");
+  messages.className = "phone-sms-messages";
+  (phoneSmsThread.messages || []).forEach((item) => {
+    const bubble = document.createElement("article");
+    const own = item.senderId !== selectedPhoneSmsContactId;
+    bubble.className = "phone-sms-bubble " + (own ? "outgoing" : "incoming");
+    const body = document.createElement("p");
+    body.textContent = item.text;
+    const status = document.createElement("small");
+    status.textContent = own
+      ? (item.status === "queued" ? "En espera de cobertura"
+        : item.status === "sending" ? "Transmitiendo · " + Math.ceil((item.remainingMs || 0) / 1000) + " s"
+          : item.status === "delivered" ? "Entregado" : item.status === "read" ? "Leído" : "Enviado")
+      : (item.readAt ? "Leído" : "Recibido");
+    bubble.append(body, status);
+    messages.append(bubble);
+  });
+  thread.append(messages);
+  const form = document.createElement("form");
+  form.className = "phone-sms-form";
+  const input = document.createElement("textarea");
+  input.maxLength = 320;
+  input.rows = 2;
+  input.placeholder = "Escribe un SMS...";
+  input.required = true;
+  const button = document.createElement("button");
+  button.type = "submit";
+  button.className = "phone-system-action success";
+  button.textContent = "Enviar SMS";
+  form.append(input, button);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const text = input.value.trim();
+    if (!text || !selectedPhoneSmsContactId) return;
+    button.disabled = true;
+    try {
+      await api("/api/phone/sms", {
+        method: "POST",
+        body: JSON.stringify({
+          recipientId: selectedPhoneSmsContactId,
+          text,
+          clientMessageId: crypto.randomUUID?.() || ("sms-" + Date.now() + "-" + Math.random().toString(36).slice(2))
+        })
+      });
+      input.value = "";
+      await loadPhoneSmsThread();
+    } catch (error) {
+      const feedback = document.createElement("p");
+      feedback.className = "phone-system-feedback error";
+      feedback.textContent = error.message || "No se pudo enviar el SMS.";
+      thread.prepend(feedback);
+      button.disabled = false;
+    }
+  });
+  thread.append(form);
+}
+
+async function renderPhoneAppStore() {
+  const info = $("#phone-app-info");
+  if (!info || !phoneState) return;
+  info.replaceChildren();
+  info.className = "app-view-info phone-app-info phone-social-content";
+  const network = document.createElement("p");
+  network.className = "phone-network-note";
+  network.textContent = phoneNetworkCaption(phoneState.network);
+  info.append(network);
+  const summary = document.createElement("p");
+  summary.className = "phone-system-empty";
+  summary.textContent = "Almacenamiento: " + phoneState.model.storageGb + " GB · Las descargas dependen de la conexión provincial.";
+  info.append(summary);
+  (phoneState.appCatalog || []).forEach((application) => {
+    const card = document.createElement("article");
+    card.className = "phone-app-store-row";
+    const name = document.createElement("strong");
+    name.textContent = application.name + " · " + application.sizeMb + " MB";
+    const description = document.createElement("small");
+    description.textContent = application.description;
+    card.append(name, description);
+    if (application.system) {
+      const label = document.createElement("span");
+      label.className = "phone-market-active";
+      label.textContent = "Aplicación del sistema";
+      card.append(label);
+    } else if (application.downloading) {
+      const label = document.createElement("span");
+      label.className = "phone-system-feedback";
+      label.textContent = "Descargando; se instalará automáticamente.";
+      card.append(label);
+    } else if (application.installed) {
+      appendPhoneAction(card, "Eliminar", "danger", () => changePhoneAppInstallation(application.id, "uninstall"));
+    } else {
+      appendPhoneAction(card, "Instalar", "success", () => changePhoneAppInstallation(application.id, "install"));
+    }
+    info.append(card);
+  });
+}
+
+async function changePhoneAppInstallation(appId, action) {
+  try {
+    const result = await api("/api/phone/apps", { method: "POST", body: JSON.stringify({ appId, action }) });
+    showPhoneMarketFeedback(
+      action === "install"
+        ? "Descarga iniciada. Tiempo estimado: " + Math.ceil((result.downloadMs || 0) / 1000) + " segundos."
+        : "Aplicación eliminada. Se liberó su espacio.",
+      "success"
+    );
+    await loadPhone();
+    if (activePhoneApp === "store") renderPhoneAppStore();
+  } catch (error) {
+    showPhoneMarketFeedback(error.message || "No se pudo modificar la aplicación.", "error");
+  }
+}
+
+async function loadPhoneUsedMarket() {
+  const list = $("#phone-used-market-list");
+  if (!list || !phoneState) return;
+  try {
+    phoneUsedMarket = await api("/api/phone/used-market");
+    renderPhoneUsedMarket();
+  } catch (error) {
+    list.replaceChildren();
+    const message = document.createElement("p");
+    message.className = "phone-system-empty";
+    message.textContent = error.message || "Mercado usado no disponible.";
+    list.append(message);
+  }
+}
+
+function renderPhoneUsedMarket() {
+  const list = $("#phone-used-market-list");
+  const selector = $("#phone-used-model-select");
+  if (!list || !phoneState || !phoneUsedMarket) return;
+  list.replaceChildren();
+  const availableToSell = (phoneState.ownedModels || []).filter((item) => item.modelId !== phoneState.model.id);
+  if (selector) {
+    const previous = selector.value;
+    selector.replaceChildren();
+    const blank = document.createElement("option");
+    blank.value = "";
+    blank.textContent = "Elige un teléfono de tu colección";
+    selector.append(blank);
+    availableToSell.forEach((item) => {
+      const model = (phoneState.catalog || []).find((entry) => entry.id === item.modelId);
+      if (!model) return;
+      const option = document.createElement("option");
+      option.value = item.modelId;
+      option.textContent = model.brand + " " + model.name;
+      selector.append(option);
+    });
+    if ([...selector.options].some((option) => option.value === previous)) selector.value = previous;
+  }
+
+  const listings = phoneUsedMarket.listings || [];
+  if (!listings.length) {
+    const empty = document.createElement("p");
+    empty.className = "phone-system-empty";
+    empty.textContent = "Todavía no hay teléfonos usados publicados.";
+    list.append(empty);
+  }
+  listings.forEach((listing) => {
+    if (!listing.model) return;
+    const card = document.createElement("article");
+    card.className = "phone-used-listing";
+    const title = document.createElement("strong");
+    title.textContent = listing.model.brand + " " + listing.model.name;
+    const seller = document.createElement("small");
+    seller.textContent = "Vendedor: " + listing.sellerName;
+    const price = document.createElement("b");
+    price.textContent = formatPhonePrice(listing.priceCents);
+    card.append(title, seller, price);
+    if (listing.ownListing) {
+      appendPhoneAction(card, "Retirar publicación", "danger", () => cancelUsedPhoneListing(listing.id));
+    } else if (listing.canBuy) {
+      const payment = document.createElement("select");
+      payment.className = "phone-system-select";
+      const bank = document.createElement("option");
+      bank.value = "bank"; bank.textContent = "Pagar con banco";
+      const cash = document.createElement("option");
+      cash.value = "cash"; cash.textContent = "Pagar en efectivo";
+      payment.append(bank, cash);
+      const button = appendPhoneAction(card, "Comprar teléfono", "success", () =>
+        buyUsedPhoneListing(listing.id, payment.value, button));
+      card.append(payment);
+    } else {
+      const locked = document.createElement("small");
+      locked.textContent = "No disponible para tu colección.";
+      card.append(locked);
+    }
+    list.append(card);
+  });
+}
+
+async function publishUsedPhoneListing() {
+  const modelId = $("#phone-used-model-select")?.value;
+  const priceInput = Number($("#phone-used-price")?.value);
+  const priceCents = Math.round(priceInput * 100);
+  if (!modelId || !Number.isFinite(priceInput) || priceInput <= 0) {
+    showPhoneMarketFeedback("Selecciona un modelo y escribe un precio mayor que cero.", "error");
+    return;
+  }
+  const button = $("#phone-used-publish");
+  if (button) button.disabled = true;
+  try {
+    await api("/api/phone/used-market/list", { method: "POST", body: JSON.stringify({ modelId, priceCents }) });
+    showPhoneMarketFeedback("Teléfono publicado en el mercado de segunda mano.", "success");
+    if ($("#phone-used-price")) $("#phone-used-price").value = "";
+    await Promise.allSettled([loadPhone(), loadPhoneUsedMarket()]);
+  } catch (error) {
+    showPhoneMarketFeedback(error.message || "No se pudo publicar el teléfono.", "error");
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+async function cancelUsedPhoneListing(listingId) {
+  try {
+    await api("/api/phone/used-market/" + encodeURIComponent(listingId) + "/cancel", { method: "POST" });
+    showPhoneMarketFeedback("Publicación retirada.", "success");
+    await Promise.allSettled([loadPhone(), loadPhoneUsedMarket()]);
+  } catch (error) {
+    showPhoneMarketFeedback(error.message || "No se pudo retirar la publicación.", "error");
+  }
+}
+
+async function buyUsedPhoneListing(listingId, paymentMethod, button) {
+  const keyId = listingId + ":" + paymentMethod;
+  let idempotencyKey = pendingUsedPhoneKeys.get(keyId);
+  if (!idempotencyKey) {
+    idempotencyKey = crypto.randomUUID?.() || ("used-phone-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+    pendingUsedPhoneKeys.set(keyId, idempotencyKey);
+  }
+  if (button) button.disabled = true;
+  try {
+    await api("/api/phone/used-market/" + encodeURIComponent(listingId) + "/buy", {
+      method: "POST", body: JSON.stringify({ paymentMethod, idempotencyKey })
+    });
+    pendingUsedPhoneKeys.delete(keyId);
+    showPhoneMarketFeedback("Compra completada. El teléfono ya pertenece a tu colección.", "success");
+    await Promise.allSettled([loadPhone(), loadPhoneUsedMarket(), loadEconomy()]);
+  } catch (error) {
+    showPhoneMarketFeedback(error.message || "No se pudo comprar el teléfono usado.", "error");
+    if (!(error instanceof TypeError)) pendingUsedPhoneKeys.delete(keyId);
+    if (button) button.disabled = false;
   }
 }
 
@@ -4509,6 +5039,11 @@ async function activatePhoneModel(modelId, button) {
 
 
 const phoneApps = {
+  calls: { title: "Llamadas", symbol: "📞", description: "Realiza llamadas, responde a otros ciudadanos y consulta el historial.", info: "Las llamadas necesitan el teléfono encendido, cobertura móvil y que ambos ciudadanos estén conectados." },
+  sms: { title: "SMS", symbol: "✉️", description: "Mensajes de texto independientes de TropiChat.", info: "Los SMS se transmiten por la red móvil; la calidad provincial afecta el tiempo de entrega." },
+  store: { title: "Drak Apps", symbol: "▦", description: "Instala y elimina aplicaciones compatibles con tu dispositivo.", info: "Las descargas utilizan la velocidad medida de la conexión provincial." },
+  maps: { title: "Mapas", symbol: "🗺️", description: "Consulta provincias, localidades y destinos.", info: "El mapa nacional utiliza la ubicación guardada en tu personaje." },
+  browser: { title: "Navegador", symbol: "🌐", description: "Accede al portal informativo de Cuba Drak.", info: "Desde aquí puedes abrir los paneles de información y servicios del mundo." },
   mibarrio: {
     title: "MiBarrio",
     symbol: "🏡",
@@ -4858,10 +5393,21 @@ function renderPhoneApp(name) {
   } else if (name === "contacts") {
     info.className = "app-view-info phone-app-info phone-social-content";
     renderPhoneAgenda();
+  } else if (name === "calls") {
+    info.className = "app-view-info phone-app-info phone-social-content";
+    info.textContent = "Consultando llamadas...";
+    ensurePhoneContacts().then(() => loadPhoneCommunications()).catch((error) => { info.textContent = error.message; });
+  } else if (name === "sms") {
+    info.className = "app-view-info phone-app-info phone-social-content";
+    renderPhoneSmsApp();
+    loadPhoneCommunications().catch(() => {});
+  } else if (name === "store") {
+    info.className = "app-view-info phone-app-info phone-social-content";
+    renderPhoneAppStore();
   } else {
     info.textContent = app.info;
   }
-  const externalApps = ["contacts", "messages", "bank", "jobs", "market", "business"];
+  const externalApps = ["contacts", "messages", "bank", "jobs", "market", "business", "maps", "browser"];
   $("#phone-app-launch-chat").classList.toggle("hidden", !externalApps.includes(name));
   $("#phone-app-launch-chat").textContent = name === "contacts"
     ? "Ver amigos en MiBarrio"
@@ -4869,7 +5415,9 @@ function renderPhoneApp(name) {
       : name === "bank" ? "Abrir banco"
         : name === "jobs" ? "Abrir empleo"
           : name === "market" ? "Abrir mercado"
-            : "Abrir empresa";
+            : name === "maps" ? "Abrir mapa"
+              : name === "browser" ? "Abrir inicio"
+                : "Abrir empresa";
   $("#phone-app-power").classList.toggle("hidden", name !== "settings");
   $("#phone-app-power").textContent = phoneState.poweredOn ? "Apagar teléfono" : "Encender teléfono";
   $("#phone-app-screen").classList.remove("hidden");
@@ -4911,7 +5459,9 @@ $("#phone-app-launch-chat").addEventListener("click", () => {
     : activePhoneApp === "jobs" ? "jobs"
       : activePhoneApp === "market" ? "market"
         : activePhoneApp === "business" ? "businesses"
-          : "chat";
+          : activePhoneApp === "maps" ? "map"
+            : activePhoneApp === "browser" ? "home"
+              : "chat";
   activePhoneApp = null;
   renderPhone();
   setScreen(targetScreen);
@@ -4929,6 +5479,7 @@ async function setPhonePower(poweredOn) {
     $("#phone-app-info").textContent = error.message;
   }
 }
+$("#phone-used-publish")?.addEventListener("click", publishUsedPhoneListing);
 $("#phone-turn-on").addEventListener("click", () => setPhonePower(true));
 $("#phone-app-power").addEventListener("click", () => setPhonePower(!phoneState?.poweredOn));
 
@@ -5017,6 +5568,7 @@ setInterval(() => {
     if (!$("#screen-jobs").classList.contains("hidden")) loadJobs();
     if (!$("#screen-businesses").classList.contains("hidden")) loadBusinesses();
     if (!$("#screen-transport").classList.contains("hidden")) loadFleetPanel();
+    if (activePhoneApp === "sms" && selectedPhoneSmsContactId) loadPhoneSmsThread();
     if (!$("#screen-chat").classList.contains("hidden")) {
       if (selectedContactId) loadConversation();
       else loadContacts();

@@ -32,19 +32,20 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 **Pendiente:** mapa geográfico visual validado, completar y auditar destinos municipales, puntos de interés, rutas, tarifas, cancelación y pruebas de concurrencia de viajes.
 
 ### Teléfono virtual — etapa 3, parcial
-- Interfaz de dispositivo con pantalla de bloqueo, hora, pantalla de inicio y navegación entre aplicaciones.
-- Catálogo inicial de tres modelos ficticios: básico, intermedio y premium.
-- Diseño adaptable por modelo: dimensiones lógicas, estilo exterior, marca junto al reloj y aplicaciones compatibles.
-- Drak Market permite comprar modelos con efectivo o saldo bancario; la propiedad queda guardada en SQLite.
-- El jugador puede activar un teléfono adquirido sin borrar contactos, saldo ni progreso.
-- Los modelos tienen memoria, almacenamiento, batería y eficiencia de consumo diferenciadas.
-- Estado de encendido y batería persistentes en servidor.
-- Aplicación Ajustes con control de encendido/apagado.
-- Cargador doméstico inicial disponible en la vivienda de Centro Habana.
-- Carga provisional: +5 puntos porcentuales por minuto con el teléfono apagado y +3 con el teléfono encendido.
-- La carga se desconecta al salir de la vivienda, iniciar un viaje, producirse un apagón o alcanzar el 100 %.
+- Interfaz con pantalla de bloqueo, hora, escritorio de aplicaciones y navegación entre pantallas.
+- Catálogo inicial de tres modelos ficticios: básico, intermedio y premium; cada uno define tamaño de pantalla, diseño exterior, memoria, almacenamiento y batería.
+- Drak Market permite comprar teléfonos nuevos con efectivo o saldo bancario y guardar la propiedad en SQLite.
+- El jugador puede activar dispositivos adquiridos sin borrar contactos, saldo ni progreso.
+- La batería se consume según la eficiencia del modelo; el estado de energía sigue siendo autoritativo en el servidor.
+- Drak Apps instala y elimina aplicaciones compatibles. El sistema protege las aplicaciones esenciales, reserva almacenamiento y calcula el tiempo de descarga según las mediciones provinciales de Internet.
+- Mercado de segunda mano entre jugadores: publicar modelos que no estén activos, retirar publicaciones, comprar con banco o efectivo y transferir la propiedad en una transacción atómica.
+- Aplicación Llamadas: llamadas entrantes y salientes, aceptación/rechazo, llamadas perdidas, finalización e historial. Las llamadas requieren que ambos ciudadanos estén conectados y tengan teléfono, batería y cobertura.
+- Aplicación SMS independiente de TropiChat: mensajes de hasta 320 caracteres, cola de envío, demora según calidad/latencia provincial, entrega cuando el teléfono receptor está disponible y estado de lectura.
+- Las aplicaciones telefónicas muestran la disponibilidad y calidad de la red móvil; la conectividad no se confunde con la batería.
+- Cargador doméstico inicial disponible en la vivienda de Centro Habana. Carga provisional: +5 puntos por minuto apagado y +3 con el teléfono encendido; se desconecta al salir de la vivienda, viajar, producirse un apagón o alcanzar el 100 %.
 
-**Pendiente:** guardar una batería independiente por cada terminal cuando el jugador conserve varios, puntos públicos de carga, respaldo energético, instalación/desinstalación de aplicaciones, llamadas reales, SMS independientes y notificaciones push.
+**Pendiente:** batería independiente y desgaste por cada terminal conservado, teléfonos públicos/puntos de carga, respaldo energético, notificaciones push fuera del juego, SMS con teléfono apagado, transmisión de voz/WebRTC (las llamadas actuales son señalización y estados de llamada simulados) y pruebas completas de concurrencia y experiencia de llamada.
+
 
 ### Electricidad y red móvil — etapa 4, parcial
 - Estado persistente de electricidad y red móvil por localidad.
@@ -81,7 +82,7 @@ La aplicación tiene:
 - Panel de inicio con ubicación, dispositivo, servidor, electricidad y red móvil.
 - Navegación principal: Inicio, Teléfono, Chat, Mapa, Transporte, Mercado, Empleo, Empresas, Economía y Perfil.
 - Teléfono CS OS con iconos SVG propios, fondos ilustrados y cuadrícula adaptada a pantallas táctiles.
-- Teléfono virtual con bloqueo ilustrado, inicio de cuatro columnas, Ajustes, batería, cargador, catálogo de modelos compatibles y acceso a Drak Market para comprar o activar dispositivos.
+- Teléfono virtual con bloqueo ilustrado, inicio de cuatro columnas, Ajustes, batería, catálogo de modelos, Drak Apps, Llamadas, SMS, mercado de teléfonos nuevos y segunda mano.
 - Explorador de regiones/provincias, selección de localidades y estado del viaje.
 - Panel de presencia de ciudadanos por localidad.
 - Mercado local con búsqueda, filtros por tienda, existencias compartidas y recibos.
@@ -105,7 +106,15 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Si el destinatario no está conectado o no tiene red, el mensaje se conserva como enviado y puede recuperarse cuando vuelva a conectarse.
 - Los iconos Contactos y Mensajes dentro del teléfono abren el módulo de comunicaciones.
 
-**Límites actuales:** no hay llamadas reales, SMS independientes, conversaciones grupales, notificaciones push ni WebSocket. La actualización del chat utiliza solicitudes HTTP periódicas; todavía no es mensajería en tiempo real de baja latencia. La adición de contactos es inmediata y no tiene aún un flujo de invitación/aceptación.
+**Límites actuales:** TropiChat continúa utilizando solicitudes HTTP periódicas y no tiene WebSocket ni notificaciones push. Las llamadas del teléfono usan sondeo del servidor y requieren que ambos ciudadanos mantengan presencia activa. Los SMS tienen su propio buzón persistente, separado de TropiChat; su entrega se procesa cuando se consulta la conectividad de los dispositivos.
+
+### Comunicaciones telefónicas — primera versión conectada
+- Llamadas y SMS tienen tablas persistentes independientes de player_messages.
+- Las llamadas registran dirección, estado de timbrado, aceptación, duración, motivo de finalización e indicador de calidad provincial.
+- Las llamadas entrantes expiran si nadie responde; los intentos sin cobertura o con el teléfono no disponible quedan registrados como perdidos.
+- Los SMS guardan identificador idempotente, cola, tiempo estimado de envío, entrega y lectura.
+- La calidad provincial y la latencia modifican el tiempo de entrega de SMS; la velocidad de descarga provincial modifica el tiempo de instalación de aplicaciones.
+- Las aplicaciones muestran contadores de llamadas perdidas/entrantes y SMS no leídos cuando se abre el teléfono.
 
 ### Aplicaciones sociales del teléfono — etapa 5, primera versión
 

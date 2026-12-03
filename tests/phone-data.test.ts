@@ -35,3 +35,55 @@ test("higher tiers unlock more apps and improve battery efficiency", () => {
   assert.ok(basic.priceCents < intermediate.priceCents);
   assert.ok(intermediate.priceCents < premium.priceCents);
 });
+
+
+import {
+  PHONE_APPLICATIONS,
+  calculatePhoneAppDownloadMs,
+  calculatePhoneSmsDelayMs,
+  getPhoneCallQualityLabel,
+  MAX_PHONE_USED_PRICE_CENTS,
+  findPhoneApplication
+} from "../src/phone-data.js";
+
+test("phone application catalogue uses unique IDs and marks core applications as protected", () => {
+  const ids = PHONE_APPLICATIONS.map((app) => app.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(PHONE_APPLICATIONS.filter((app) => app.system).length >= 5);
+  assert.equal(PHONE_APPLICATIONS.find((app) => app.id === "sms")?.system, true);
+  assert.equal(PHONE_APPLICATIONS.find((app) => app.id === "messages")?.system, false);
+});
+
+test("app downloads take longer on a slower and weaker provincial connection", () => {
+  const fast = calculatePhoneAppDownloadMs(45, 40, 85);
+  const slow = calculatePhoneAppDownloadMs(45, 1, 20);
+  assert.ok(fast < slow);
+  assert.ok(fast >= 3000);
+  assert.ok(slow <= 180000);
+});
+
+test("SMS delivery delay increases as network quality falls", () => {
+  const good = calculatePhoneSmsDelayMs(90, 40, 13);
+  const weak = calculatePhoneSmsDelayMs(15, 650, 13);
+  assert.ok(good < weak);
+  assert.ok(weak <= 60000);
+});
+
+test("call quality labels describe measured provincial connectivity", () => {
+  assert.equal(getPhoneCallQualityLabel(90), "Excelente");
+  assert.equal(getPhoneCallQualityLabel(62), "Buena");
+  assert.equal(getPhoneCallQualityLabel(42), "Entrecortada");
+  assert.equal(getPhoneCallQualityLabel(12), "Muy inestable");
+  assert.equal(getPhoneCallQualityLabel(null), "Sin medición");
+  assert.equal(MAX_PHONE_USED_PRICE_CENTS, 5_000_000);
+});
+
+test("every advertised phone capability exists in the application catalogue", () => {
+  for (const model of PHONE_MODELS) {
+    for (const appName of model.apps) {
+      assert.ok(findPhoneApplication(model.apps.includes(appName)
+        ? PHONE_APPLICATIONS.find((app) => app.name === appName)?.id || ""
+        : "")?.name === appName, model.id + " missing " + appName);
+    }
+  }
+});

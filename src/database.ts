@@ -77,6 +77,84 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_phone_model_purchases_character
     ON player_phone_model_purchases(character_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS player_phone_installed_apps (
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    model_id TEXT NOT NULL,
+    app_id TEXT NOT NULL,
+    installed_at TEXT NOT NULL,
+    download_ready_at TEXT NOT NULL,
+    PRIMARY KEY (character_id, model_id, app_id)
+  );
+  CREATE TABLE IF NOT EXISTS player_phone_calls (
+    id TEXT PRIMARY KEY,
+    caller_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    recipient_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('ringing','active','declined','missed','cancelled','ended')),
+    started_at TEXT NOT NULL,
+    ring_expires_at TEXT NOT NULL,
+    answered_at TEXT,
+    ended_at TEXT,
+    last_activity_at TEXT NOT NULL,
+    quality_score INTEGER,
+    end_reason TEXT NOT NULL DEFAULT '',
+    CHECK (caller_character_id <> recipient_character_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_phone_calls_caller
+    ON player_phone_calls(caller_character_id, started_at);
+  CREATE INDEX IF NOT EXISTS idx_phone_calls_recipient
+    ON player_phone_calls(recipient_character_id, started_at);
+  CREATE INDEX IF NOT EXISTS idx_phone_calls_active
+    ON player_phone_calls(status, ring_expires_at, last_activity_at);
+
+  CREATE TABLE IF NOT EXISTS player_phone_sms (
+    id TEXT PRIMARY KEY,
+    client_message_id TEXT NOT NULL,
+    sender_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    recipient_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 320),
+    sent_at TEXT NOT NULL,
+    send_status TEXT NOT NULL DEFAULT 'queued' CHECK (send_status IN ('queued','sending','sent')),
+    send_after TEXT,
+    send_delay_ms INTEGER NOT NULL DEFAULT 0 CHECK (send_delay_ms >= 0),
+    delivered_at TEXT,
+    read_at TEXT,
+    CHECK (sender_character_id <> recipient_character_id),
+    UNIQUE (sender_character_id, client_message_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_phone_sms_conversation
+    ON player_phone_sms(sender_character_id, recipient_character_id, sent_at);
+  CREATE INDEX IF NOT EXISTS idx_phone_sms_inbox
+    ON player_phone_sms(recipient_character_id, delivered_at, read_at, sent_at);
+  CREATE INDEX IF NOT EXISTS idx_phone_sms_outbox
+    ON player_phone_sms(sender_character_id, send_status, send_after);
+
+  CREATE TABLE IF NOT EXISTS player_phone_used_listings (
+    id TEXT PRIMARY KEY,
+    seller_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    model_id TEXT NOT NULL,
+    price_cents INTEGER NOT NULL CHECK (price_cents BETWEEN 100 AND 5000000),
+    status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','sold','cancelled')),
+    created_at TEXT NOT NULL,
+    sold_at TEXT,
+    buyer_character_id TEXT REFERENCES characters(id) ON DELETE SET NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_phone_used_market_active
+    ON player_phone_used_listings(status, created_at);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_phone_used_active_owner_model
+    ON player_phone_used_listings(seller_character_id, model_id) WHERE status = 'active';
+
+  CREATE TABLE IF NOT EXISTS player_phone_used_transactions (
+    id TEXT PRIMARY KEY,
+    listing_id TEXT NOT NULL UNIQUE REFERENCES player_phone_used_listings(id),
+    idempotency_key TEXT NOT NULL UNIQUE,
+    buyer_character_id TEXT NOT NULL REFERENCES characters(id),
+    seller_character_id TEXT NOT NULL REFERENCES characters(id),
+    model_id TEXT NOT NULL,
+    payment_method TEXT NOT NULL CHECK (payment_method IN ('bank','cash')),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    created_at TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS player_travel (
     character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     origin_province_id TEXT NOT NULL,

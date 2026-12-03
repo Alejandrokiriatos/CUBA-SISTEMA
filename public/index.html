@@ -202,6 +202,11 @@
                 <section class="device-home hidden" id="phone-home-screen">
                   <div class="device-greeting"><span>CD OS · EDICIÓN CARIBE</span><strong>¡Hola, <span id="device-owner">Ciudadano</span>! 👋</strong><small>Tu barrio está conectado</small></div>
                   <div class="device-app-grid">
+                    <button type="button" class="device-app" data-phone-app="calls"><span class="app-icon app-call">📞</span><span class="app-unread-badge hidden" id="phone-calls-badge">0</span><strong>Llamadas</strong><small>Entrantes y salientes</small></button>
+                    <button type="button" class="device-app" data-phone-app="sms"><span class="app-icon app-sms">✉️</span><span class="app-unread-badge hidden" id="phone-sms-badge">0</span><strong>SMS</strong><small>Mensajes de texto</small></button>
+                    <button type="button" class="device-app" data-phone-app="store"><span class="app-icon app-store">▦</span><strong>Drak Apps</strong><small>Tienda de aplicaciones</small></button>
+                    <button type="button" class="device-app" data-phone-app="maps"><span class="app-icon app-maps">🗺️</span><strong>Mapas</strong><small>Provincias y destinos</small></button>
+                    <button type="button" class="device-app" data-phone-app="browser"><span class="app-icon app-browser">🌐</span><strong>Navegador</strong><small>Portal del país</small></button>
                     <button type="button" class="device-app" data-phone-app="mibarrio"><span class="app-icon app-social"><img src="/images/app-mibarrio.svg" alt=""></span><strong>MiBarrio</strong><small>Red de amigos</small></button>
                     <button type="button" class="device-app" data-phone-app="contacts"><span class="app-icon app-contacts"><img src="/images/app-agenda.svg" alt=""></span><strong>Agenda</strong><small>Tus contactos</small></button>
                     <button type="button" class="device-app" data-phone-app="messages"><span class="app-icon app-messages"><img src="/images/app-tropichat.svg" alt=""></span><span class="app-unread-badge hidden" id="phone-unread-badge">0</span><strong>TropiChat</strong><small>Mensajes privados</small></button>
@@ -249,6 +254,19 @@
                 <p class="phone-market-wallet" id="phone-market-wallet">Consultando tus saldos...</p>
                 <div id="phone-market-list" class="phone-market-list"></div>
                 <p class="phone-market-feedback" id="phone-market-feedback" role="status" aria-live="polite"></p>
+              </div>
+              <div class="detail-card phone-used-market-card">
+                <p class="eyebrow">DRAK MARKET · SEGUNDA MANO</p>
+                <h3>Teléfonos de otros ciudadanos</h3>
+                <p class="muted">Compra dispositivos usados o vende modelos que ya no utilizas. No puedes publicar el teléfono que tienes activo.</p>
+                <div class="phone-used-publish">
+                  <select id="phone-used-model-select" class="phone-system-select" aria-label="Teléfono para vender">
+                    <option value="">Elige un teléfono de tu colección</option>
+                  </select>
+                  <input id="phone-used-price" type="number" min="1" step="0.01" placeholder="Precio en CUP" aria-label="Precio en CUP">
+                  <button id="phone-used-publish" class="phone-market-button" type="button">Publicar teléfono</button>
+                </div>
+                <div id="phone-used-market-list" class="phone-market-list"></div>
               </div>
               <p class="system-note compact"><span class="note-dot"></span> La batería se guarda en el servidor y continúa consumiéndose aunque cierres esta página.</p>
             </aside>

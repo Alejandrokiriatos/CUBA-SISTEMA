@@ -1259,3 +1259,64 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
   .phone-market-actions { display:grid; grid-template-columns:1fr 1fr; }
   .phone-market-button { width:100%; }
 }
+
+
+/* Llamadas, SMS, tienda de aplicaciones y mercado de teléfonos usados. */
+.app-call { background:linear-gradient(145deg,#75d79e,#18845d)!important; color:#103a29!important; }
+.app-sms { background:linear-gradient(145deg,#a5d7ff,#4387c8)!important; color:#16395c!important; }
+.app-store { background:linear-gradient(145deg,#f3d37d,#dc8c50)!important; color:#54321d!important; }
+.phone-system-section-title { display:grid; gap:3px; margin:7px 0 4px; }
+.phone-system-section-title strong { color:#263e66; font-size:12px; }
+.phone-system-section-title small,.phone-network-note,.phone-system-empty { color:#647a91; font-size:9px; line-height:1.5; }
+.phone-network-note { padding:8px 9px; border:1px solid #d8e5ec; border-radius:10px; background:#edf5fa; }
+.phone-system-select {
+  width:100%; min-height:36px; padding:7px 9px; border:1px solid #cbdce5;
+  border-radius:10px; background:#fff; color:#304b67; font-size:10px;
+}
+.phone-call-dialer,.phone-call-active-card,.phone-call-incoming-card,.phone-app-store-row,.phone-used-listing {
+  display:grid; gap:7px; padding:10px; border:1px solid #d7e2e8; border-radius:12px; background:#fff;
+}
+.phone-call-active-card { background:#e9f7f1; }
+.phone-call-incoming-card { background:#fff4e5; }
+.phone-call-active-card strong,.phone-call-incoming-card strong,.phone-app-store-row strong,.phone-used-listing strong { color:#294463; font-size:11px; }
+.phone-call-active-card p,.phone-app-store-row small,.phone-used-listing small { margin:0; color:#61788f; font-size:9px; line-height:1.5; }
+.phone-system-action {
+  min-height:31px; padding:7px 10px; border:1px solid #c4d4dc; border-radius:9px;
+  background:#e4eef4; color:#35546f; font-size:9px; font-weight:850; cursor:pointer;
+}
+.phone-system-action.success { border-color:#b2ddc7; background:#dff4e8; color:#206b4b; }
+.phone-system-action.danger { border-color:#f0c7bf; background:#fff0ed; color:#a2473c; }
+.phone-system-action:disabled { opacity:.55; cursor:not-allowed; }
+.phone-call-history-row { display:grid; gap:3px; padding:8px 4px; border-bottom:1px solid #e1e8ec; }
+.phone-call-history-row strong { color:#314b6a; font-size:10px; }
+.phone-call-history-row small { color:#71849a; font-size:8px; }
+.phone-system-feedback { color:#657b91; font-size:9px; }
+.phone-system-feedback.error { color:#b14b42; }
+.phone-sms-thread { display:grid; gap:8px; min-height:120px; }
+.phone-sms-messages { display:grid; gap:7px; max-height:250px; overflow:auto; }
+.phone-sms-bubble {
+  max-width:88%; display:grid; gap:4px; padding:9px 10px; border-radius:12px;
+  font-size:10px; line-height:1.5;
+}
+.phone-sms-bubble p { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.phone-sms-bubble small { font-size:8px; opacity:.75; }
+.phone-sms-bubble.incoming { justify-self:start; background:#edf3f7; color:#35536f; }
+.phone-sms-bubble.outgoing { justify-self:end; background:#dff2e8; color:#245c48; }
+.phone-sms-form { display:grid; gap:7px; }
+.phone-sms-form textarea {
+  width:100%; min-height:58px; padding:9px; border:1px solid #cbdce5;
+  border-radius:10px; color:#304b67; background:#fff; font-size:10px; resize:vertical;
+}
+.phone-app-store-row { grid-template-columns:1fr; }
+.phone-used-publish { display:grid; gap:7px; margin:8px 0 12px; }
+.phone-used-publish input {
+  width:100%; min-height:36px; padding:7px 9px; border:1px solid #cbdce5;
+  border-radius:10px; background:#fff; color:#304b67; font-size:10px;
+}
+.phone-used-listing { margin:7px 0; }
+.phone-used-listing b { color:#9b6d31; font-size:11px; }
+.phone-used-listing .phone-system-select { margin-top:3px; }
+@media(max-width:520px) { .phone-system-action { min-height:36px; } .phone-sms-messages { max-height:210px; } }
+
+.app-maps { background:linear-gradient(145deg,#b7e0a2,#5a9e6d)!important; color:#214a30!important; }
+.app-browser { background:linear-gradient(145deg,#a8d5f8,#587cbf)!important; color:#203a65!important; }
