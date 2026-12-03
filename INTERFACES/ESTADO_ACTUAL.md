@@ -223,6 +223,7 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - El cierre suma el fondo inicial y las ventas en efectivo, recibe el efectivo contado y calcula la diferencia de arqueo.
 - Al cerrar, el efectivo contado se devuelve a la caja empresarial en la misma transacción que marca el turno como cerrado.
 - Aperturas y cierres son persistentes; la apertura es idempotente y repetir el cierre con la misma cifra no vuelve a acreditar dinero.
+- La consulta empresarial devuelve los cinco últimos turnos del empleado, con fondo, ventas en efectivo, importe esperado, efectivo contado y diferencia.
 - Un empleado no puede ser retirado ni degradado a trabajador mientras tenga un turno de caja abierto.
 - El terminal POS muestra el importe total antes de cobrar y permite seleccionar cliente, producto, cantidad y método de pago.
 - El cajero puede consultar sus propias ventas recientes; el propietario ve el libro completo de la empresa.
@@ -230,7 +231,7 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Los integrantes de una empresa no pueden comprar existencias de su propio negocio.
 - Propietario y encargado pueden administrar el stock y el catálogo; el cajero puede procesar ventas desde el POS y el trabajador no puede modificar inventario ni cobrar ventas.
 
-**Límites actuales:** el catálogo solo admite objetos predefinidos del juego; no hay creación libre de artículos, proveedores NPC, compras mayoristas, pedidos, entregas, impuestos, comisiones, sucursales, nóminas privadas ni comprobante fiscal. El arqueo compara efectivo declarado con el esperado, registra diferencias pero todavía no inicia una investigación automática ni sanciones. El trabajador no puede cobrar y los permisos manager/cashier siguen acotados.
+**Límites actuales:** el catálogo solo admite objetos predefinidos del juego; no hay creación libre de artículos, proveedores NPC, compras mayoristas, pedidos, entregas, impuestos, comisiones, sucursales, nóminas privadas ni comprobante fiscal. El arqueo compara efectivo declarado con el esperado y conserva las últimas cinco sesiones visibles al empleado; todavía no inicia una investigación automática, sanciones ni informes globales exportables. El trabajador no puede cobrar y los permisos manager/cashier siguen acotados.
 
 ## Rediseño visual de la interfaz — diciembre de 2026
 
