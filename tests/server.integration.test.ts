@@ -69,6 +69,24 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const initialLocation = await request("GET", "/api/world/location", alice.cookie);
   assert.equal(initialLocation.json().locality.id, "centro-habana");
 
+  const initialHousing = await request("GET", "/api/housing", alice.cookie);
+  assert.equal(initialHousing.statusCode, 200, initialHousing.body);
+  assert.equal(initialHousing.json().residence.localityId, "centro-habana");
+  assert.equal(initialHousing.json().homeIsCurrentLocation, true);
+  const housingAddressUpdate = await request("PATCH", "/api/housing/residence", alice.cookie, {
+    neighborhood: "Cayo Hueso",
+    streetName: "San Rafael",
+    streetNumber: "214",
+    buildingName: "Edificio 8",
+    apartment: "3B",
+    dwellingType: "apartment"
+  });
+  assert.equal(housingAddressUpdate.statusCode, 200, housingAddressUpdate.body);
+  assert.equal(housingAddressUpdate.json().moved, false);
+  const housingAddressSaved = await request("GET", "/api/housing", alice.cookie);
+  assert.equal(housingAddressSaved.json().residence.neighborhood, "Cayo Hueso");
+  assert.equal(housingAddressSaved.json().residence.address, "San Rafael, 214, Edificio 8, Apto. 3B");
+
   const sameLocality = await request("GET", "/api/presence/locality", alice.cookie);
   assert.equal(sameLocality.statusCode, 200);
   assert.equal(sameLocality.json().onlineCount, 2);
@@ -1532,6 +1550,31 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const arrivalHeartbeat = await request("POST", "/api/presence/heartbeat", alice.cookie);
   assert.equal(arrivalHeartbeat.statusCode, 200);
   assert.equal(arrivalHeartbeat.json().scope, "locality");
+
+  const moveWithoutConfirmation = await request("PATCH", "/api/housing/residence", alice.cookie, {
+    neighborhood: "Vedado",
+    streetName: "Calle 23",
+    streetNumber: "120",
+    buildingName: "Residencial 23",
+    apartment: "5A",
+    dwellingType: "apartment"
+  });
+  assert.equal(moveWithoutConfirmation.statusCode, 409);
+  const moveToVedado = await request("PATCH", "/api/housing/residence", alice.cookie, {
+    neighborhood: "Vedado",
+    streetName: "Calle 23",
+    streetNumber: "120",
+    buildingName: "Residencial 23",
+    apartment: "5A",
+    dwellingType: "apartment",
+    moveResidence: true
+  });
+  assert.equal(moveToVedado.statusCode, 200, moveToVedado.body);
+  assert.equal(moveToVedado.json().moved, true);
+  const housingAfterMove = await request("GET", "/api/housing", alice.cookie);
+  assert.equal(housingAfterMove.json().residence.localityId, "vedado");
+  assert.equal(housingAfterMove.json().homeIsCurrentLocation, true);
+  assert.equal(housingAfterMove.json().history.length, 1);
 
   const aliceReadsAfterArrival = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
   assert.equal(aliceReadsAfterArrival.statusCode, 200, aliceReadsAfterArrival.body);
