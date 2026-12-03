@@ -917,17 +917,25 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
       updatedAt: grid.updated_at,
       notes: grid.notes
     } : null,
-    circuits: circuits.map((circuit) => ({
-      localityId: circuit.locality_id,
-      localityName: province.localities.find((locality) => locality.id === circuit.locality_id)?.name ?? circuit.locality_id,
-      circuitCode: circuit.circuit_code,
-      mode: circuit.mode,
-      priority: circuit.priority,
-      demandKw: circuit.demand_kw,
-      backupPowerKw: circuit.backup_power_kw,
-      rotationOffsetMinutes: circuit.rotation_offset_minutes,
-      enabled: Boolean(circuit.is_enabled)
-    })),
+    circuits: circuits.map((circuit) => {
+      const snapshot = getPowerGridSnapshot(provinceId, circuit.locality_id);
+      return {
+        localityId: circuit.locality_id,
+        localityName: province.localities.find((locality) => locality.id === circuit.locality_id)?.name ?? circuit.locality_id,
+        circuitCode: circuit.circuit_code,
+        mode: circuit.mode,
+        priority: circuit.priority,
+        demandKw: circuit.demand_kw,
+        backupPowerKw: circuit.backup_power_kw,
+        rotationOffsetMinutes: circuit.rotation_offset_minutes,
+        enabled: Boolean(circuit.is_enabled),
+        electricityAvailable: snapshot.electricityAvailable,
+        supplyPercent: snapshot.supplyPercent,
+        scheduledOutage: snapshot.scheduledOutage,
+        outageReason: snapshot.outageReason,
+        estimatedNextChangeAt: snapshot.estimatedNextChangeAt
+      };
+    }),
     generationUnits: units.map((unit) => ({
       id: unit.id,
       code: unit.unit_code,
