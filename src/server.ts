@@ -1215,9 +1215,8 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
       * (unit.fuel_percent / 100) * (unit.condition_percent / 100);
   }, 0);
   const configured = Boolean(grid || circuit || units.length);
-  const mode = circuit && circuit.mode !== "inherit"
-    ? circuit.mode
-    : grid?.default_mode ?? "manual";
+  const mode = !circuit ? "manual"
+    : circuit.mode !== "inherit" ? circuit.mode : grid?.default_mode ?? "manual";
   const availableGenerationKw = units.length ? generatorOutputKw : (grid?.available_generation_kw ?? 0);
   const provinceDemandKw = grid?.total_demand_kw ?? 0;
 
