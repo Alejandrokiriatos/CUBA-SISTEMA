@@ -217,6 +217,10 @@ test("two accounts share server-managed presence, travel and phone charging rule
 
   const block = await request("POST", "/api/blocks/" + bob.session.character.id, alice.cookie);
   assert.equal(block.statusCode, 200, block.body);
+  const blockedMiBarrioRequest = await request("POST", "/api/social/friends", alice.cookie, {
+    friendCharacterId: bob.session.character.id
+  });
+  assert.equal(blockedMiBarrioRequest.statusCode, 403);
   const aliceContactsAfterBlock = await request("GET", "/api/contacts", alice.cookie);
   assert.equal(aliceContactsAfterBlock.json().contacts[0].blockedByYou, true);
   const bobContactsAfterBlock = await request("GET", "/api/contacts", bob.cookie);
