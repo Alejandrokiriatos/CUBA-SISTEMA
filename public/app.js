@@ -493,6 +493,92 @@ async function loadPowerGrid() {
       ? source.name + ". " + (latest?.sourceNote || "") + " " + source.caveat
       : "No hay una observación nacional de referencia cargada.";
 
+    const provincial = data.provincialReference || {};
+    const records = provincial.records || [];
+    const latestProvince = records[0];
+    $("#provincial-power-title").textContent = "Reporte de " + (provincial.provinceName || data.location?.provinceName || "tu provincia");
+    const provincialDate = latestProvince?.date || "Sin registros";
+    $("#provincial-power-date").textContent = provincialDate + (latestProvince ? " · parte hasta 15:00" : "");
+    const formatOptionalMw = (value) => value === null || value === undefined ? "No informado" : formatMw(value);
+    if (latestProvince) {
+      $("#provincial-power-max-outage").textContent = formatOptionalMw(latestProvince.maxOutageMw);
+      $("#provincial-power-max-time").textContent = latestProvince.maxOutageTime
+        ? "Hora " + latestProvince.maxOutageTime : "Día anterior al reporte";
+      if (latestProvince.latestServedMw !== null && latestProvince.latestServedMw !== undefined) {
+        $("#provincial-power-latest-label").textContent = "Demanda atendida · último dato";
+        $("#provincial-power-latest").textContent = formatMw(latestProvince.latestServedMw);
+        $("#provincial-power-latest-time").textContent = latestProvince.latestServedTime || "Hora no informada";
+      } else {
+        $("#provincial-power-latest-label").textContent = "Afectación · último dato";
+        $("#provincial-power-latest").textContent = formatOptionalMw(latestProvince.latestOutageMw);
+        $("#provincial-power-latest-time").textContent = latestProvince.latestOutageTime || "Hora no informada";
+      }
+      const low = latestProvince.serviceHoursMin;
+      const high = latestProvince.serviceHoursMax;
+      $("#provincial-power-service-hours").textContent =
+        low !== null && low !== undefined && high !== null && high !== undefined
+          ? low === high ? low + " h" : low + "–" + high + " h"
+          : "No informado";
+      $("#provincial-power-circuits").textContent =
+        latestProvince.circuitsAffected === null || latestProvince.circuitsAffected === undefined
+          ? "No informado" : String(latestProvince.circuitsAffected);
+    } else {
+      $("#provincial-power-max-outage").textContent = "Sin datos";
+      $("#provincial-power-max-time").textContent = "";
+      $("#provincial-power-latest-label").textContent = "Último dato publicado";
+      $("#provincial-power-latest").textContent = "Sin datos";
+      $("#provincial-power-latest-time").textContent = "";
+      $("#provincial-power-service-hours").textContent = "Sin datos";
+      $("#provincial-power-circuits").textContent = "Sin datos";
+    }
+
+    const highlights = $("#provincial-power-highlights");
+    highlights.replaceChildren();
+    if (latestProvince?.highlights?.length) {
+      for (const highlight of latestProvince.highlights) {
+        const item = document.createElement("p");
+        item.className = "provincial-power-highlight";
+        item.textContent = highlight;
+        highlights.append(item);
+      }
+    } else {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = latestProvince
+        ? "La empresa eléctrica no publicó incidencias textuales en este parte."
+        : "No hay reportes accesibles para esta provincia. Pinar del Río y Guantánamo no tienen canal público legible en la fuente.";
+      highlights.append(empty);
+    }
+
+    const provincialHistory = $("#provincial-power-history");
+    provincialHistory.replaceChildren();
+    for (const record of records) {
+      const row = document.createElement("article");
+      row.className = "provincial-power-history-row";
+      const date = document.createElement("strong");
+      date.textContent = record.date;
+      const detail = document.createElement("small");
+      const values = [];
+      if (record.maxOutageMw !== null && record.maxOutageMw !== undefined) values.push("Máxima afectación " + formatMw(record.maxOutageMw));
+      if (record.latestOutageMw !== null && record.latestOutageMw !== undefined) values.push("Última afectación " + formatMw(record.latestOutageMw));
+      if (record.latestServedMw !== null && record.latestServedMw !== undefined) values.push("Demanda atendida " + formatMw(record.latestServedMw));
+      if (record.serviceHoursMin !== null && record.serviceHoursMin !== undefined) {
+        values.push("Servicio " + record.serviceHoursMin
+          + (record.serviceHoursMax !== null && record.serviceHoursMax !== undefined && record.serviceHoursMax !== record.serviceHoursMin
+            ? "–" + record.serviceHoursMax : "") + " h");
+      }
+      detail.textContent = values.length ? values.join(" · ") : "La empresa no informó cifras para este día.";
+      row.append(date, detail);
+      provincialHistory.append(row);
+    }
+    const provincialSource = latestProvince?.source || "Empresas eléctricas provinciales";
+    const provincialCaveat = provincial.source?.caveat || "";
+    const sourceLinks = latestProvince?.sourcePosts || [];
+    const sourceLinkText = sourceLinks.length ? " Publicaciones originales: " + sourceLinks.length + "." : "";
+    $("#provincial-power-source").textContent = provincial.coverageAvailable
+      ? provincialSource + " · Datos recibidos " + latestProvince.feedUpdatedAt + ". " + provincialCaveat + sourceLinkText
+      : "Sin reporte disponible para este territorio. " + provincialCaveat;
+
     const units = $("#power-grid-units");
     units.replaceChildren();
     if (!power.generationUnits?.length) {
