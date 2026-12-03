@@ -27,6 +27,7 @@ let phoneUnlocked = false;
 let activePhoneApp = null;
 let lastArrivalNotice = "";
 let lastKnownLocation = "";
+let notificationState = null;
 
 const landing = $("#landing");
 const gamePanel = $("#game-panel");
@@ -76,8 +77,115 @@ async function checkServer() {
   }
 }
 
+function updateNotificationBadges(unreadCount) {
+  const count = Math.max(0, Number(unreadCount) || 0);
+  const mainBadge = $("#notification-unread-badge");
+  const moreBadge = $("#more-notification-badge");
+  [mainBadge, moreBadge].forEach((badge) => {
+    if (!badge) return;
+    badge.textContent = count > 99 ? "99+" : String(count);
+    badge.classList.toggle("hidden", count === 0);
+  });
+}
+
+async function loadNotifications() {
+  const list = $("#notifications-list");
+  try {
+    const data = await api("/api/notifications");
+    notificationState = data;
+    updateNotificationBadges(data.unreadCount);
+    $("#notifications-summary").textContent =
+      data.unreadCount + " sin leer · " + data.notifications.length + " guardados";
+    if (!list) return data;
+    list.replaceChildren();
+
+    if (!data.notifications.length) {
+      const empty = document.createElement("p");
+      empty.className = "notifications-empty";
+      empty.textContent = "Todavía no tienes avisos. Aquí aparecerán los cambios importantes de tu localidad.";
+      list.append(empty);
+      return data;
+    }
+
+    data.notifications.forEach((notification) => {
+      const card = document.createElement("article");
+      card.className = "notification-card" + (notification.readAt ? " is-read" : " is-unread");
+
+      const icon = document.createElement("span");
+      icon.className = "notification-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = notification.category === "electricity" ? "⚡" : "📡";
+
+      const content = document.createElement("div");
+      content.className = "notification-content";
+      const heading = document.createElement("div");
+      heading.className = "notification-heading";
+      const title = document.createElement("strong");
+      title.textContent = notification.title;
+      heading.append(title);
+      if (!notification.readAt) {
+        const unread = document.createElement("span");
+        unread.className = "notification-new";
+        unread.textContent = "NUEVO";
+        heading.append(unread);
+      }
+      const body = document.createElement("p");
+      body.textContent = notification.body;
+      const meta = document.createElement("div");
+      meta.className = "notification-meta";
+      const time = document.createElement("time");
+      time.dateTime = notification.createdAt;
+      time.textContent = formatWorldEventDate(notification.createdAt);
+      meta.append(time);
+      content.append(heading, body, meta);
+      card.append(icon, content);
+
+      if (!notification.readAt) {
+        const readButton = document.createElement("button");
+        readButton.type = "button";
+        readButton.className = "notification-read-button";
+        readButton.textContent = "Leído";
+        readButton.setAttribute("aria-label", "Marcar como leído: " + notification.title);
+        readButton.addEventListener("click", () => markNotificationRead(notification.id));
+        card.append(readButton);
+      }
+      list.append(card);
+    });
+    return data;
+  } catch (error) {
+    updateNotificationBadges(0);
+    $("#notifications-summary").textContent = "No se pudo consultar la bandeja";
+    if (list) {
+      list.replaceChildren();
+      const empty = document.createElement("p");
+      empty.className = "notifications-empty";
+      empty.textContent = error.message || "Los avisos no están disponibles.";
+      list.append(empty);
+    }
+    return null;
+  }
+}
+
+async function markNotificationRead(notificationId) {
+  try {
+    await api("/api/notifications/" + encodeURIComponent(notificationId) + "/read", { method: "POST" });
+    await loadNotifications();
+  } catch (error) {
+    $("#notifications-summary").textContent = error.message;
+  }
+}
+
+$("#notifications-read-all")?.addEventListener("click", async () => {
+  try {
+    await api("/api/notifications/read-all", { method: "POST" });
+    await loadNotifications();
+  } catch (error) {
+    $("#notifications-summary").textContent = error.message;
+  }
+});
+
 function setScreen(name) {
-  const available = ["home", "phone", "map", "transport", "jobs", "chat", "market", "businesses", "inventory", "profile", "more"];
+  const available = ["home", "phone", "map", "transport", "jobs", "chat", "market", "businesses", "inventory", "profile", "more", "notifications"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
 $$(".nav-button[data-screen]").forEach((button) => {
@@ -88,6 +196,7 @@ $$(".nav-button[data-screen]").forEach((button) => {
   });
   if (name === "transport") loadFleetPanel();
   if (name === "chat") loadContacts();
+  if (name === "notifications") loadNotifications();
   if (name === "market") loadMarket();
   if (name === "jobs") loadJobs();
   if (name === "businesses") {
@@ -124,7 +233,7 @@ async function enterGame(session) {
   const requestedScreen = new URLSearchParams(window.location.search).get("screen");
   setScreen(requestedScreen || "home");
   updateCitizen(session);
-  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadWorldEvents(), loadContacts(), loadEconomy(), loadInventory(), loadJobs(), loadBusinesses()]);
+  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadWorldEvents(), loadNotifications(), loadContacts(), loadEconomy(), loadInventory(), loadJobs(), loadBusinesses()]);
   if (requestedScreen === "transport") await loadFleetPanel();
 }
 
@@ -3555,6 +3664,7 @@ setInterval(() => {
     syncPresence();
     loadServices();
     loadWorldEvents();
+    loadNotifications();
     loadContacts();
   }
 }, 15_000);
@@ -3564,6 +3674,7 @@ document.addEventListener("visibilitychange", () => {
     syncPresence();
     loadServices();
     loadWorldEvents();
+    loadNotifications();
   }
 });
 
