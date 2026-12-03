@@ -197,6 +197,84 @@ app.get("/api/world/services", async (request, reply) => {
   };
 });
 
+app.get("/api/world/events", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character)
+    return reply.code(401).send({ error: "Inicia sesión para continuar." });
+
+  const travel = refreshTravel(session.character.id);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const { findLocality } = await import("./world-data.js");
+  const place = findLocality(character.province_id, character.locality_id);
+  if (!place) return reply.code(500).send({ error: "No se pudo identificar la localidad." });
+
+  const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+  const inTransit = travel.status === "in_transit";
+  const recentCutoff = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
+  const rows = inTransit ? [] : db.prepare(`SELECT id, service_type, title, description,
+      required_work, completed_work, status, created_at, resolved_at
+    FROM locality_service_incidents
+    WHERE province_id = ? AND locality_id = ?
+      AND (status = 'open' OR (status = 'resolved' AND resolved_at >= ?))
+    ORDER BY CASE WHEN status = 'open' THEN 0 ELSE 1 END,
+      COALESCE(resolved_at, created_at) DESC
+    LIMIT 12`)
+    .all(character.province_id, character.locality_id, recentCutoff) as {
+      id: string;
+      service_type: "electricity" | "mobile_network";
+      title: string;
+      description: string;
+      required_work: number;
+      completed_work: number;
+      status: "open" | "resolved";
+      created_at: string;
+      resolved_at: string | null;
+    }[];
+
+  const events = rows.map((event) => {
+    const serviceName = event.service_type === "electricity" ? "electricidad" : "red móvil";
+    const resolved = event.status === "resolved";
+    return {
+      id: event.id,
+      category: event.service_type,
+      title: resolved
+        ? (event.service_type === "electricity" ? "Electricidad restablecida" : "Red móvil restablecida")
+        : event.title,
+      description: resolved
+        ? `El servicio de ${serviceName} ya está disponible en esta localidad.`
+        : event.description,
+      status: event.status,
+      statusLabel: resolved ? "RESUELTA" : "INCIDENCIA ACTIVA",
+      completedWork: event.completed_work,
+      requiredWork: event.required_work,
+      progressPercent: Math.min(100, Math.round(event.completed_work / event.required_work * 100)),
+      createdAt: event.created_at,
+      resolvedAt: event.resolved_at
+    };
+  });
+
+  return {
+    locality: {
+      provinceId: character.province_id,
+      provinceName: place.province.name,
+      localityId: character.locality_id,
+      localityName: place.locality.name
+    },
+    inTransit,
+    publishedAt: now(),
+    activeCount: events.filter((event) => event.status === "open").length,
+    services: {
+      electricityAvailable: Boolean(services.electricity_available),
+      mobileNetworkAvailable: Boolean(services.mobile_network_available),
+      updatedAt: services.updated_at
+    },
+    events
+  };
+});
+
 app.post<{ Body: {
   provinceId?: string;
   localityId?: string;
