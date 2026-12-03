@@ -206,6 +206,7 @@ app.get("/api/housing", async (request, reply) => {
   const { findLocality } = await import("./world-data.js");
   const homePlace = findLocality(home.province_id, home.locality_id);
   if (!homePlace) return reply.code(500).send({ error: "La dirección de tu vivienda no coincide con el catálogo del país." });
+  syncLocalityPowerState(home.province_id, home.locality_id);
   const power = getLocalityInfrastructure(home.province_id, home.locality_id);
   const currentPlace = findLocality(character.province_id, character.locality_id);
   const charger = updatePhoneBattery(session.character.id);
@@ -410,6 +411,7 @@ app.get("/api/world/telecom", async (request, reply) => {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
+  syncLocalityPowerState(character.province_id, character.locality_id);
   const nationalMonitor = await getLiveTelecomIndex();
   const { PROVINCES } = await import("./world-data.js");
   const provinces = PROVINCES.map((province) => {
@@ -463,6 +465,7 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+  syncLocalityPowerState(character.province_id, character.locality_id);
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
   const network = getTelecomQualitySnapshot(character.province_id, character.locality_id);
   return {
@@ -2898,6 +2901,7 @@ app.get("/api/market", async (request, reply) => {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
+  syncLocalityPowerState(character.province_id, character.locality_id);
   await getLiveTelecomIndex();
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
   const commerceOperation = getPublicEnterpriseOperation(
@@ -3012,7 +3016,9 @@ app.post<{ Body: {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
+  syncLocalityPowerState(character.province_id, character.locality_id);
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+  await getLiveTelecomIndex();
   if (!services.mobile_network_available)
     return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el cobro." });
 
