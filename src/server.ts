@@ -2213,6 +2213,120 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/water/state", asyn
   };
 });
 
+app.get<{ Querystring: { provinceId?: string } }>("/api/admin/water/meters", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Consulta de contadores de agua no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const provinceId = String(request.query?.provinceId ?? "").trim();
+  const rows = db.prepare(`SELECT m.character_id, m.residence_id, m.daily_allocation_m3,
+      m.cumulative_consumption_m3, m.last_period_consumption_m3, m.last_reading_at,
+      r.province_id, r.locality_id, r.neighborhood, r.street_name,
+      r.street_number, r.building_name, r.apartment, r.water_connected,
+      c.display_name
+    FROM housing_water_meters m
+    JOIN housing_residences r ON r.id = m.residence_id
+    JOIN characters c ON c.id = m.character_id
+    WHERE (? = '' OR r.province_id = ?)
+    ORDER BY r.province_id, r.locality_id, c.display_name COLLATE NOCASE
+    LIMIT 1000`)
+    .all(provinceId, provinceId) as {
+      character_id: string; residence_id: string; daily_allocation_m3: number;
+      cumulative_consumption_m3: number; last_period_consumption_m3: number;
+      last_reading_at: string; province_id: string; locality_id: string;
+      neighborhood: string; street_name: string; street_number: string;
+      building_name: string; apartment: string; water_connected: number; display_name: string;
+    }[];
+  return {
+    meters: rows.map((row) => ({
+      characterId: row.character_id,
+      residenceId: row.residence_id,
+      displayName: row.display_name,
+      provinceId: row.province_id,
+      localityId: row.locality_id,
+      address: [row.neighborhood, row.street_name, row.street_number, row.building_name,
+        row.apartment ? "Apto. " + row.apartment : ""].filter(Boolean).join(", "),
+      connected: Boolean(row.water_connected),
+      dailyAllocationM3: row.daily_allocation_m3,
+      cumulativeConsumptionM3: row.cumulative_consumption_m3,
+      lastPeriodConsumptionM3: row.last_period_consumption_m3,
+      lastReadingAt: row.last_reading_at
+    })),
+    updatedAt: now()
+  };
+});
+
+app.post<{ Body: { characterId?: string; dailyAllocationM3?: number } }>(
+  "/api/admin/water/household-meter", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Configuración de contadores no habilitada." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const characterId = String(request.body?.characterId ?? "").trim();
+    const dailyAllocationM3 = request.body?.dailyAllocationM3;
+    if (!characterId)
+      return reply.code(400).send({ error: "Debes indicar el ciudadano propietario del contador." });
+    if (!Number.isFinite(dailyAllocationM3) || Number(dailyAllocationM3) < 0
+      || Number(dailyAllocationM3) > 20)
+      return reply.code(400).send({ error: "La asignación diaria debe estar entre 0 y 20 m³." });
+    const residence = db.prepare(`SELECT id, province_id, locality_id
+      FROM housing_residences WHERE character_id = ?`)
+      .get(characterId) as {
+        id: string; province_id: string; locality_id: string;
+      } | undefined;
+    if (!residence) return reply.code(404).send({ error: "No se encontró la vivienda del ciudadano." });
+    const network = getLocalityWaterSnapshot(residence.province_id, residence.locality_id);
+    settleHouseholdWaterMeter(characterId, network);
+    const timestamp = now();
+    db.prepare(`UPDATE housing_water_meters
+      SET daily_allocation_m3 = ?, updated_at = ?
+      WHERE residence_id = ?`)
+      .run(Number(dailyAllocationM3), timestamp, residence.id);
+    const currentMeter = settleHouseholdWaterMeter(
+      characterId, getLocalityWaterSnapshot(residence.province_id, residence.locality_id)
+    );
+    audit(null, "water.household_meter_updated", { characterId, residenceId: residence.id, dailyAllocationM3 });
+    return { ok: true, meter: currentMeter, updatedAt: timestamp };
+  }
+);
+
+app.post<{ Body: { characterId?: string; connected?: boolean } }>(
+  "/api/admin/water/residence-connection", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Gestión de acometidas no habilitada." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const characterId = String(request.body?.characterId ?? "").trim();
+    const connected = request.body?.connected;
+    if (!characterId || typeof connected !== "boolean")
+      return reply.code(400).send({ error: "Debes indicar un ciudadano y connected como booleano." });
+    const residence = db.prepare(`SELECT id, province_id, locality_id, water_connected
+      FROM housing_residences WHERE character_id = ?`)
+      .get(characterId) as {
+        id: string; province_id: string; locality_id: string; water_connected: number;
+      } | undefined;
+    if (!residence) return reply.code(404).send({ error: "No se encontró la vivienda del ciudadano." });
+    const network = getLocalityWaterSnapshot(residence.province_id, residence.locality_id);
+    const meterBeforeChange = settleHouseholdWaterMeter(characterId, network);
+    const timestamp = now();
+    db.prepare("UPDATE housing_residences SET water_connected = ?, updated_at = ? WHERE id = ?")
+      .run(connected ? 1 : 0, timestamp, residence.id);
+    const meter = settleHouseholdWaterMeter(
+      characterId, getLocalityWaterSnapshot(residence.province_id, residence.locality_id)
+    );
+    audit(null, "water.residence_connection_updated", {
+      characterId, residenceId: residence.id,
+      previousConnected: Boolean(residence.water_connected), connected
+    });
+    return {
+      ok: true, characterId, connected,
+      previousMeter: meterBeforeChange,
+      meter,
+      updatedAt: timestamp
+    };
+  }
+);
+
 app.get("/api/world/water", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character)
