@@ -1693,13 +1693,13 @@ async function refreshProvincialPowerFeed(force = false) {
         const highlights = Array.isArray(row.highlights)
           ? row.highlights.filter((entry: unknown) => typeof entry === "string").slice(0, 3)
           : typeof row.highlights === "string"
-            ? row.highlights.split(/\\s*;\\s*/).map((entry: string) => entry.trim()).filter(Boolean).slice(0, 3)
+            ? row.highlights.split(/\s*;\s*/).map((entry: string) => entry.trim()).filter(Boolean).slice(0, 3)
             : [];
         const sourcePostValues = Array.isArray(row.source_posts)
           ? row.source_posts
-          : typeof row.source_posts === "string" ? row.source_posts.split(/\\s+/) : [];
+          : typeof row.source_posts === "string" ? row.source_posts.split(/\s+/) : [];
         const sourcePosts = sourcePostValues
-          .filter((entry: unknown) => typeof entry === "string" && /^https:\\/\\//i.test(entry.trim()))
+          .filter((entry: unknown) => typeof entry === "string" && /^https:\/\//i.test(entry.trim()))
           .map((entry: string) => entry.trim())
           .slice(0, 10);
         const circuits = asNumberOrNull(row.circuits_affected);
