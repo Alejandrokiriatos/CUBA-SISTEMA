@@ -2335,18 +2335,30 @@ app.get("/api/world/water", async (request, reply) => {
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
-  const place = (await import("./world-data.js")).findLocality(character.province_id, character.locality_id);
-  const residence = db.prepare("SELECT water_connected FROM housing_residences WHERE character_id = ?")
-    .get(session.character.id) as { water_connected: number } | undefined;
-  const network = getLocalityWaterSnapshot(character.province_id, character.locality_id);
+  const residence = db.prepare(`SELECT province_id, locality_id, water_connected
+    FROM housing_residences WHERE character_id = ?`)
+    .get(session.character.id) as {
+      province_id: string; locality_id: string; water_connected: number;
+    } | undefined;
+  const waterProvinceId = residence?.province_id ?? character.province_id;
+  const waterLocalityId = residence?.locality_id ?? character.locality_id;
+  const place = (await import("./world-data.js")).findLocality(waterProvinceId, waterLocalityId);
+  const currentPlace = (await import("./world-data.js")).findLocality(character.province_id, character.locality_id);
+  const network = getLocalityWaterSnapshot(waterProvinceId, waterLocalityId);
   const householdMeter = settleHouseholdWaterMeter(session.character.id, network);
   const residenceConnected = Boolean(residence?.water_connected);
   return {
     location: {
+      provinceId: waterProvinceId,
+      provinceName: place?.province.name ?? waterProvinceId,
+      localityId: waterLocalityId,
+      localityName: place?.locality.name ?? waterLocalityId
+    },
+    currentLocation: {
       provinceId: character.province_id,
-      provinceName: place?.province.name ?? character.province_id,
+      provinceName: currentPlace?.province.name ?? character.province_id,
       localityId: character.locality_id,
-      localityName: place?.locality.name ?? character.locality_id
+      localityName: currentPlace?.locality.name ?? character.locality_id
     },
     inTransit: travel.status === "in_transit",
     residenceConnected,
