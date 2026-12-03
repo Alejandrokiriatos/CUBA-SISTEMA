@@ -60,6 +60,12 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 
 La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas permiten gestionar inventario y vender objetos predefinidos a ciudadanos de la misma localidad. El propietario y el encargado pueden depositar stock y publicar precios; el propietario, encargado y cajero pueden cobrar ventas desde el terminal POS a contactos locales. El POS muestra el total antes de cobrar y cada cajero ve su propio historial de ventas; el comprador recibe un recibo privado. Las ventas acreditan la caja empresarial y descuentan el stock. El trabajador no tiene todavía permiso de cobro. No hay arqueo de caja ni cierre de turno de cajero. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
 
+## Interfaz de videojuego y mapa 2D
+
+La interfaz principal utiliza ahora una identidad visual de simulación caribeña: HUD de jugador, navegación de juego adaptable, ilustración del barrio y una carta 2D de Cuba con marcadores clicables para seleccionar provincias. Los recursos gráficos son SVG locales y se incluyen en el ZIP; el mapa es una ilustración de interfaz, no cartografía georreferenciada validada.
+
+El centro de transporte y flotas está integrado en el menú principal. La URL antigua `/flotas.html` redirige a `/?screen=transport` para abrir esa sección después de iniciar sesión.
+
 ## Transporte y mantenimiento de flotas
 
 Se incorporó una primera capa funcional de transporte conectada al catálogo real de provincias/localidades y al viaje persistente del personaje:
