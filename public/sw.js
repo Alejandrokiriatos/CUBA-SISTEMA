@@ -1,10 +1,11 @@
-const CACHE_NAME = "cuba-sistema-shell-v2";
+const CACHE_NAME = "cuba-sistema-shell-v3";
 const APP_SHELL = [
   "/",
   "/index.html",
   "/styles.css",
   "/game-overhaul.css",
   "/images/havana-district.svg",
+  "/images/phone-wallpaper.svg",
   "/images/cuba-map-illustration.svg",
   "/app.js",
   "/manifest.webmanifest",
