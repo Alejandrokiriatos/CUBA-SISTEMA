@@ -302,6 +302,41 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_locality_water_events
     ON locality_water_events(province_id, locality_id, created_at DESC);
+
+  -- Household meters allocate a share of the locality's aggregate water demand.
+  -- The meter is an accounting/readout ledger; it does not subtract the volume
+  -- from the reservoir a second time because the locality model already settles
+  -- the configured aggregate demand.
+  CREATE TABLE IF NOT EXISTS housing_water_meters (
+    residence_id TEXT PRIMARY KEY REFERENCES housing_residences(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL UNIQUE REFERENCES characters(id) ON DELETE CASCADE,
+    daily_allocation_m3 REAL NOT NULL DEFAULT 0.25 CHECK (daily_allocation_m3 >= 0),
+    cumulative_consumption_m3 REAL NOT NULL DEFAULT 0 CHECK (cumulative_consumption_m3 >= 0),
+    last_period_consumption_m3 REAL NOT NULL DEFAULT 0 CHECK (last_period_consumption_m3 >= 0),
+    last_reading_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_housing_water_meters_character
+    ON housing_water_meters(character_id);
+
+  CREATE TABLE IF NOT EXISTS housing_water_meter_readings (
+    id TEXT PRIMARY KEY,
+    residence_id TEXT NOT NULL REFERENCES housing_residences(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    period_consumption_m3 REAL NOT NULL CHECK (period_consumption_m3 >= 0),
+    cumulative_consumption_m3 REAL NOT NULL CHECK (cumulative_consumption_m3 >= 0),
+    pressure_percent INTEGER NOT NULL CHECK (pressure_percent BETWEEN 0 AND 100),
+    service_status TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_housing_water_meter_readings
+    ON housing_water_meter_readings(character_id, created_at DESC);
+
+  INSERT OR IGNORE INTO housing_water_meters
+    (residence_id, character_id, daily_allocation_m3, cumulative_consumption_m3,
+     last_period_consumption_m3, last_reading_at, updated_at)
+  SELECT id, character_id, 0.25, 0, 0, created_at, created_at
+  FROM housing_residences;
 `);
 
 db.exec(`
