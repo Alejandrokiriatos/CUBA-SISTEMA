@@ -386,6 +386,7 @@ app.get("/api/world/services", async (request, reply) => {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
+  syncLocalityPowerState(character.province_id, character.locality_id);
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
   const outbox = processMessageOutbox(session.character.id);
   return {
