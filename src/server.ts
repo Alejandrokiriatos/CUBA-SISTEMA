@@ -505,19 +505,25 @@ app.get("/api/world/power", async (request, reply) => {
       previous_available: number; current_available: number; mode: string;
       reason: string; source: string; created_at: string;
     }[];
-  const nationalRows = db.prepare(`SELECT date, peak_available_mw, peak_demand_mw,
-      peak_deficit_mw, forecast_affected_mw, source_name, source_url,
-      source_data_url, source_note, caveat
-    FROM national_power_observations
-    ORDER BY date DESC LIMIT 5`)
-    .all() as {
-      date: string; peak_available_mw: number; peak_demand_mw: number;
-      peak_deficit_mw: number; forecast_affected_mw: number;
-      source_name: string; source_url: string; source_data_url: string;
-      source_note: string; caveat: string;
+  const provincialRows = db.prepare(`SELECT date, province_id, province_name, source_name,
+      max_outage_mw, max_outage_time, share_of_national_pct, latest_outage_mw,
+      latest_outage_time, latest_served_mw, latest_served_time, service_hours_min,
+      service_hours_max, circuits_affected, average_outage, longest_outage_circuit,
+      longest_outage_duration, highlights_json, source_posts_json, feed_updated_at
+    FROM province_power_observations
+    WHERE province_id = ?
+    ORDER BY date DESC LIMIT 7`)
+    .all(character.province_id) as {
+      date: string; province_id: string; province_name: string; source_name: string;
+      max_outage_mw: number | null; max_outage_time: string | null; share_of_national_pct: number | null;
+      latest_outage_mw: number | null; latest_outage_time: string | null;
+      latest_served_mw: number | null; latest_served_time: string | null;
+      service_hours_min: number | null; service_hours_max: number | null; circuits_affected: number | null;
+      average_outage: string | null; longest_outage_circuit: string | null; longest_outage_duration: string | null;
+      highlights_json: string; source_posts_json: string; feed_updated_at: string;
     }[];
 
-  const { findLocality } = await import("./world-data.js");
+  const { PROVINCES, findLocality } = await import("./world-data.js");
   const place = findLocality(character.province_id, character.locality_id);
   return {
     location: {
@@ -555,6 +561,37 @@ app.get("/api/world/power", async (request, reply) => {
         dataUrl: nationalRows[0].source_data_url,
         caveat: nationalRows[0].caveat
       } : null
+    },
+    provincialReference: {
+      provinceId: character.province_id,
+      provinceName: provincialRows[0]?.province_name ?? place?.province.name ?? character.province_id,
+      coverageAvailable: provincialRows.length > 0,
+      records: provincialRows.map((row) => ({
+        date: row.date,
+        source: row.source_name,
+        maxOutageMw: row.max_outage_mw,
+        maxOutageTime: row.max_outage_time,
+        shareOfNationalPercent: row.share_of_national_pct,
+        latestOutageMw: row.latest_outage_mw,
+        latestOutageTime: row.latest_outage_time,
+        latestServedMw: row.latest_served_mw,
+        latestServedTime: row.latest_served_time,
+        serviceHoursMin: row.service_hours_min,
+        serviceHoursMax: row.service_hours_max,
+        circuitsAffected: row.circuits_affected,
+        averageOutage: row.average_outage,
+        longestOutageCircuit: row.longest_outage_circuit,
+        longestOutageDuration: row.longest_outage_duration,
+        highlights: JSON.parse(row.highlights_json),
+        sourcePosts: JSON.parse(row.source_posts_json),
+        feedUpdatedAt: row.feed_updated_at
+      })),
+      source: {
+        name: "El Alambique, a partir de publicaciones de las empresas eléctricas provinciales",
+        url: "https://elalambique.net/datos/#provincias",
+        dataUrl: PROVINCIAL_POWER_FEED_URL,
+        caveat: "Cada registro cubre el día anterior y la mañana del día de la fecha hasta las 15:00 de Cuba. Los datos son reportados por cada empresa en horas distintas y con metodologías diferentes: no sumar ni ordenar provincias; comparar solo una provincia consigo misma. Pinar del Río y Guantánamo no tienen filas disponibles."
+      }
     },
     eventHistory: history.map((event) => ({
       previousAvailable: Boolean(event.previous_available),
