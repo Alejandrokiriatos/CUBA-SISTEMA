@@ -126,6 +126,7 @@ async function enterGame(session) {
   setScreen(requestedScreen || "home");
   updateCitizen(session);
   await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts(), loadEconomy(), loadInventory(), loadJobs(), loadBusinesses()]);
+  if (requestedScreen === "transport") await loadFleetPanel();
 }
 
 function setAuthMode(mode) {
@@ -3131,6 +3132,7 @@ setInterval(() => {
     }
     if (!$("#screen-jobs").classList.contains("hidden")) loadJobs();
     if (!$("#screen-businesses").classList.contains("hidden")) loadBusinesses();
+    if (!$("#screen-transport").classList.contains("hidden")) loadFleetPanel();
     if (!$("#screen-chat").classList.contains("hidden")) {
       if (selectedContactId) loadConversation();
       else loadContacts();
