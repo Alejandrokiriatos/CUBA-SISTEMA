@@ -1427,6 +1427,7 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
     localityId,
     configured,
     mode,
+    circuitDisabled: !circuitEnabled,
     circuitCode,
     priority,
     electricityAvailable: available,
@@ -1458,7 +1459,7 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
 function syncLocalityPowerState(provinceId: string, localityId: string) {
   const current = getLocalityInfrastructure(provinceId, localityId);
   const snapshot = getPowerGridSnapshot(provinceId, localityId);
-  if (!snapshot.configured || snapshot.mode === "manual") return snapshot;
+  if (!snapshot.configured || (snapshot.mode === "manual" && !snapshot.circuitDisabled)) return snapshot;
 
   const previousAvailable = Boolean(current.electricity_available);
   const nextAvailable = snapshot.electricityAvailable;
