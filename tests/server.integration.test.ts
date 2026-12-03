@@ -6,13 +6,13 @@ import { join } from "node:path";
 import { parseProvinceTelecomPage } from "../src/telecom-data.js";
 
 test("provincial Internet parser reads measured samples without inventing a timestamp", () => {
-  const html = \`
-    <h3>Province ranking</h3>
-    <p>#1 Guantánamo 3.1 Mbps Upload 2.2 · 312 ms · 35 tests</p>
-    <p>#2 Havana 1.9 Mbps Upload 1.0 · 346 ms · 362 tests</p>
-    <h3>What do these speeds represent?</h3>
-    <p>Artemisa 99 Mbps Upload 99 · 1 ms · 999 tests</p>
-  \`;
+  const html = [
+    "<h3>Province ranking</h3>",
+    "<p>#1 Guantánamo 3.1 Mbps Upload 2.2 · 312 ms · 35 tests</p>",
+    "<p>#2 Havana 1.9 Mbps Upload 1.0 · 346 ms · 362 tests</p>",
+    "<h3>What do these speeds represent?</h3>",
+    "<p>Artemisa 99 Mbps Upload 99 · 1 ms · 999 tests</p>"
+  ].join(" ");
   const observations = parseProvinceTelecomPage(html);
   assert.equal(observations.length, 2);
   assert.deepEqual(observations[0], {
