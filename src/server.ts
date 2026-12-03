@@ -2736,10 +2736,13 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
   const powerAffected = !Boolean(infrastructure.electricity_available);
   const baseQualityScore = powerAffected ? Math.round(measuredScore * 0.82) : measuredScore;
   const available = Boolean(infrastructure.mobile_network_available);
+  const water = getLocalityWaterSnapshot(provinceId, localityId);
   const telecomOperation = calculatePublicEnterpriseOperation("telecomunicaciones", {
     electricityAvailable: Boolean(infrastructure.electricity_available),
     mobileNetworkAvailable: available,
     networkQualityScore: baseQualityScore,
+    waterAvailable: water.configured ? Boolean(water.waterAvailable) : undefined,
+    waterPressurePercent: water.configured ? water.waterPressurePercent : null,
     resources: getPublicEnterpriseResourceState("telecomunicaciones", provinceId, localityId)
   });
   // A weakened public telecom operator adds congestion on top of measured provincial speed.
@@ -2779,10 +2782,13 @@ function getPublicServiceRepairWorkRequirement(
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const network = getTelecomQualitySnapshot(provinceId, localityId);
   const companyId = service === "electricity" ? "empresa-electrica" : "telecomunicaciones";
+  const water = getLocalityWaterSnapshot(provinceId, localityId);
   const operation = calculatePublicEnterpriseOperation(companyId, {
     electricityAvailable: Boolean(infrastructure.electricity_available),
     mobileNetworkAvailable: Boolean(infrastructure.mobile_network_available),
     networkQualityScore: network.qualityScore,
+    waterAvailable: water.configured ? Boolean(water.waterAvailable) : undefined,
+    waterPressurePercent: water.configured ? water.waterPressurePercent : null,
     resources: getPublicEnterpriseResourceState(companyId, provinceId, localityId)
   });
   const capacity = operation?.operatingPercent ?? 100;
@@ -3962,6 +3968,7 @@ function syncPublicEnterpriseOperations(provinceId: string, localityId: string) 
   ensureLocalityServiceMaintenanceOrders(provinceId, localityId);
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const network = getTelecomQualitySnapshot(provinceId, localityId);
+  const water = getLocalityWaterSnapshot(provinceId, localityId);
   const nationalNetworkIndex = liveTelecomIndexCache?.index ?? null;
   const effectiveNetworkScore = network.qualityScore === null
     ? nationalNetworkIndex
@@ -3972,7 +3979,9 @@ function syncPublicEnterpriseOperations(provinceId: string, localityId: string) 
   const operationServices = {
     electricityAvailable: Boolean(infrastructure.electricity_available),
     mobileNetworkAvailable: Boolean(infrastructure.mobile_network_available),
-    networkQualityScore: effectiveNetworkScore
+    networkQualityScore: effectiveNetworkScore,
+    waterAvailable: water.configured ? Boolean(water.waterAvailable) : undefined,
+    waterPressurePercent: water.configured ? water.waterPressurePercent : null
   };
 
   return PUBLIC_COMPANIES.map((company) => {
