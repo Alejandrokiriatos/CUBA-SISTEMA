@@ -375,3 +375,17 @@
  .auth-card input{min-height:44px;margin-top:6px;border:2px solid #30495b!important;border-radius:12px!important;background:#fff!important;color:#17364d!important}
  .auth-card .primary-button{border:3px solid #172838!important;background:linear-gradient(180deg,#48ed94,#0fbd65)!important;color:#153b30!important;box-shadow:0 4px 0 #172838!important}
 }
+
+
+@media(max-width:820px){
+ .world-bulletin-heading{margin-top:20px;gap:8px}
+ .world-bulletin-heading h3{font-size:16px}
+ .world-bulletin-heading .muted{max-width:220px;line-height:1.4}
+ .world-bulletin-action{white-space:nowrap}
+ .world-bulletin-top{align-items:flex-start}
+ .world-bulletin-top>div{min-width:0}
+ .world-bulletin-top time{white-space:nowrap}
+ .world-event-heading{align-items:flex-start}
+ .world-event-heading strong{line-height:1.35}
+ .world-event-meta{font-size:7px}
+}
