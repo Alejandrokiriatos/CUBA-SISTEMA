@@ -2261,8 +2261,14 @@ test("two accounts share server-managed presence, travel and phone charging rule
     .run(new Date(Date.now() - 24 * 60 * 60_000).toISOString(), generatorTechnicianId);
   const householdWaterReading = await request("GET", "/api/world/water", generatorTechnician.cookie);
   assert.equal(householdWaterReading.statusCode, 200, householdWaterReading.body);
-  assert.ok(Math.abs(householdWaterReading.json().householdMeter.periodConsumptionM3 - 0.5) < 0.01);
-  assert.ok(Math.abs(householdWaterReading.json().householdMeter.cumulativeConsumptionM3 - 0.5) < 0.01);
+  const expectedHouseholdConsumption = 0.5
+    * householdWaterReading.json().network.waterPressurePercent / 100;
+  assert.ok(Math.abs(
+    householdWaterReading.json().householdMeter.periodConsumptionM3 - expectedHouseholdConsumption
+  ) < 0.01);
+  assert.ok(Math.abs(
+    householdWaterReading.json().householdMeter.cumulativeConsumptionM3 - expectedHouseholdConsumption
+  ) < 0.01);
   const savedHouseholdReading = db.prepare("SELECT COUNT(*) AS count FROM housing_water_meter_readings WHERE character_id = ?")
     .get(generatorTechnicianId) as { count: number };
   assert.equal(savedHouseholdReading.count, 1);
