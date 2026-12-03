@@ -12,10 +12,15 @@ type Dependencies = {
   isWorldAdmin: (request: any) => boolean;
   getTravelDurationSeconds: (fromProvince: string, toProvince: string) => number;
   getPublicEnterpriseOperation: (companyId: string, provinceId: string, localityId: string) => any;
+  consumePublicEnterpriseFuelReserve: (provinceId: string, localityId: string, amount: number) => number;
   syncLocalityPowerState: (provinceId: string, localityId: string) => any;
 };
 
-export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookieName, now, audit, isWorldAdmin, getTravelDurationSeconds, getPublicEnterpriseOperation, syncLocalityPowerState }: Dependencies) {
+export function registerFleetRoutes({
+  app, db, getSession, refreshTravel, cookieName, now, audit, isWorldAdmin,
+  getTravelDurationSeconds, getPublicEnterpriseOperation,
+  consumePublicEnterpriseFuelReserve, syncLocalityPowerState
+}: Dependencies) {
   const sessionFor = (request: any, reply: any) => {
     const session = getSession(request.cookies[cookieName]);
     if (!session?.character) reply.code(401).send({ error: "Inicia sesión para continuar." });
@@ -57,6 +62,7 @@ export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookie
         operatingPercent: publicOperation.operatingPercent,
         status: publicOperation.status,
         statusLabel: publicOperation.statusLabel,
+        fuelReservePercent: publicOperation.resources?.fuelReservePercent ?? 100,
         activeRestrictions: publicOperation.activeRestrictions,
         impactSummary: publicOperation.impactSummary
       } : null,
@@ -99,27 +105,58 @@ export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookie
     const departed = Date.now();
     const departureAt = new Date(departed).toISOString();
     const arrivalAt = new Date(departed + seconds * 1000).toISOString();
-    db.prepare(`INSERT INTO player_travel
-      (character_id, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, departure_at, arrival_at, status)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'in_transit')
-      ON CONFLICT(character_id) DO UPDATE SET origin_province_id=excluded.origin_province_id,
-      origin_locality_id=excluded.origin_locality_id, destination_province_id=excluded.destination_province_id,
-      destination_locality_id=excluded.destination_locality_id, departure_at=excluded.departure_at,
-      arrival_at=excluded.arrival_at, status='in_transit'`)
-      .run(session.character.id, route.origin_province_id, route.origin_locality_id, route.destination_province_id, route.destination_locality_id, departureAt, arrivalAt);
-    db.prepare("UPDATE fleet_vehicles SET fuel_percent = MAX(0, fuel_percent - ?), mileage = mileage + ? WHERE id = ?")
-      .run(vehicleFuelCost, Math.max(1, Math.round(seconds / 60)), vehicle.id);
+    const enterpriseFuelCost = 1;
+    let fuelReserveRemainingPercent = 100;
+
+    try {
+      const board = db.transaction(() => {
+        fuelReserveRemainingPercent = consumePublicEnterpriseFuelReserve(
+          route.origin_province_id,
+          route.origin_locality_id,
+          enterpriseFuelCost
+        );
+        db.prepare(`INSERT INTO player_travel
+          (character_id, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, departure_at, arrival_at, status)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'in_transit')
+          ON CONFLICT(character_id) DO UPDATE SET origin_province_id=excluded.origin_province_id,
+          origin_locality_id=excluded.origin_locality_id, destination_province_id=excluded.destination_province_id,
+          destination_locality_id=excluded.destination_locality_id, departure_at=excluded.departure_at,
+          arrival_at=excluded.arrival_at, status='in_transit'`)
+          .run(session.character.id, route.origin_province_id, route.origin_locality_id,
+            route.destination_province_id, route.destination_locality_id, departureAt, arrivalAt);
+        db.prepare("UPDATE fleet_vehicles SET fuel_percent = MAX(0, fuel_percent - ?), mileage = mileage + ? WHERE id = ?")
+          .run(vehicleFuelCost, Math.max(1, Math.round(seconds / 60)), vehicle.id);
+        return fuelReserveRemainingPercent;
+      });
+      fuelReserveRemainingPercent = board();
+    } catch (error) {
+      if (error instanceof Error && error.message === "FUEL_RESERVE_INSUFFICIENT")
+        return reply.code(409).send({
+          error: "La reserva de combustible de la empresa estatal se agotó. No se ha iniciado el viaje."
+        });
+      throw error;
+    }
+
     audit(session.account.id, "transport.passenger_boarded", {
-      routeId: route.id, vehicleId: vehicle.id, publicOperatingPercent: operatingPercent,
-      extraTravelSeconds: seconds - baseSeconds, fuelCostPercent: vehicleFuelCost
+      routeId: route.id,
+      vehicleId: vehicle.id,
+      publicOperatingPercent: operatingPercent,
+      extraTravelSeconds: seconds - baseSeconds,
+      vehicleFuelCostPercent: vehicleFuelCost,
+      enterpriseFuelCostPercent: enterpriseFuelCost,
+      enterpriseFuelReserveRemainingPercent: fuelReserveRemainingPercent
     });
     return reply.code(202).send({
       ok: true, departureAt, arrivalAt, durationSeconds: seconds, baseDurationSeconds: baseSeconds,
-      extraDelaySeconds: seconds - baseSeconds, vehicle: vehicle.code,
+      extraDelaySeconds: seconds - baseSeconds,
+      vehicle: vehicle.code,
+      enterpriseFuelConsumedPercent: enterpriseFuelCost,
+      enterpriseFuelReserveRemainingPercent: fuelReserveRemainingPercent,
       publicService: publicOperation ? {
         operatingPercent: publicOperation.operatingPercent,
         status: publicOperation.status,
-        statusLabel: publicOperation.statusLabel
+        statusLabel: publicOperation.statusLabel,
+        fuelReservePercent: fuelReserveRemainingPercent
       } : null
     });
   });
