@@ -1120,7 +1120,11 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
         .run(incident.id);
 
       const updated = db.prepare("SELECT completed_work, required_work, service_type FROM locality_service_incidents WHERE id = ?")
-        .get(incident.id) as { completed_work: number; required_work: number; service_type: string };
+        .get(incident.id) as {
+          completed_work: number;
+          required_work: number;
+          service_type: LocalityNotificationCategory;
+        };
       let resolved = false;
       if (updated.completed_work >= updated.required_work) {
         const resolution = db.prepare("UPDATE locality_service_incidents SET status = 'resolved', resolved_at = ? WHERE id = ? AND status = 'open'")
