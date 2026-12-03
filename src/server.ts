@@ -1558,11 +1558,17 @@ function getPublicEnterpriseOperation(companyId: string, provinceId: string, loc
 function syncPublicEnterpriseOperations(provinceId: string, localityId: string) {
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const network = getTelecomQualitySnapshot(provinceId, localityId);
+  const nationalNetworkIndex = liveTelecomIndexCache?.index ?? null;
+  const effectiveNetworkScore = network.qualityScore === null
+    ? nationalNetworkIndex
+    : nationalNetworkIndex === null
+      ? network.qualityScore
+      : Math.round(network.qualityScore * 0.7 + nationalNetworkIndex * 0.3);
   const timestamp = now();
   const operationServices = {
     electricityAvailable: Boolean(infrastructure.electricity_available),
     mobileNetworkAvailable: Boolean(infrastructure.mobile_network_available),
-    networkQualityScore: network.qualityScore
+    networkQualityScore: effectiveNetworkScore
   };
 
   return PUBLIC_COMPANIES.map((company) => {
@@ -1667,13 +1673,19 @@ function processMessageOutbox(characterId: string) {
     sampleCount: observation.sample_count
   };
   const powerPenalty = infrastructure.electricity_available ? 1 : 1.45;
+  const nationalNetworkIndex = liveTelecomIndexCache?.index ?? null;
+  const nationalNetworkPenalty = nationalNetworkIndex === null ? 1
+    : nationalNetworkIndex < 40 ? 1.65
+      : nationalNetworkIndex < 70 ? 1.28 : 1;
   const queue = db.prepare(`SELECT id FROM player_messages
     WHERE sender_character_id = ? AND send_status = 'queued'
     ORDER BY sent_at ASC LIMIT 40`)
     .all(characterId) as { id: string }[];
 
   for (const message of queue) {
-    const delayMs = Math.round(calculateMessageSendDelayMs(measured) * powerPenalty);
+    const delayMs = Math.round(
+      calculateMessageSendDelayMs(measured) * powerPenalty * nationalNetworkPenalty
+    );
     const sendAfter = new Date(Date.now() + delayMs).toISOString();
     db.prepare(`UPDATE player_messages
       SET send_status = 'sending', send_after = ?, send_delay_ms = ?
@@ -2884,6 +2896,7 @@ app.get("/api/market", async (request, reply) => {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
+  await getLiveTelecomIndex();
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
   const commerceOperation = getPublicEnterpriseOperation(
     "comercio-abastecimiento", character.province_id, character.locality_id
