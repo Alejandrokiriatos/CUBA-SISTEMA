@@ -178,6 +178,12 @@ En esta primera versión solo el propietario puede invitar/retirar personal, apo
 - `GET /api/messages/:contactId` — leer conversación y marcar mensajes entrantes como leídos.
 - `POST /api/messages` — enviar mensaje: `{ "recipientId": "...", "text": "..." }`.
 
+### Boletín e incidencias locales
+- `GET /api/world/events` — devuelve incidencias eléctricas y de red móvil abiertas y reparaciones resueltas durante los últimos siete días en la localidad actual.
+- El inicio muestra el boletín local con estado, hora del último aviso y progreso de reparación registrado por los trabajadores.
+- El contenido procede de `locality_service_incidents` y del estado actual de `locality_infrastructure`; no genera noticias ficticias.
+- Se actualiza al entrar, al volver a la pestaña y mediante consulta periódica cada 15 segundos. Durante un viaje el boletín se pausa hasta la llegada.
+
 ### Teléfono y presencia
 - `GET /api/phone` — modelo, batería y aplicaciones disponibles.
 - `POST /api/phone/power` — encender/apagar: `{ "poweredOn": true }`.
@@ -212,3 +218,5 @@ Consulta el [estado detallado de interfaces y sistemas](INTERFACES/ESTADO_ACTUAL
 
 ## Identidad del proyecto
 El nombre público del videojuego es **Cuba Drak**. El identificador histórico del repositorio, de la base SQLite y de algunos scripts sigue siendo `CUBA-SISTEMA` / `cuba-sistema` por compatibilidad técnica; no representa el nombre mostrado a los jugadores.
+
+El boletín local de Cuba Drak ya consume las incidencias compartidas del servidor y refleja el paso de avería activa a servicio restablecido. Las notificaciones push del sistema operativo y un periódico nacional con acontecimientos de todas las provincias siguen pendientes.
