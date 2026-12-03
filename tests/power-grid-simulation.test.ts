@@ -2,45 +2,57 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "../src/power-grid-simulation.js";
 
-test("generator output accounts for fuel, equipment condition and offline state", () => {
-  assert.equal(calculateGeneratorOutput({ id: "g1", availableMw: 100, fuelPercent: 80, equipmentConditionPercent: 75, online: true }), 75);
-  assert.equal(calculateGeneratorOutput({ id: "g1", availableMw: 100, fuelPercent: 0, equipmentConditionPercent: 100, online: true }), 0);
-  assert.equal(calculateGeneratorOutput({ id: "g1", availableMw: 100, fuelPercent: 100, equipmentConditionPercent: 100, online: false }), 0);
+const unit = (overrides: Partial<Parameters<typeof calculateGeneratorOutput>[0]> = {}) => ({
+  id: "unit-1",
+  capacityKw: 100,
+  availablePercent: 80,
+  fuelPercent: 75,
+  equipmentConditionPercent: 90,
+  online: true,
+  ...overrides
 });
 
-test("essential circuits receive priority when generation is insufficient", () => {
+test("generator output applies availability, fuel and equipment condition linearly", () => {
+  assert.equal(calculateGeneratorOutput(unit()), 54);
+  assert.equal(calculateGeneratorOutput(unit({ fuelPercent: 0 })), 0);
+  assert.equal(calculateGeneratorOutput(unit({ online: false })), 0);
+  assert.equal(calculateGeneratorOutput(unit({ fuelPercent: 5 })), 3.6);
+});
+
+test("essential circuits receive generation before ordinary circuits", () => {
   const result = dispatchProvincialPower(
-    [{ id: "plant", availableMw: 60, fuelPercent: 100, equipmentConditionPercent: 100, online: true }],
+    [unit({ capacityKw: 60, availablePercent: 100, fuelPercent: 100, equipmentConditionPercent: 100 })],
     [
-      { id: "residential", demandMw: 50, priority: 1 },
-      { id: "hospital", demandMw: 30, priority: 1, essential: true }
+      { id: "residential", demandKw: 50, priority: 5 },
+      { id: "hospital", demandKw: 30, priority: 1, essential: true }
     ]
   );
-  assert.equal(result.generationAvailableMw, 60);
-  assert.equal(result.circuits.find((c) => c.circuitId === "hospital")?.suppliedMw, 30);
-  assert.equal(result.circuits.find((c) => c.circuitId === "residential")?.suppliedMw, 30);
-  assert.equal(result.deficitMw, 20);
+  assert.equal(result.generationAvailableKw, 60);
+  assert.equal(result.circuits.find((c) => c.circuitId === "hospital")?.allocatedGenerationKw, 30);
+  assert.equal(result.circuits.find((c) => c.circuitId === "residential")?.allocatedGenerationKw, 30);
+  assert.equal(result.deficitKw, 20);
 });
 
-test("dispatch is deterministic and reports partial supply accurately", () => {
-  const input = [{ id: "plant", availableMw: 20, fuelPercent: 100, equipmentConditionPercent: 100, online: true }];
+test("priority breaks ties deterministically and backup power covers only the remaining demand", () => {
+  const input = [unit({ capacityKw: 20, availablePercent: 100, fuelPercent: 100, equipmentConditionPercent: 100 })];
   const circuits = [
-    { id: "b", demandMw: 15, priority: 2 },
-    { id: "a", demandMw: 15, priority: 2 }
+    { id: "lower", demandKw: 15, priority: 2, backupPowerKw: 3 },
+    { id: "higher", demandKw: 15, priority: 5, backupPowerKw: 10 }
   ];
   const first = dispatchProvincialPower(input, circuits);
   const second = dispatchProvincialPower(input, circuits);
   assert.deepEqual(first, second);
-  assert.equal(first.circuits.find((c) => c.circuitId === "a")?.status, "normal");
-  assert.equal(first.circuits.find((c) => c.circuitId === "b")?.status, "restricted");
-  assert.equal(first.coveragePercent, 67);
+  assert.equal(first.circuits.find((c) => c.circuitId === "higher")?.allocatedGenerationKw, 15);
+  assert.equal(first.circuits.find((c) => c.circuitId === "lower")?.allocatedGenerationKw, 5);
+  assert.equal(first.circuits.find((c) => c.circuitId === "lower")?.backupSupplyKw, 3);
+  assert.equal(first.circuits.find((c) => c.circuitId === "lower")?.suppliedPercent, 53);
 });
 
-test("invalid and negative readings cannot create energy", () => {
+test("invalid values cannot create electricity", () => {
   const result = dispatchProvincialPower(
-    [{ id: "bad", availableMw: Number.NaN, fuelPercent: 100, equipmentConditionPercent: 100, online: true }],
-    [{ id: "load", demandMw: 10, priority: 1 }]
+    [unit({ capacityKw: Number.NaN, availablePercent: 100, fuelPercent: 100, equipmentConditionPercent: 100 })],
+    [{ id: "load", demandKw: 10, priority: 1 }]
   );
-  assert.equal(result.generationAvailableMw, 0);
+  assert.equal(result.generationAvailableKw, 0);
   assert.equal(result.circuits[0].status, "outage");
 });
