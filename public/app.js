@@ -79,9 +79,7 @@ function setScreen(name) {
   const available = ["home", "phone", "map", "transport", "jobs", "chat", "market", "businesses", "inventory", "profile"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
-  $("#refresh-fleet")?.addEventListener("click", loadFleetPanel);
-
-$(".nav-button[data-screen]").forEach((button) => {
+$$(".nav-button[data-screen]").forEach((button) => {
     const active = button.dataset.screen === name;
     button.classList.toggle("active", active);
     if (active) button.setAttribute("aria-current", "page");
@@ -164,7 +162,9 @@ authForm.addEventListener("submit", async (event) => {
 
 $("#refresh-fleet")?.addEventListener("click", loadFleetPanel);
 
-$(".nav-button[data-screen]").forEach((button) => {
+$("#refresh-fleet")?.addEventListener("click", loadFleetPanel);
+
+$$(".nav-button[data-screen]").forEach((button) => {
   button.addEventListener("click", () => {
     if (!button.disabled) setScreen(button.dataset.screen);
   });
