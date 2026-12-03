@@ -6307,6 +6307,49 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
           generatorConditionPercent = incident.condition_before_percent;
         }
       }
+      let waterRestored = false;
+      let waterNeighborhood: string | null = null;
+      if (completed && order.water_incident_id) {
+        const incident = db.prepare(`SELECT failure_type, neighborhood,
+            previous_pipe_condition_percent, previous_valve_open,
+            previous_pump_power_kw, previous_source_capacity_m3_day
+          FROM locality_water_incidents
+          WHERE id = ? AND status = 'open'`)
+          .get(order.water_incident_id) as {
+            failure_type: LocalityWaterFailureType;
+            neighborhood: string;
+            previous_pipe_condition_percent: number | null;
+            previous_valve_open: number | null;
+            previous_pump_power_kw: number | null;
+            previous_source_capacity_m3_day: number | null;
+          } | undefined;
+        if (incident) {
+          if (incident.failure_type === "pipe_break" || incident.failure_type === "valve_failure") {
+            db.prepare(`UPDATE locality_water_sectors
+              SET pipe_condition_percent = COALESCE(?, pipe_condition_percent),
+                  valve_open = COALESCE(?, valve_open), updated_at = ?
+              WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+              .run(incident.previous_pipe_condition_percent, incident.previous_valve_open,
+                timestamp, order.province_id, order.locality_id, incident.neighborhood);
+            waterNeighborhood = incident.neighborhood;
+          } else if (incident.failure_type === "pump_failure") {
+            db.prepare(`UPDATE locality_water_infrastructure
+              SET pump_power_kw = ?, updated_at = ?
+              WHERE province_id = ? AND locality_id = ?`)
+              .run(incident.previous_pump_power_kw, timestamp, order.province_id, order.locality_id);
+          } else if (incident.failure_type === "source_failure") {
+            db.prepare(`UPDATE locality_water_infrastructure
+              SET source_capacity_m3_day = ?, updated_at = ?
+              WHERE province_id = ? AND locality_id = ?`)
+              .run(incident.previous_source_capacity_m3_day, timestamp, order.province_id, order.locality_id);
+          }
+          db.prepare(`UPDATE locality_water_incidents
+            SET status = 'resolved', resolved_at = ?
+            WHERE id = ? AND status = 'open'`)
+            .run(timestamp, order.water_incident_id);
+          waterRestored = true;
+        }
+      }
       if (completed) {
         const resources = getPublicEnterpriseResourceState(order.company_id, order.province_id, order.locality_id);
         equipmentConditionPercent = Math.min(100, resources.equipmentConditionPercent + 5);
@@ -6329,9 +6372,17 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
       }
       return {
         completedWork, requiredWork: current.required_work, completed,
-        equipmentConditionPercent, generatorRestored, generatorConditionPercent
+        equipmentConditionPercent, generatorRestored, generatorConditionPercent,
+        waterRestored, waterNeighborhood
       };
     })();
+    if (result.waterRestored) {
+      if (result.waterNeighborhood) {
+        getWaterSectorSnapshot(order.province_id, order.locality_id, result.waterNeighborhood);
+      } else {
+        getLocalityWaterSnapshot(order.province_id, order.locality_id);
+      }
+    }
     syncPublicEnterpriseOperations(order.province_id, order.locality_id);
     if (order.generator_unit_id) syncLocalityPowerState(order.province_id, order.locality_id);
     audit(session.account.id, "public_enterprise.maintenance_contributed", {
