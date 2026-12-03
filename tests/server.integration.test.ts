@@ -111,7 +111,7 @@ test("two accounts share server-managed presence, travel and phone charging rule
 
   const initialPublicOperations = await request("GET", "/api/world/public-enterprises", alice.cookie);
   assert.equal(initialPublicOperations.statusCode, 200, initialPublicOperations.body);
-  assert.equal(initialPublicOperations.json().companies.length, 4);
+  assert.equal(initialPublicOperations.json().companies.length, 5);
   const initialElectricCompany = initialPublicOperations.json().companies.find(
     (company: { id: string }) => company.id === "empresa-electrica"
   );
