@@ -933,6 +933,43 @@ test("two accounts share server-managed presence, travel and phone charging rule
     paymentMethod: "cash",
     idempotencyKey: "bob-pos-ledger-sale-0001"
   };
+  const posBeforeShift = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/pos-sale",
+    bob.cookie,
+    { ...posSalePayload, idempotencyKey: "bob-pos-without-shift-0001" }
+  );
+  assert.equal(posBeforeShift.statusCode, 409);
+  assert.match(posBeforeShift.json().error, /turno de caja/i);
+
+  const openCashShiftPayload = {
+    openingCashCents: 500,
+    idempotencyKey: "bob-business-cash-open-0001"
+  };
+  const openCashShift = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/cash-shifts/open",
+    bob.cookie,
+    openCashShiftPayload
+  );
+  assert.equal(openCashShift.statusCode, 201, openCashShift.body);
+  assert.equal(openCashShift.json().openingCashCents, 500);
+  assert.equal(openCashShift.json().balanceCents, 700);
+
+  const openCashShiftAgain = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/cash-shifts/open",
+    bob.cookie,
+    openCashShiftPayload
+  );
+  assert.equal(openCashShiftAgain.statusCode, 200);
+  assert.equal(openCashShiftAgain.json().replayed, true);
+  assert.equal(openCashShiftAgain.json().shiftId, openCashShift.json().shiftId);
+
+  const bobOpenCashShiftState = await request("GET", "/api/businesses", bob.cookie);
+  assert.equal(bobOpenCashShiftState.json().businesses[0].cashRegister.openingCashCents, 500);
+  assert.equal(bobOpenCashShiftState.json().businesses[0].cashRegister.expectedCashCents, 500);
+
   const posSale = await request(
     "POST",
     "/api/businesses/" + businessId + "/pos-sale",
@@ -953,6 +990,33 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(posSaleAgain.statusCode, 200);
   assert.equal(posSaleAgain.json().replayed, true);
   assert.equal(posSaleAgain.json().buyerCashCents, 5000);
+
+  const bobCashShiftAfterSale = await request("GET", "/api/businesses", bob.cookie);
+  assert.equal(bobCashShiftAfterSale.json().businesses[0].cashRegister.cashSalesCents, 5000);
+  assert.equal(bobCashShiftAfterSale.json().businesses[0].cashRegister.expectedCashCents, 5500);
+
+  const closeCashShift = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/cash-shifts/" + openCashShift.json().shiftId + "/close",
+    bob.cookie,
+    { closingCashCents: 5500 }
+  );
+  assert.equal(closeCashShift.statusCode, 200, closeCashShift.body);
+  assert.equal(closeCashShift.json().cashSalesCents, 5000);
+  assert.equal(closeCashShift.json().expectedCashCents, 5500);
+  assert.equal(closeCashShift.json().closingCashCents, 5500);
+  assert.equal(closeCashShift.json().differenceCents, 0);
+  assert.equal(closeCashShift.json().balanceCents, 6200);
+
+  const closeCashShiftAgain = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/cash-shifts/" + openCashShift.json().shiftId + "/close",
+    bob.cookie,
+    { closingCashCents: 5500 }
+  );
+  assert.equal(closeCashShiftAgain.statusCode, 200);
+  assert.equal(closeCashShiftAgain.json().replayed, true);
+  assert.equal(closeCashShiftAgain.json().balanceCents, 6200);
 
   const marketAfterPosSale = await request("GET", "/api/business-market", carol.cookie);
   assert.equal(marketAfterPosSale.json().stores[0].items[0].stock, 2);
