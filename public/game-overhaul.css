@@ -1189,7 +1189,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
 
 /* Apariencia del marco y tamaño lógico propio de cada familia de teléfono. */
 .device-frame { width: min(100%, var(--device-width, 390px)); }
-.device-screen { min-height: var(--device-height, 640px); }
+.device-screen {
+  min-height: 575px;
+  aspect-ratio: var(--device-ratio, 360 / 640);
+}
 .device-time-brand { display:inline-flex; align-items:center; gap:6px; min-width:0; }
 .device-brand-tag {
   max-width:145px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
