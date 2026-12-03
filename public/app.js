@@ -656,6 +656,267 @@ async function loadPowerGrid() {
 
 $("#refresh-power-grid")?.addEventListener("click", loadPowerGrid);
 
+let adminPowerToken = "";
+let powerAdminState = null;
+
+function populatePowerAdminProvinces() {
+  const select = $("#power-admin-province");
+  const previous = select.value;
+  select.replaceChildren();
+  for (const province of worldCatalog) {
+    const option = document.createElement("option");
+    option.value = province.id;
+    option.textContent = province.name;
+    select.append(option);
+  }
+  if (worldCatalog.some((province) => province.id === previous)) select.value = previous;
+  else if (telecomState?.current?.provinceId) select.value = telecomState.current.provinceId;
+}
+
+function populatePowerAdminLocalities(preferredId = "") {
+  const select = $("#power-admin-circuit-locality");
+  const province = worldCatalog.find((entry) => entry.id === $("#power-admin-province").value);
+  const previous = preferredId || select.value;
+  select.replaceChildren();
+  for (const locality of province?.localities || []) {
+    const option = document.createElement("option");
+    option.value = locality.id;
+    option.textContent = locality.name;
+    select.append(option);
+  }
+  if ([...(select.options || [])].some((option) => option.value === previous)) select.value = previous;
+}
+
+function powerAdminHeaders() {
+  return { "x-world-admin-token": adminPowerToken };
+}
+
+async function loadPowerAdminState() {
+  if (!adminPowerToken) return null;
+  const provinceId = $("#power-admin-province").value;
+  if (!provinceId) return null;
+  try {
+    const data = await api("/api/admin/power-grid/state?provinceId=" + encodeURIComponent(provinceId), {
+      headers: powerAdminHeaders()
+    });
+    powerAdminState = data;
+    $("#power-admin-controls").classList.remove("hidden");
+    populatePowerAdminLocalities();
+
+    const grid = data.grid || {};
+    $("#power-admin-grid-mode").value = grid.defaultMode || "manual";
+    $("#power-admin-generation").value = grid.availableGenerationKw ?? 0;
+    $("#power-admin-demand").value = grid.totalDemandKw ?? 0;
+    $("#power-admin-cycle").value = grid.rotationCycleMinutes ?? 120;
+    $("#power-admin-outage").value = grid.rotationOutageMinutes ?? 0;
+    $("#power-admin-grid-notes").value = grid.notes || "";
+
+    const circuitList = $("#power-admin-circuit-list");
+    circuitList.replaceChildren();
+    if (!data.circuits?.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "No hay circuitos configurados en esta provincia.";
+      circuitList.append(empty);
+    } else {
+      for (const circuit of data.circuits) {
+        const row = document.createElement("article");
+        row.className = "power-admin-item";
+        const info = document.createElement("div");
+        info.className = "power-admin-item-copy";
+        const title = document.createElement("strong");
+        title.textContent = circuit.circuitCode + " · " + circuit.localityName;
+        const detail = document.createElement("small");
+        detail.textContent = "Modo " + circuit.mode + " · Prioridad " + circuit.priority
+          + " · Demanda " + formatPowerKw(circuit.demandKw)
+          + " · Respaldo " + formatPowerKw(circuit.backupPowerKw)
+          + (circuit.enabled ? " · Habilitado" : " · Deshabilitado");
+        info.append(title, detail);
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "secondary-button";
+        edit.textContent = "Editar";
+        edit.addEventListener("click", () => {
+          $("#power-admin-circuit-locality").value = circuit.localityId;
+          $("#power-admin-circuit-code").value = circuit.circuitCode;
+          $("#power-admin-circuit-mode").value = circuit.mode;
+          $("#power-admin-circuit-priority").value = circuit.priority;
+          $("#power-admin-circuit-demand").value = circuit.demandKw;
+          $("#power-admin-circuit-backup").value = circuit.backupPowerKw;
+          $("#power-admin-circuit-offset").value = circuit.rotationOffsetMinutes;
+          $("#power-admin-circuit-enabled").checked = circuit.enabled;
+        });
+        row.append(info, edit);
+        circuitList.append(row);
+      }
+    }
+
+    const unitList = $("#power-admin-unit-list");
+    unitList.replaceChildren();
+    if (!data.generationUnits?.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "No hay unidades generadoras registradas en esta provincia.";
+      unitList.append(empty);
+    } else {
+      for (const unit of data.generationUnits) {
+        const row = document.createElement("article");
+        row.className = "power-admin-item";
+        const info = document.createElement("div");
+        info.className = "power-admin-item-copy";
+        const title = document.createElement("strong");
+        title.textContent = unit.code + " · " + unit.name;
+        const detail = document.createElement("small");
+        detail.textContent = unit.generationType.toUpperCase() + " · " + formatPowerKw(unit.capacityKw)
+          + " · disponibilidad " + unit.availablePercent + "%"
+          + " · combustible " + unit.fuelPercent + "%"
+          + " · " + unit.status;
+        info.append(title, detail);
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "secondary-button";
+        edit.textContent = "Editar";
+        edit.addEventListener("click", () => {
+          $("#power-admin-unit-code").value = unit.code;
+          $("#power-admin-unit-name").value = unit.name;
+          $("#power-admin-unit-type").value = unit.generationType;
+          $("#power-admin-unit-capacity").value = unit.capacityKw;
+          $("#power-admin-unit-available").value = unit.availablePercent;
+          $("#power-admin-unit-fuel").value = unit.fuelPercent;
+          $("#power-admin-unit-condition").value = unit.conditionPercent;
+          $("#power-admin-unit-status").value = unit.status;
+        });
+        row.append(info, edit);
+        unitList.append(row);
+      }
+    }
+    $("#power-admin-auth-feedback").style.color = "var(--mint)";
+    $("#power-admin-auth-feedback").textContent = "Acceso administrativo verificado para " + data.province.name + ".";
+    return data;
+  } catch (error) {
+    powerAdminState = null;
+    $("#power-admin-controls").classList.add("hidden");
+    $("#power-admin-auth-feedback").style.color = "var(--danger)";
+    $("#power-admin-auth-feedback").textContent = error.message || "No se pudo verificar el acceso.";
+    return null;
+  }
+}
+
+$("#power-admin-auth-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  adminPowerToken = $("#power-admin-token").value.trim();
+  if (!adminPowerToken) return;
+  populatePowerAdminProvinces();
+  await loadPowerAdminState();
+});
+
+$("#power-admin-province")?.addEventListener("change", async () => {
+  populatePowerAdminLocalities();
+  await loadPowerAdminState();
+});
+
+$("#refresh-power-admin-state")?.addEventListener("click", loadPowerAdminState);
+
+$("#power-admin-grid-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!adminPowerToken) return;
+  const feedback = $("#power-admin-grid-feedback");
+  const button = event.submitter || $("#power-admin-grid-form button[type='submit']");
+  button.disabled = true;
+  feedback.textContent = "Actualizando el despacho provincial...";
+  try {
+    await api("/api/admin/power-grid/province", {
+      method: "POST",
+      headers: powerAdminHeaders(),
+      body: JSON.stringify({
+        provinceId: $("#power-admin-province").value,
+        defaultMode: $("#power-admin-grid-mode").value,
+        availableGenerationKw: Number($("#power-admin-generation").value),
+        totalDemandKw: Number($("#power-admin-demand").value),
+        rotationCycleMinutes: Number($("#power-admin-cycle").value),
+        rotationOutageMinutes: Number($("#power-admin-outage").value),
+        notes: $("#power-admin-grid-notes").value
+      })
+    });
+    feedback.style.color = "var(--mint)";
+    feedback.textContent = "Despacho guardado. Los circuitos heredados han recalculado su suministro.";
+    await Promise.allSettled([loadPowerAdminState(), loadPowerGrid(), loadPublicEnterprises()]);
+  } catch (error) {
+    feedback.style.color = "var(--danger)";
+    feedback.textContent = error.message || "No se pudo guardar el despacho.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#power-admin-circuit-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!adminPowerToken) return;
+  const feedback = $("#power-admin-circuit-feedback");
+  const button = event.submitter || $("#power-admin-circuit-form button[type='submit']");
+  button.disabled = true;
+  feedback.textContent = "Guardando circuito y aplicando el despacho...";
+  try {
+    await api("/api/admin/power-grid/circuit", {
+      method: "POST",
+      headers: powerAdminHeaders(),
+      body: JSON.stringify({
+        provinceId: $("#power-admin-province").value,
+        localityId: $("#power-admin-circuit-locality").value,
+        circuitCode: $("#power-admin-circuit-code").value,
+        mode: $("#power-admin-circuit-mode").value,
+        priority: Number($("#power-admin-circuit-priority").value),
+        demandKw: Number($("#power-admin-circuit-demand").value),
+        backupPowerKw: Number($("#power-admin-circuit-backup").value),
+        rotationOffsetMinutes: Number($("#power-admin-circuit-offset").value),
+        enabled: $("#power-admin-circuit-enabled").checked
+      })
+    });
+    feedback.style.color = "var(--mint)";
+    feedback.textContent = "Circuito guardado y suministro local actualizado.";
+    await Promise.allSettled([loadPowerAdminState(), loadPowerGrid(), loadPublicEnterprises()]);
+  } catch (error) {
+    feedback.style.color = "var(--danger)";
+    feedback.textContent = error.message || "No se pudo guardar el circuito.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#power-admin-generator-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!adminPowerToken) return;
+  const feedback = $("#power-admin-generator-feedback");
+  const button = event.submitter || $("#power-admin-generator-form button[type='submit']");
+  button.disabled = true;
+  feedback.textContent = "Guardando unidad generadora...";
+  try {
+    await api("/api/admin/power-grid/generation-unit", {
+      method: "POST",
+      headers: powerAdminHeaders(),
+      body: JSON.stringify({
+        provinceId: $("#power-admin-province").value,
+        unitCode: $("#power-admin-unit-code").value,
+        name: $("#power-admin-unit-name").value,
+        generationType: $("#power-admin-unit-type").value,
+        capacityKw: Number($("#power-admin-unit-capacity").value),
+        availablePercent: Number($("#power-admin-unit-available").value),
+        fuelPercent: Number($("#power-admin-unit-fuel").value),
+        conditionPercent: Number($("#power-admin-unit-condition").value),
+        status: $("#power-admin-unit-status").value
+      })
+    });
+    feedback.style.color = "var(--mint)";
+    feedback.textContent = "Unidad generadora guardada. Capacidad provincial y circuitos afectados recalculados.";
+    await Promise.allSettled([loadPowerAdminState(), loadPowerGrid(), loadPublicEnterprises()]);
+  } catch (error) {
+    feedback.style.color = "var(--danger)";
+    feedback.textContent = error.message || "No se pudo guardar la unidad generadora.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
 let publicEnterpriseState = null;
 
 const PUBLIC_ENTERPRISE_STATUS_LABELS = {
