@@ -861,6 +861,43 @@ $("#power-admin-province")?.addEventListener("change", async () => {
 });
 
 $("#refresh-power-admin-state")?.addEventListener("click", loadPowerAdminState);
+$("#power-admin-circuit-locality")?.addEventListener("change", loadPowerAdminResourceControls);
+$("#power-admin-resource-company")?.addEventListener("change", loadPowerAdminResourceControls);
+
+$("#power-admin-resource-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!adminPowerToken) return;
+  const feedback = $("#power-admin-resource-feedback");
+  const button = event.submitter || $("#power-admin-resource-form button[type='submit']");
+  button.disabled = true;
+  feedback.style.color = "var(--muted)";
+  feedback.textContent = "Actualizando los recursos de la empresa estatal...";
+  try {
+    const result = await api("/api/admin/public-enterprises/resources", {
+      method: "POST",
+      headers: powerAdminHeaders(),
+      body: JSON.stringify({
+        companyId: $("#power-admin-resource-company").value,
+        provinceId: $("#power-admin-province").value,
+        localityId: $("#power-admin-circuit-locality").value,
+        staffingCoveragePercent: Number($("#power-admin-resource-staffing").value),
+        fuelReservePercent: Number($("#power-admin-resource-fuel").value),
+        sparePartsPercent: Number($("#power-admin-resource-spares").value),
+        equipmentConditionPercent: Number($("#power-admin-resource-equipment").value),
+        notes: $("#power-admin-resource-notes").value
+      })
+    });
+    feedback.style.color = "var(--mint)";
+    feedback.textContent = "Recursos guardados. Nueva capacidad operativa: "
+      + (result.operation?.operatingPercent ?? "—") + "%.";
+    await Promise.allSettled([loadPowerAdminState(), loadPowerGrid(), loadPublicEnterprises()]);
+  } catch (error) {
+    feedback.style.color = "var(--danger)";
+    feedback.textContent = error.message || "No se pudieron guardar los recursos.";
+  } finally {
+    button.disabled = false;
+  }
+});
 
 $("#power-admin-grid-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
