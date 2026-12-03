@@ -2104,6 +2104,58 @@ function getPublicEnterpriseResourceState(
   };
 }
 
+function consumePublicEnterpriseFuelReserve(
+  provinceId: string,
+  localityId: string,
+  amount: number
+): number {
+  const companyId = "transporte-provincial";
+  const previous = getPublicEnterpriseResourceState(companyId, provinceId, localityId);
+  const safeAmount = Math.max(0, Math.floor(amount));
+  if (previous.fuelReservePercent < safeAmount)
+    throw new Error("FUEL_RESERVE_INSUFFICIENT");
+  if (safeAmount === 0) return previous.fuelReservePercent;
+
+  const nextFuelPercent = Math.max(0, previous.fuelReservePercent - safeAmount);
+  const timestamp = now();
+  db.prepare(`INSERT INTO public_enterprise_resource_controls
+    (company_id, province_id, locality_id, staffing_coverage_percent,
+      fuel_reserve_percent, spare_parts_percent, equipment_condition_percent,
+      notes, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(company_id, province_id, locality_id) DO UPDATE SET
+      fuel_reserve_percent = excluded.fuel_reserve_percent,
+      updated_at = excluded.updated_at`)
+    .run(
+      companyId, provinceId, localityId,
+      previous.staffingCoveragePercent, nextFuelPercent,
+      previous.sparePartsPercent, previous.equipmentConditionPercent,
+      previous.notes || "Consumo automático de combustible por operación de transporte.",
+      timestamp
+    );
+
+  db.prepare(`INSERT INTO public_enterprise_resource_history
+    (id, company_id, province_id, locality_id,
+      previous_staffing_percent, current_staffing_percent,
+      previous_fuel_percent, current_fuel_percent,
+      previous_spares_percent, current_spares_percent,
+      previous_equipment_percent, current_equipment_percent,
+      notes, changed_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(
+      randomUUID(), companyId, provinceId, localityId,
+      previous.staffingCoveragePercent, previous.staffingCoveragePercent,
+      previous.fuelReservePercent, nextFuelPercent,
+      previous.sparePartsPercent, previous.sparePartsPercent,
+      previous.equipmentConditionPercent, previous.equipmentConditionPercent,
+      "Consumo automático de " + safeAmount + " punto(s) de reserva por salida de un vehículo estatal.",
+      timestamp
+    );
+
+  syncPublicEnterpriseOperations(provinceId, localityId);
+  return nextFuelPercent;
+}
+
 function syncPublicEnterpriseOperations(provinceId: string, localityId: string) {
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const network = getTelecomQualitySnapshot(provinceId, localityId);
