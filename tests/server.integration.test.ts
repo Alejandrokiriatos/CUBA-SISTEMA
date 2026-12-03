@@ -3,6 +3,26 @@ import { after, test } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { parseProvinceTelecomPage } from "../src/telecom-data.js";
+
+test("provincial Internet parser reads measured samples without inventing a timestamp", () => {
+  const html = \`
+    <h3>Province ranking</h3>
+    <p>#1 Guantánamo 3.1 Mbps Upload 2.2 · 312 ms · 35 tests</p>
+    <p>#2 Havana 1.9 Mbps Upload 1.0 · 346 ms · 362 tests</p>
+    <h3>What do these speeds represent?</h3>
+    <p>Artemisa 99 Mbps Upload 99 · 1 ms · 999 tests</p>
+  \`;
+  const observations = parseProvinceTelecomPage(html);
+  assert.equal(observations.length, 2);
+  assert.deepEqual(observations[0], {
+    provinceId: "guantanamo", downloadMbps: 3.1, uploadMbps: 2.2, latencyMs: 312, sampleCount: 35
+  });
+  assert.deepEqual(observations[1], {
+    provinceId: "la-habana", downloadMbps: 1.9, uploadMbps: 1.0, latencyMs: 346, sampleCount: 362
+  });
+  assert.deepEqual(parseProvinceTelecomPage("<p>Page temporarily unavailable</p>"), []);
+});
 
 const temporaryDirectory = mkdtempSync(join(tmpdir(), "cuba-sistema-api-"));
 process.env.NODE_ENV = "test";
