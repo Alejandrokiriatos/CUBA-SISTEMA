@@ -12,7 +12,7 @@
 
 # 1. Visión general
 
-CUBA: SISTEMA será un videojuego multijugador 3D ambientado en una versión ficticia, contemporánea y reconocible de Cuba. No pretende ser un simulador de vida convencional ni una copia de otros juegos existentes. Su identidad será la simulación de una sociedad y una economía interdependientes, donde las infraestructuras, las empresas, los servicios y los negocios siguen funcionando aunque haya pocos jugadores conectados.
+Cuba Drak será un videojuego multijugador 3D ambientado en una versión ficticia, contemporánea y reconocible de Cuba. No pretende ser un simulador de vida convencional ni una copia de otros juegos existentes. Su identidad será la simulación de una sociedad y una economía interdependientes, donde las infraestructuras, las empresas, los servicios y los negocios siguen funcionando aunque haya pocos jugadores conectados.
 
 El país debe funcionar desde el primer día gracias a sistemas automáticos y personajes no jugadores (NPC). Los jugadores no son imprescindibles para que el mundo exista: son quienes pueden mejorar su funcionamiento, reducir sus problemas, crear oportunidades y transformar la economía.
 
