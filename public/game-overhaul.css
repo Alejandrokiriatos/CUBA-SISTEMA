@@ -871,3 +871,39 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
   .housing-form-row{grid-template-columns:minmax(0,1fr)}
   .housing-panel-heading{align-items:flex-start;flex-direction:column}
 }
+
+
+/* Public enterprises react to the shared electricity and telecom state. */
+.public-enterprise-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.public-enterprise-card{display:grid;gap:9px;min-width:0;padding:14px;border:1px solid var(--line);border-radius:15px;background:linear-gradient(145deg,#1c3b3a,#10272c)}
+.public-enterprise-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.public-enterprise-copy{display:grid;gap:4px;min-width:0}
+.public-enterprise-copy small{color:#8cb5a2;font-size:8px;font-weight:900;letter-spacing:.12em;text-transform:uppercase}
+.public-enterprise-copy strong{color:#f3e2be;font-size:12px;line-height:1.35}
+.public-enterprise-status{flex:0 0 auto;padding:6px 8px;border:1px solid #ffffff30;border-radius:99px;background:#ffffff10;color:#f4e9c8;font-size:8px;font-weight:950;text-align:center}
+.public-enterprise-status.operational{border-color:#5bd79b66;background:#1b8b5b22;color:#9be9bd}
+.public-enterprise-status.strained{border-color:#e8c47766;background:#a9812b22;color:#f5d48d}
+.public-enterprise-status.limited{border-color:#e89e5b66;background:#a9632b22;color:#ffbd83}
+.public-enterprise-status.critical,.public-enterprise-status.stopped{border-color:#ea776d66;background:#a8393922;color:#ffaaa0}
+.public-enterprise-impact{margin:0;color:#a8beb1;font-size:9px;line-height:1.55}
+.public-enterprise-meter{height:9px;overflow:hidden;border:1px solid #ffffff25;border-radius:99px;background:#061a1e}
+.public-enterprise-meter span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#ef8c69,#e7cd76,#6cddb1);transition:width .3s ease}
+.public-enterprise-meta{display:flex;align-items:center;justify-content:space-between;gap:10px;color:#d6e4d0;font-size:8px}
+.public-enterprise-restrictions{display:grid;gap:4px;margin:0;padding-left:16px;color:#f1c28c;font-size:8px;line-height:1.5}
+.job-enterprise-operation{display:grid;gap:6px;margin:8px 0}
+.job-enterprise-operation>span{color:#e7d6ab;font-size:9px;font-weight:900}
+.job-enterprise-restriction{display:block;margin:5px 0 8px;color:#e4b987;font-size:8px;line-height:1.5}
+@media(max-width:820px){
+ .public-enterprise-card{border:2px solid var(--mobile-outline);border-radius:16px;background:linear-gradient(145deg,#fff,#edf8ff);box-shadow:0 4px 0 var(--mobile-outline)}
+ .public-enterprise-copy small{color:#147eb8}.public-enterprise-copy strong{color:#1c3b50}.public-enterprise-impact{color:#60798b}
+ .public-enterprise-status{border:2px solid var(--mobile-outline);background:#fff;color:#314a5a}
+ .public-enterprise-status.operational{background:#d9f7e6;color:#176947}
+ .public-enterprise-status.strained{background:#fff0c9;color:#765419}
+ .public-enterprise-status.limited{background:#ffdfc3;color:#854318}
+ .public-enterprise-status.critical,.public-enterprise-status.stopped{background:#ffe0dd;color:#8d332b}
+ .public-enterprise-meter{border:2px solid var(--mobile-outline);background:#d7e6ee}
+ .public-enterprise-meter span{background:linear-gradient(90deg,#ed986b,#f2d34f,#41c77d)}
+ .public-enterprise-meta{color:#36576b}.public-enterprise-restrictions{color:#86501f}
+ .job-enterprise-operation>span{color:#1e5069}.job-enterprise-restriction{color:#8b5424}
+}
+@media(max-width:520px){.public-enterprise-list{grid-template-columns:minmax(0,1fr)}}
