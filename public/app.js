@@ -1064,6 +1064,16 @@ function renderPublicEnterpriseCards(companies, container) {
     meta.append(capacity);
 
     card.append(top, summary, meter, meta);
+    const resources = operation?.resources;
+    if (resources) {
+      const resourceLine = document.createElement("small");
+      resourceLine.className = "public-enterprise-resource-line";
+      resourceLine.textContent = "Personal " + resources.staffingCoveragePercent
+        + "% · combustible " + resources.fuelReservePercent
+        + "% · repuestos " + resources.sparePartsPercent
+        + "% · equipos " + resources.equipmentConditionPercent + "%";
+      card.append(resourceLine);
+    }
     const restrictions = operation?.activeRestrictions || [];
     if (restrictions.length) {
       const list = document.createElement("ul");
