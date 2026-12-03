@@ -574,7 +574,23 @@ async function loadPowerGrid() {
     const provincialSource = latestProvince?.source || "Empresas eléctricas provinciales";
     const provincialCaveat = provincial.source?.caveat || "";
     const sourceLinks = latestProvince?.sourcePosts || [];
-    const sourceLinkText = sourceLinks.length ? " Publicaciones originales: " + sourceLinks.length + "." : "";
+    const linksContainer = $("#provincial-power-links");
+    linksContainer.replaceChildren();
+    sourceLinks.forEach((value, index) => {
+      try {
+        const url = new URL(value);
+        if (url.protocol !== "https:") return;
+        const link = document.createElement("a");
+        link.href = url.href;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.textContent = "Publicación original " + (index + 1) + " ↗";
+        linksContainer.append(link);
+      } catch {
+        // Ignore malformed source URLs from the external feed.
+      }
+    });
+    const sourceLinkText = sourceLinks.length ? " Publicaciones originales: " + linksContainer.childElementCount + "." : "";
     $("#provincial-power-source").textContent = provincial.coverageAvailable
       ? provincialSource + " · Datos recibidos " + latestProvince.feedUpdatedAt + ". " + provincialCaveat + sourceLinkText
       : "Sin reporte disponible para este territorio. " + provincialCaveat;
