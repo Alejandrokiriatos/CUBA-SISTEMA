@@ -1072,6 +1072,10 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
 .provincial-power-history-row strong{color:#e2d2ab;font-size:8px}
 .provincial-power-history-row small{color:#9fb2a4;font-size:7px;line-height:1.4}
 .provincial-power-source{margin:0;color:#92a99b;font-size:8px;line-height:1.55}
+.provincial-power-links{display:flex;flex-wrap:wrap;gap:7px}
+.provincial-power-links a{padding:6px 9px;border:1px solid #6fcda866;border-radius:9px;background:#16453a;color:#a9eccd;font-size:8px;font-weight:900;text-decoration:none}
+.provincial-power-links a:hover{background:#205b49;color:#fff}
+
 @media(max-width:820px){
  .provincial-power-report{border:2px solid var(--mobile-outline);background:#f5f8ed}
  .provincial-power-heading h4{color:#193b4b}
@@ -1085,6 +1089,8 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
  .provincial-power-history-row strong{color:#173c52}
  .provincial-power-history-row small{color:#617a8c}
  .provincial-power-source{color:#60798a}
+ .provincial-power-links a{border:2px solid var(--mobile-outline);background:#dff5ea;color:#176446}
+
 }
 @media(max-width:520px){
  .provincial-power-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
