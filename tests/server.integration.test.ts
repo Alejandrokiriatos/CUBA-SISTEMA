@@ -2216,6 +2216,24 @@ test("two accounts share server-managed presence, travel and phone charging rule
     }
   });
   assert.equal(generatorFailure.statusCode, 201, generatorFailure.body);
+  const duplicateGeneratorFailure = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/generation-unit/failure",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      unitCode: "MTZ-G1",
+      failureType: "mechanical",
+      severity: "major",
+      reason: "Segundo reporte de la misma avería.",
+      conditionLossPercent: 20,
+      requiredWork: 1,
+      fuelUnitsPerWork: 0,
+      sparePartsUnitsPerWork: 1
+    }
+  });
+  assert.equal(duplicateGeneratorFailure.statusCode, 409);
   assert.equal(generatorFailure.json().status, "maintenance");
   assert.equal(generatorFailure.json().conditionAfter, 65);
   const failedGenerator = db.prepare("SELECT id, status, condition_percent FROM power_generation_units WHERE province_id = 'matanzas' AND unit_code = 'MTZ-G1'")
