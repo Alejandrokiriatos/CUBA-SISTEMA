@@ -2070,6 +2070,118 @@ test("two accounts share server-managed presence, travel and phone charging rule
     .get() as { total: number };
   assert.equal(generatorFuelConsumption.total, 20);
 
+  // A state-owned truck becomes a tanker, transports fuel from a provincial
+  // electric-company warehouse and unloads it into the destination generator.
+  const fuelTruck = await app.inject({
+    method: "POST",
+    url: "/api/admin/fleet/vehicles",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      code: "CISTERNA-01",
+      name: "Camión cisterna eléctrico",
+      companyId: "empresa-electrica",
+      type: "truck",
+      capacity: 1
+    }
+  });
+  assert.equal(fuelTruck.statusCode, 201, fuelTruck.body);
+
+  const registerTanker = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/fuel-tankers",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      vehicleId: fuelTruck.json().vehicleId,
+      capacityLiters: 500,
+      provinceId: "la-habana",
+      localityId: "centro-habana"
+    }
+  });
+  assert.equal(registerTanker.statusCode, 201, registerTanker.body);
+
+  const fuelDeliveryOrder = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/fuel-deliveries",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      unitCode: "MTZ-G1",
+      originProvinceId: "la-habana",
+      originLocalityId: "centro-habana",
+      quantityLiters: 100,
+      idempotencyKey: "matanzas-tanker-order-0001"
+    }
+  });
+  assert.equal(fuelDeliveryOrder.statusCode, 201, fuelDeliveryOrder.body);
+  const deliveryId = fuelDeliveryOrder.json().orderId;
+  const repeatedFuelDeliveryOrder = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/fuel-deliveries",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      unitCode: "MTZ-G1",
+      originProvinceId: "la-habana",
+      originLocalityId: "centro-habana",
+      quantityLiters: 100,
+      idempotencyKey: "matanzas-tanker-order-0001"
+    }
+  });
+  assert.equal(repeatedFuelDeliveryOrder.statusCode, 200, repeatedFuelDeliveryOrder.body);
+  assert.equal(repeatedFuelDeliveryOrder.json().replayed, true);
+  assert.equal(repeatedFuelDeliveryOrder.json().orderId, deliveryId);
+
+  const sourceWarehouseBeforeDispatch = db.prepare(`SELECT quantity_units FROM public_enterprise_stock
+    WHERE company_id = 'empresa-electrica' AND province_id = 'la-habana'
+      AND locality_id = 'centro-habana' AND resource_type = 'fuel'`)
+    .get() as { quantity_units: number };
+  const dispatchFuelTanker = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/fuel-deliveries/" + deliveryId + "/dispatch",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: { tankerId: registerTanker.json().tankerId }
+  });
+  assert.equal(dispatchFuelTanker.statusCode, 202, dispatchFuelTanker.body);
+  assert.equal(dispatchFuelTanker.json().status, "in_transit");
+  const sourceWarehouseAfterDispatch = db.prepare(`SELECT quantity_units FROM public_enterprise_stock
+    WHERE company_id = 'empresa-electrica' AND province_id = 'la-habana'
+      AND locality_id = 'centro-habana' AND resource_type = 'fuel'`)
+    .get() as { quantity_units: number };
+  assert.equal(sourceWarehouseAfterDispatch.quantity_units, sourceWarehouseBeforeDispatch.quantity_units - 100);
+
+  db.prepare("UPDATE power_fuel_delivery_orders SET arrival_at = ? WHERE id = ?")
+    .run(new Date(Date.now() - 1_000).toISOString(), deliveryId);
+  const logisticsState = await app.inject({
+    method: "GET",
+    url: "/api/admin/power-grid/fuel-logistics?provinceId=matanzas",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  assert.equal(logisticsState.statusCode, 200, logisticsState.body);
+  assert.equal(logisticsState.json().orders.find((order: { id: string }) => order.id === deliveryId).status, "arrived");
+  assert.equal(logisticsState.json().tankers[0].status, "arrived");
+
+  const unloadFuelTanker = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/fuel-deliveries/" + deliveryId + "/unload",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  assert.equal(unloadFuelTanker.statusCode, 200, unloadFuelTanker.body);
+  assert.equal(unloadFuelTanker.json().status, "delivered");
+  assert.equal(unloadFuelTanker.json().fuelTank.fuelLiters, 180);
+  const repeatedUnload = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/fuel-deliveries/" + deliveryId + "/unload",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  assert.equal(repeatedUnload.statusCode, 409);
+  const tankerAtDestination = db.prepare("SELECT status, current_province_id, current_locality_id FROM power_fuel_tankers WHERE id = ?")
+    .get(registerTanker.json().tankerId) as {
+      status: string; current_province_id: string; current_locality_id: string;
+    };
+  assert.equal(tankerAtDestination.status, "available");
+  assert.equal(tankerAtDestination.current_province_id, "matanzas");
+  assert.equal(tankerAtDestination.current_locality_id, "matanzas-ciudad");
+
   const logout = await request("POST", "/api/auth/logout", alice.cookie);
   assert.equal(logout.statusCode, 200);
   const afterLogout = await request("GET", "/api/presence/locality", alice.cookie);
