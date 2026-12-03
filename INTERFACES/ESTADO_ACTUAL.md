@@ -297,3 +297,14 @@ No es todavía un servidor público escalable. No se ha migrado a PostgreSQL ni 
 
 ## Identidad
 El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los identificadores técnicos históricos del repositorio y almacenamiento se mantienen temporalmente para evitar migraciones innecesarias.
+
+
+## Boletín local — sistema conectado
+- Nuevo endpoint autenticado `GET /api/world/events`.
+- Consulta únicamente incidencias de electricidad y red móvil guardadas por el servidor para la localidad actual.
+- Muestra averías abiertas y reparaciones resueltas en los últimos siete días, con progreso y hora registrada.
+- El panel del inicio se actualiza al iniciar sesión, al recuperar visibilidad y cada 15 segundos.
+- Durante un viaje el boletín se pausa y vuelve a consultar al llegar a destino.
+- No se inventan noticias ni se marcan servicios como restablecidos sin que la incidencia pase a estado resuelto.
+
+**Pendiente:** notificaciones push del dispositivo, avisos individuales leídos/no leídos, boletín provincial/nacional y eventos económicos o comunitarios.
