@@ -1752,7 +1752,7 @@ app.post<{ Body: {
     quantityLiters: Number(quantityLiters),
     destinationFreeCapacityLiters: freeTankCapacity - Number(quantityLiters),
     createdAt: timestamp
-  };
+  });
 });
 
 app.post<{ Params: { orderId: string }; Body: { tankerId?: string } }>(
