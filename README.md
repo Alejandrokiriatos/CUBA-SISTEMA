@@ -178,6 +178,13 @@ En esta primera versión solo el propietario puede invitar/retirar personal, apo
 - `GET /api/messages/:contactId` — leer conversación y marcar mensajes entrantes como leídos.
 - `POST /api/messages` — enviar mensaje: `{ "recipientId": "...", "text": "..." }`.
 
+### Avisos personales
+- `GET /api/notifications` — lista los avisos del ciudadano y el contador de no leídos.
+- `POST /api/notifications/:notificationId/read` — marca un aviso propio como leído.
+- `POST /api/notifications/read-all` — marca como leídos todos los avisos propios.
+- Los cambios de electricidad y red móvil generan avisos persistentes a los ciudadanos de la localidad afectada, incluidos los que no estén conectados en ese momento.
+- La bandeja actualiza el contador en el HUD y permite abrir y gestionar los avisos desde el menú Más.
+
 ### Boletín e incidencias locales
 - `GET /api/world/events` — devuelve incidencias eléctricas y de red móvil abiertas y reparaciones resueltas durante los últimos siete días en la localidad actual.
 - El inicio muestra el boletín local con estado, hora del último aviso y progreso de reparación registrado por los trabajadores.
@@ -220,3 +227,5 @@ Consulta el [estado detallado de interfaces y sistemas](INTERFACES/ESTADO_ACTUAL
 El nombre público del videojuego es **Cuba Drak**. El identificador histórico del repositorio, de la base SQLite y de algunos scripts sigue siendo `CUBA-SISTEMA` / `cuba-sistema` por compatibilidad técnica; no representa el nombre mostrado a los jugadores.
 
 El boletín local de Cuba Drak ya consume las incidencias compartidas del servidor y refleja el paso de avería activa a servicio restablecido. Las notificaciones push del sistema operativo y un periódico nacional con acontecimientos de todas las provincias siguen pendientes.
+
+Los avisos del servidor se guardan por personaje en SQLite; no son notificaciones push del sistema operativo. El dispositivo debe volver a conectarse para consultar la bandeja.
