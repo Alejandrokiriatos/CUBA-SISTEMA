@@ -5409,7 +5409,10 @@ app.post<{ Body: { reportedCharacterId?: string; reason?: string; description?: 
   return reply.code(201).send({ ok: true, reportId, status: "pending" });
 });
 
-registerFleetRoutes({ app, db, getSession, refreshTravel, cookieName: COOKIE_NAME, now, audit, isWorldAdmin, getTravelDurationSeconds });
+registerFleetRoutes({
+  app, db, getSession, refreshTravel, cookieName: COOKIE_NAME, now, audit,
+  isWorldAdmin, getTravelDurationSeconds, getPublicEnterpriseOperation
+});
 
 app.setNotFoundHandler((request, reply) => {
   if (request.url.startsWith("/api/")) return reply.code(404).send({ error: "Ruta API inexistente." });
