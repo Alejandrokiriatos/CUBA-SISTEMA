@@ -178,6 +178,27 @@ db.exec(`
     ON player_messages(recipient_character_id, read_at, sent_at);
 `);
 
+const playerMessageColumns = db.pragma("table_info(player_messages)") as { name: string }[];
+if (!playerMessageColumns.some((column) => column.name === "send_status")) {
+  db.exec("ALTER TABLE player_messages ADD COLUMN send_status TEXT NOT NULL DEFAULT 'sent' CHECK (send_status IN ('queued','sending','sent'))");
+}
+if (!playerMessageColumns.some((column) => column.name === "send_after")) {
+  db.exec("ALTER TABLE player_messages ADD COLUMN send_after TEXT");
+}
+if (!playerMessageColumns.some((column) => column.name === "send_delay_ms")) {
+  db.exec("ALTER TABLE player_messages ADD COLUMN send_delay_ms INTEGER NOT NULL DEFAULT 0 CHECK (send_delay_ms >= 0)");
+}
+if (!playerMessageColumns.some((column) => column.name === "client_message_id")) {
+  db.exec("ALTER TABLE player_messages ADD COLUMN client_message_id TEXT");
+}
+db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_messages_sender_outbox
+    ON player_messages(sender_character_id, send_status, send_after);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_id
+    ON player_messages(sender_character_id, client_message_id)
+    WHERE client_message_id IS NOT NULL;
+`);
+
 
 // Friend connections for the in-game text-only social network MiBarrio.
 db.exec(`
