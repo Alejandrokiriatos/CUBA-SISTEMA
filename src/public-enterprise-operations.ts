@@ -100,9 +100,22 @@ export function calculatePublicEnterpriseOperation(
   const utilityCapacity = 1
     - profile.powerDependency * (1 - powerFactor)
     - profile.networkDependency * (1 - networkFactor);
-  const operatingPercent = Math.max(0, Math.min(100, Math.round(
+  let operatingPercent = Math.max(0, Math.min(100, Math.round(
     utilityCapacity * resourceFactor * 100
   )));
+  // Critical missing resources can stop specific public services instead of
+  // leaving them falsely "operational" just because electricity is present.
+  if (resources.staffingCoveragePercent === 0) operatingPercent = 0;
+  if (resources.equipmentConditionPercent <= 5) operatingPercent = Math.min(operatingPercent, 15);
+  if (resources.sparePartsPercent === 0
+    && ["empresa-electrica", "telecomunicaciones", "transporte-provincial"].includes(companyId))
+    operatingPercent = Math.min(operatingPercent, 25);
+  if (resources.fuelReservePercent === 0
+    && ["empresa-electrica", "telecomunicaciones"].includes(companyId))
+    operatingPercent = Math.min(operatingPercent, 25);
+  if (resources.fuelReservePercent === 0 && companyId === "transporte-provincial")
+    operatingPercent = Math.min(operatingPercent, 5);
+
   const status = operatingPercent >= 92 ? "operational"
     : operatingPercent >= 75 ? "strained"
       : operatingPercent >= 50 ? "limited"
@@ -120,7 +133,11 @@ export function calculatePublicEnterpriseOperation(
     activeRestrictions.push("Internet lento: las operaciones digitales pueden tardar más.");
   if (resources.staffingCoveragePercent < 70)
     activeRestrictions.push("Falta personal para cubrir todas las guardias y turnos.");
-  if (resources.fuelReservePercent < 35)
+  if (resources.fuelReservePercent === 0)
+    activeRestrictions.push(companyId === "transporte-provincial"
+      ? "Sin combustible: no pueden salir vehículos de la flota."
+      : "Sin combustible de reserva: brigadas y equipos móviles no pueden operar normalmente.");
+  else if (resources.fuelReservePercent < 35)
     activeRestrictions.push("Reservas de combustible críticas: servicios y desplazamientos limitados.");
   else if (resources.fuelReservePercent < 60)
     activeRestrictions.push("Combustible limitado: se priorizan tareas esenciales.");
