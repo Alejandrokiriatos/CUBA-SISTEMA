@@ -403,6 +403,37 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_power_grid_events_locality
     ON power_grid_events(province_id, locality_id, created_at);
+
+  -- Individual generator tanks are filled from the provincial electric
+  -- company's warehouse stock; active units consume fuel during server ticks.
+  CREATE TABLE IF NOT EXISTS power_generation_fuel_profiles (
+    unit_id TEXT PRIMARY KEY REFERENCES power_generation_units(id) ON DELETE CASCADE,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    tank_capacity_liters REAL NOT NULL CHECK (tank_capacity_liters > 0),
+    fuel_quantity_liters REAL NOT NULL DEFAULT 0 CHECK (fuel_quantity_liters >= 0),
+    consumption_liters_per_hour REAL NOT NULL DEFAULT 0 CHECK (consumption_liters_per_hour >= 0),
+    last_settled_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    CHECK (fuel_quantity_liters <= tank_capacity_liters)
+  );
+  CREATE INDEX IF NOT EXISTS idx_power_generation_fuel_profiles_locality
+    ON power_generation_fuel_profiles(province_id, locality_id);
+
+  CREATE TABLE IF NOT EXISTS power_generation_fuel_events (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    unit_id TEXT NOT NULL REFERENCES power_generation_units(id) ON DELETE CASCADE,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    event_type TEXT NOT NULL CHECK (event_type IN ('refuel','consumption')),
+    quantity_liters REAL NOT NULL CHECK (quantity_liters > 0),
+    remaining_liters REAL NOT NULL CHECK (remaining_liters >= 0),
+    reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_power_generation_fuel_events_unit
+    ON power_generation_fuel_events(unit_id, created_at DESC);
 `);
 
 // Reference measurements calibrate the province-wide mobile network simulation.
