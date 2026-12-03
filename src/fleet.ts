@@ -48,7 +48,7 @@ export function registerFleetRoutes({ app, db, getSession, refreshTravel, cookie
     return { location: character, routes, vehicles, maintenance };
   });
 
-  app.post<{ Params: { routeId: string } }>("/api/transport/routes/:routeId/board", async (request: any, reply: any) => {
+  app.post("/api/transport/routes/:routeId/board", async (request: any, reply: any) => {
     const session = sessionFor(request, reply);
     if (!session?.character) return;
     refreshTravel(session.character.id);
