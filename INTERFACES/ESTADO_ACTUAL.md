@@ -245,7 +245,10 @@ Se inició una renovación visual de la aplicación para que se perciba como un 
 - Inicio con panel ilustrado, accesos rápidos, estado del mundo y presencia.
 - Nueva carta ilustrada 2D del archipiélago con marcadores clicables de provincias.
 - Integración de transporte y flotas dentro de la navegación del juego; la ruta antigua `/flotas.html` redirige al módulo integrado.
-- Menú principal renovado con portada ilustrada del barrio, accesos rápidos a ocho áreas del juego, indicadores de localidad/servicios y presencia multijugador; diseño adaptable a escritorio y móvil.
+- Dirección visual móvil arcade-caribeña basada en la referencia aportada: cielo azul, superficies claras, colores vivos, contornos oscuros y botones con relieve 3D.
+- Navegación móvil inferior de cinco accesos (Inicio, Mapa, Teléfono, Chat y Más); el centro Más conserva acceso a Empleo, Mercado, Transporte, Empresas, Economía y Perfil.
+- El saldo que aparece en la cabecera móvil procede del efectivo devuelto por `/api/economy`; el contador de chat se sincroniza con mensajes no leídos.
+- Menú principal renovado con portada ilustrada del barrio, ocho accesos rápidos a las áreas del juego, indicadores de localidad/servicios y presencia multijugador; diseño adaptable a escritorio y móvil.
 - Rediseño visual compartido para teléfono, chat, empleo, empresas, mercado, economía, banco e inventario.
 - Animaciones de transición, pulsos de estado y microinteracciones; se respeta `prefers-reduced-motion`.
 - Actualización del caché PWA para entregar los nuevos estilos e ilustraciones.
