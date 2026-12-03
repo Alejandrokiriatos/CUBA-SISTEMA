@@ -66,7 +66,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** automatizar abastecimiento logístico (depósitos, camiones cisterna, rutas y órdenes de suministro), mantenimientos/averías temporizadas de centrales, almacenamiento compartido, respaldo doméstico, medición por contador, mapa de cobertura por antena/barrio y efectos detallados sobre agua, refrigeración y transporte. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
+**Pendiente:** depósitos intermedios, planificación automática de flota y rutas de retorno; mantenimientos/averías temporizadas de centrales; almacenamiento compartido; respaldo doméstico; medición por contador; mapa de cobertura por antena/barrio; y efectos detallados sobre agua, refrigeración y transporte. El abastecimiento directo almacén-generador ya cuenta con cisternas, órdenes y descarga persistente. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
