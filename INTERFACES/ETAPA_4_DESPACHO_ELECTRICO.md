@@ -6,6 +6,7 @@
 ## Qué quedó implementado
 
 - `src/power-grid-simulation.ts`: motor puro de generación y despacho en kW.
+- `src/power-grid-fuel.ts`: cálculo determinista del consumo de combustible por tanque y tiempo transcurrido.
 - Cálculo de generación disponible por unidad usando potencia nominal, disponibilidad, combustible, condición del equipo y estado operativo.
 - Despacho de circuitos por prioridad: primero los esenciales (prioridades 1 y 2 en el modelo), luego los demás.
 - Desempate determinista por identificador del circuito.
