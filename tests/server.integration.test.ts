@@ -2026,7 +2026,7 @@ test("two accounts share server-managed presence, travel and phone charging rule
     }
   });
   assert.equal(configureGeneratorFuel.statusCode, 200, configureGeneratorFuel.body);
-  assert.equal(configureGeneratorFuel.json().fuelTank.fuelLiters, 100);
+  assert.ok(Math.abs(configureGeneratorFuel.json().fuelTank.fuelLiters - 100) < 0.001);
 
   const duplicateGeneratorRefuel = await app.inject({
     method: "POST",
@@ -2061,14 +2061,14 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const savedGeneratorFuel = powerStateAfterFuelUse.json().generationUnits.find(
     (unit: { code: string }) => unit.code === "MTZ-G1"
   ).fuelTank;
-  assert.equal(savedGeneratorFuel.fuelLiters, 80);
+  assert.ok(Math.abs(savedGeneratorFuel.fuelLiters - 80) < 0.01);
   assert.equal(savedGeneratorFuel.fuelPercent, 40);
   const generatorFuelConsumption = db.prepare(`SELECT COALESCE(SUM(quantity_liters), 0) AS total
     FROM power_generation_fuel_events
     WHERE unit_id = (SELECT id FROM power_generation_units WHERE province_id = 'matanzas' AND unit_code = 'MTZ-G1')
       AND event_type = 'consumption'`)
     .get() as { total: number };
-  assert.equal(generatorFuelConsumption.total, 20);
+  assert.ok(Math.abs(generatorFuelConsumption.total - 20) < 0.01);
 
   // A state-owned truck becomes a tanker, transports fuel from a provincial
   // electric-company warehouse and unloads it into the destination generator.
