@@ -208,7 +208,7 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Límite inicial de diez compras por minuto y validación de pila disponible del inventario.
 - Reposición de existencias y ajuste de precios mediante una ruta administrativa protegida por `WORLD_ADMIN_TOKEN`.
 
-**Pendiente:** proveedores y almacenes centrales, reposición automática, entregas entre localidades, ventas de jugadores y negocios privados que administren tiendas. Las existencias iniciales y los precios actuales son datos de prototipo, todavía no simulan una cadena de abastecimiento nacional.
+**Pendiente:** proveedores y almacenes centrales, reposición automática, compras mayoristas, distribución entre localidades y entregas rastreables. El mercado ya publica productos de negocios ciudadanos, pero faltan ventas directas entre jugadores, proveedores NPC y una cadena de abastecimiento nacional. Las existencias iniciales y los precios actuales siguen siendo datos de prototipo.
 
 ### Negocios privados — etapa 9, primera base parcial
 - Formulario para solicitar una licencia de negocio digital o local.
@@ -331,7 +331,7 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Durante un viaje el boletín se pausa y vuelve a consultar al llegar a destino.
 - No se inventan noticias ni se marcan servicios como restablecidos sin que la incidencia pase a estado resuelto.
 
-**Pendiente:** notificaciones push del dispositivo, avisos individuales leídos/no leídos, boletín provincial/nacional y eventos económicos o comunitarios.
+**Pendiente:** notificaciones push del dispositivo cuando el juego está cerrado, boletín provincial/nacional y eventos económicos o comunitarios. Los avisos locales ya cuentan con estados leído/no leído y se muestran en el CD OS.
 
 
 ## Centro de avisos persistentes
