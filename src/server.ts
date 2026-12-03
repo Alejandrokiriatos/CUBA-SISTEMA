@@ -1510,6 +1510,10 @@ app.post<{ Body: {
     WHERE province_id = ? AND unit_code = ?`)
     .get(provinceId, unitCode) as { id: string; status: string } | undefined;
   if (!unit) return reply.code(404).send({ error: "No existe esa unidad generadora." });
+  const assignedLocality = db.prepare("SELECT locality_id FROM power_generation_fuel_profiles WHERE unit_id = ?")
+    .get(unit.id) as { locality_id: string } | undefined;
+  if (assignedLocality && assignedLocality.locality_id !== localityId)
+    return reply.code(409).send({ error: "La avería debe registrarse en la localidad asignada a la central." });
   if (unit.status !== "online")
     return reply.code(409).send({ error: "La unidad ya está fuera de servicio o en mantenimiento." });
   const activeIncident = db.prepare(`SELECT id FROM power_generation_incidents
