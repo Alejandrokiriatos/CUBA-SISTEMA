@@ -1477,10 +1477,10 @@ app.post<{ Body: {
   const severity = String(request.body?.severity ?? "major");
   const reason = String(request.body?.reason ?? "").trim().slice(0, 240);
   const severityDefaults = severity === "critical"
-    ? { loss: 45, work: 8, priority: "emergency" }
+    ? { loss: 45, work: 8 }
     : severity === "major"
-      ? { loss: 25, work: 5, priority: "high" }
-      : { loss: 10, work: 2, priority: "normal" };
+      ? { loss: 25, work: 5 }
+      : { loss: 10, work: 2 };
   const conditionLossPercent = request.body?.conditionLossPercent ?? severityDefaults.loss;
   const requiredWork = request.body?.requiredWork ?? severityDefaults.work;
   const fuelUnitsPerWork = request.body?.fuelUnitsPerWork ?? 4;
@@ -1570,7 +1570,7 @@ app.post<{ Body: {
   const tankCapacityLiters = request.body?.tankCapacityLiters;
   const fuelLiters = request.body?.fuelLiters ?? 0;
   const consumptionLitersPerHour = request.body?.consumptionLitersPerHour;
-  const conditionWearPercentPerHour = request.body?.conditionWearPercentPerHour ?? 0;
+  const requestedConditionWearPercentPerHour = request.body?.conditionWearPercentPerHour;
   const idempotencyKey = String(request.body?.idempotencyKey ?? "").trim();
   const { findLocality } = await import("./world-data.js");
 
@@ -1586,6 +1586,8 @@ app.post<{ Body: {
   if (!Number.isFinite(consumptionLitersPerHour) || Number(consumptionLitersPerHour) < 0
     || Number(consumptionLitersPerHour) > 100_000)
     return reply.code(400).send({ error: "El consumo por hora debe estar entre 0 y 100.000 litros." });
+  const conditionWearPercentPerHour = requestedConditionWearPercentPerHour
+    ?? existing?.condition_wear_percent_per_hour ?? 0;
   if (!Number.isFinite(conditionWearPercentPerHour) || Number(conditionWearPercentPerHour) < 0
     || Number(conditionWearPercentPerHour) > 10)
     return reply.code(400).send({ error: "El desgaste horario debe estar entre 0 y 10 puntos porcentuales." });
@@ -1604,6 +1606,7 @@ app.post<{ Body: {
     .get(unit.id) as {
       unit_id: string; locality_id: string; tank_capacity_liters: number;
       fuel_quantity_liters: number; consumption_liters_per_hour: number;
+      condition_wear_percent_per_hour: number;
     } | undefined;
   if (existing && existing.locality_id !== localityId)
     return reply.code(409).send({ error: "La ubicación del tanque ya está asignada y no se puede trasladar automáticamente." });
