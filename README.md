@@ -73,7 +73,8 @@ Las amistades se almacenan en SQLite mediante `player_social_friendships`. Añad
 
 ## Interfaz de videojuego y mapa 2D
 
-La interfaz principal utiliza una identidad visual de videojuego caribeño: menú de inicio con portada ilustrada, ocho accesos rápidos, estado de los servicios locales y presencia multijugador, además del HUD del jugador y navegación adaptable. Incluye una carta 2D de Cuba con marcadores clicables para seleccionar provincias. Los recursos gráficos son SVG locales y se incluyen en el ZIP; el mapa es una ilustración de interfaz, no cartografía georreferenciada validada.
+En teléfonos, la interfaz adopta un estilo arcade-caribeño inspirado en la referencia visual aportada: colores vivos, cielo tropical, tarjetas claras, contornos oscuros, botones con relieve y navegación inferior. La pestaña «Más» reúne Transporte, Empleo, Mercado, Empresas, Economía y Perfil sin eliminar sus pantallas ni sus operaciones existentes.
+
 
 El centro de transporte y flotas está integrado en el menú principal. La URL antigua `/flotas.html` redirige a `/?screen=transport` para abrir esa sección después de iniciar sesión.
 
