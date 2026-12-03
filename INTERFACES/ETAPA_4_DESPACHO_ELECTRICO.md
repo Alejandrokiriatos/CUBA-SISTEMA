@@ -43,6 +43,12 @@ Todas las rutas requieren `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-wor
 | `POST /api/admin/power-grid/circuit` | Configura circuito, demanda, prioridad, respaldo y modo. |
 | `POST /api/admin/power-grid/generation-unit` | Registra o actualiza una unidad generadora. |
 | `POST /api/admin/power-grid/generation-fuel-profile` | Configura tanque, consumo horario y repostaje desde el almacén estatal. |
+| `POST /api/admin/power-grid/fuel-tankers` | Registra un camión activo como cisterna. |
+| `GET /api/admin/power-grid/fuel-logistics?provinceId=...` | Consulta cisternas y órdenes de suministro. |
+| `POST /api/admin/power-grid/fuel-deliveries` | Crea una orden y reserva capacidad del tanque destino. |
+| `POST /api/admin/power-grid/fuel-deliveries/:orderId/dispatch` | Carga y despacha una cisterna. |
+| `POST /api/admin/power-grid/fuel-deliveries/:orderId/unload` | Descarga el combustible cuando la cisterna llegó. |
+| `POST /api/admin/power-grid/fuel-deliveries/:orderId/cancel` | Cancela una orden todavía pendiente. |
 
 Los ciudadanos consultan el resultado local mediante `GET /api/world/power`. Cuando cambia la disponibilidad, el servidor actualiza `locality_infrastructure`, registra eventos e incidencias, desconecta cargadores domésticos si hay apagón y recalcula las operaciones de las empresas públicas afectadas.
 
