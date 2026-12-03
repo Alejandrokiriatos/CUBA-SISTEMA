@@ -857,6 +857,7 @@
           <div class="more-grid">
             <button class="more-tile tile-notifications" type="button" data-open-screen="notifications"><span>🔔</span><strong>Avisos del país <span class="more-notification-badge hidden" id="more-notification-badge">0</span></strong><small>Apagones y servicios</small><b>↗</b></button>
             <button class="more-tile tile-network" type="button" data-open-screen="services"><span>⚡</span><strong>Servicios públicos</strong><small>Electricidad e Internet provincial</small><b>↗</b></button>
+            <button class="more-tile tile-home" type="button" data-open-screen="housing"><span>🏠</span><strong>Mi vivienda</strong><small>Dirección y servicios del hogar</small><b>↗</b></button>
             <button class="more-tile tile-chat" type="button" data-open-screen="chat"><span>💬</span><strong>TropiChat</strong><small>Mensajes y contactos</small><b>↗</b></button>
             <button class="more-tile tile-market" type="button" data-open-screen="market"><span>🛒</span><strong>Mercado</strong><small>Tiendas de tu localidad</small><b>↗</b></button>
             <button class="more-tile tile-jobs" type="button" data-open-screen="jobs"><span>🧰</span><strong>Empleo</strong><small>Trabajos y turnos</small><b>↗</b></button>
@@ -895,6 +896,76 @@
           </div>
           <p class="system-note"><span class="note-dot"></span> Las velocidades son una referencia observada de una ventana móvil de siete días, no una garantía de velocidad actual en cada barrio. La electricidad y los cortes locales del juego se gestionan por separado en el servidor.</p>
           <p class="feedback" id="telecom-feedback" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="game-screen hidden" id="screen-housing">
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">HOGAR Y RESIDENCIA</p><h2>Mi vivienda</h2><p class="muted">Administra dónde resides y consulta los servicios conectados a tu hogar.</p></div>
+            <span class="stage-tag">SERVICIOS DEL HOGAR</span>
+          </div>
+
+          <section class="housing-address-panel">
+            <div class="housing-panel-heading">
+              <div><p class="eyebrow">DOMICILIO REGISTRADO</p><h3 id="housing-address-title">Consultando tu residencia...</h3><p id="housing-location" class="muted">—</p></div>
+              <span class="housing-status-pill" id="housing-tenure">RESIDENCIA ASIGNADA</span>
+            </div>
+            <div class="housing-facts-grid">
+              <article><span>Tipo de vivienda</span><strong id="housing-type">—</strong></article>
+              <article><span>Contador eléctrico</span><strong id="housing-meter">—</strong></article>
+              <article><span>Barrio</span><strong id="housing-neighborhood">—</strong></article>
+            </div>
+            <div class="housing-services-grid">
+              <article class="housing-service-card"><span>⚡ Electricidad</span><strong id="housing-electricity">Consultando...</strong><small id="housing-electricity-note">Estado de tu suministro</small></article>
+              <article class="housing-service-card"><span>📡 Internet móvil</span><strong id="housing-network">Consultando...</strong><small id="housing-network-note">Conectividad en el domicilio</small></article>
+              <article class="housing-service-card"><span>🔌 Cargador doméstico</span><strong id="housing-charger">Consultando...</strong><small id="housing-charger-note">Disponibilidad del cargador</small></article>
+              <article class="housing-service-card"><span>💧 Agua</span><strong id="housing-water">—</strong><small>Conexión residencial registrada</small></article>
+            </div>
+          </section>
+
+          <section class="housing-form-panel">
+            <div class="section-heading">
+              <div><p class="eyebrow">GESTIÓN DEL DOMICILIO</p><h3>Actualizar dirección</h3></div>
+              <button class="chat-refresh" id="refresh-housing" type="button" aria-label="Actualizar vivienda">↻</button>
+            </div>
+            <form id="housing-form" class="housing-form">
+              <label>Barrio o reparto
+                <input id="housing-neighborhood-input" maxlength="50" minlength="2" placeholder="Ej. Cayo Hueso" required>
+              </label>
+              <label>Calle
+                <input id="housing-street-input" maxlength="60" minlength="2" placeholder="Nombre de la calle" required>
+              </label>
+              <div class="housing-form-row">
+                <label>Número
+                  <input id="housing-number-input" maxlength="12" placeholder="Ej. 214" required>
+                </label>
+                <label>Apartamento / interior
+                  <input id="housing-apartment-input" maxlength="12" placeholder="Ej. 3B" required>
+                </label>
+              </div>
+              <label>Edificio (opcional)
+                <input id="housing-building-input" maxlength="60" placeholder="Nombre o número del edificio">
+              </label>
+              <label>Tipo de vivienda
+                <select id="housing-type-input">
+                  <option value="apartment">Apartamento</option>
+                  <option value="house">Casa</option>
+                  <option value="room">Habitación</option>
+                </select>
+              </label>
+              <label class="housing-move-confirm hidden" id="housing-move-confirm-wrap">
+                <span><input id="housing-move-confirm" type="checkbox"> Confirmo trasladar mi residencia a mi ubicación actual.</span>
+              </label>
+              <p class="housing-move-hint" id="housing-move-hint">Puedes corregir los datos de tu domicilio actual.</p>
+              <button class="primary-button" id="housing-save" type="submit">Guardar domicilio <span aria-hidden="true">→</span></button>
+              <p class="feedback" id="housing-feedback" role="status" aria-live="polite"></p>
+            </form>
+          </section>
+
+          <section class="housing-history-panel">
+            <div class="section-heading"><div><p class="eyebrow">HISTORIAL</p><h3>Mis cambios de residencia</h3></div></div>
+            <div class="housing-history-list" id="housing-history-list"><p class="presence-empty">Consultando historial...</p></div>
+          </section>
+          <p class="system-note"><span class="note-dot"></span> Esta primera versión guarda tu domicilio y el historial de mudanzas. Los contratos de alquiler, compra de casas, pagos de renta, agua y consumo eléctrico detallado se incorporarán como sistemas conectados al país.</p>
         </section>
 
         <section class="game-screen hidden" id="screen-notifications">
