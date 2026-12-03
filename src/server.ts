@@ -1483,6 +1483,9 @@ app.post<{ Body: {
     .get(provinceId, unitCode) as { id: string; province_id: string; unit_code: string } | undefined;
   if (!unit) return reply.code(404).send({ error: "No existe esa unidad generadora en la provincia." });
 
+  // Close the previous accounting interval before changing tank size,
+  // burn rate or adding fuel; configuration edits must not erase elapsed use.
+  settlePowerGenerationFuel(provinceId);
   const existing = db.prepare("SELECT * FROM power_generation_fuel_profiles WHERE unit_id = ?")
     .get(unit.id) as {
       unit_id: string; locality_id: string; tank_capacity_liters: number;
