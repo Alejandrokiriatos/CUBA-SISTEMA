@@ -966,6 +966,22 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(openCashShiftAgain.json().replayed, true);
   assert.equal(openCashShiftAgain.json().shiftId, openCashShift.json().shiftId);
 
+  const secondOpenCashShift = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/cash-shifts/open",
+    bob.cookie,
+    { openingCashCents: 0, idempotencyKey: "bob-business-cash-open-0002" }
+  );
+  assert.equal(secondOpenCashShift.statusCode, 409);
+
+  const otherCitizenCannotCloseCashShift = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/cash-shifts/" + openCashShift.json().shiftId + "/close",
+    carol.cookie,
+    { closingCashCents: 500 }
+  );
+  assert.equal(otherCitizenCannotCloseCashShift.statusCode, 403);
+
   const ownerCannotRemoveCashierWithOpenTill = await request(
     "DELETE",
     "/api/businesses/" + businessId + "/members/" + bob.session.character.id,
@@ -1034,6 +1050,12 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(closeCashShiftAgain.statusCode, 200);
   assert.equal(closeCashShiftAgain.json().replayed, true);
   assert.equal(closeCashShiftAgain.json().balanceCents, 6200);
+
+  const bobClosedShiftHistory = await request("GET", "/api/businesses", bob.cookie);
+  assert.equal(bobClosedShiftHistory.json().businesses[0].cashRegister, null);
+  assert.equal(bobClosedShiftHistory.json().businesses[0].cashShiftHistory[0].status, "closed");
+  assert.equal(bobClosedShiftHistory.json().businesses[0].cashShiftHistory[0].cashSalesCents, 5000);
+  assert.equal(bobClosedShiftHistory.json().businesses[0].cashShiftHistory[0].differenceCents, 0);
 
   const marketAfterPosSale = await request("GET", "/api/business-market", carol.cookie);
   assert.equal(marketAfterPosSale.json().stores[0].items[0].stock, 2);
