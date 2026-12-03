@@ -124,7 +124,7 @@ async function enterGame(session) {
   const requestedScreen = new URLSearchParams(window.location.search).get("screen");
   setScreen(requestedScreen || "home");
   updateCitizen(session);
-  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadContacts(), loadEconomy(), loadInventory(), loadJobs(), loadBusinesses()]);
+  await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadWorldEvents(), loadContacts(), loadEconomy(), loadInventory(), loadJobs(), loadBusinesses()]);
   if (requestedScreen === "transport") await loadFleetPanel();
 }
 
@@ -196,6 +196,105 @@ async function loadServices() {
     $("#home-electricity-note").textContent = error.message;
     $("#home-network-note").textContent = "No se pudo consultar la cobertura.";
     updatePhoneSignal();
+    return null;
+  }
+}
+
+function formatWorldEventDate(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "Fecha no disponible";
+  return new Intl.DateTimeFormat("es", {
+    day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit"
+  }).format(date);
+}
+
+async function loadWorldEvents() {
+  const list = $("#world-events-list");
+  if (!list) return;
+  try {
+    const feed = await api("/api/world/events");
+    const place = feed.locality;
+    $("#world-bulletin-location").textContent = place.localityName + " · " + place.provinceName;
+    $("#world-bulletin-count").textContent = feed.inTransit
+      ? "Boletín pausado durante el viaje"
+      : feed.activeCount + " incidencias activas · " + feed.events.length + " avisos recientes";
+    $("#world-bulletin-updated").textContent = "Actualizado " + formatWorldEventDate(feed.publishedAt);
+    list.replaceChildren();
+
+    if (feed.inTransit) {
+      const empty = document.createElement("p");
+      empty.className = "world-events-empty";
+      empty.textContent = "Cuando llegues a tu destino aparecerán los avisos de esa localidad.";
+      list.append(empty);
+      return feed;
+    }
+
+    if (!feed.events.length) {
+      const empty = document.createElement("p");
+      empty.className = "world-events-empty";
+      empty.textContent = "No hay averías registradas en los últimos siete días. Los servicios locales están bajo seguimiento.";
+      list.append(empty);
+      return feed;
+    }
+
+    feed.events.forEach((event) => {
+      const card = document.createElement("article");
+      card.className = "world-event-card " + (event.status === "open" ? "is-active" : "is-resolved");
+
+      const icon = document.createElement("span");
+      icon.className = "world-event-icon";
+      icon.setAttribute("aria-hidden", "true");
+      icon.textContent = event.category === "electricity" ? "⚡" : "📡";
+
+      const content = document.createElement("div");
+      content.className = "world-event-content";
+
+      const heading = document.createElement("div");
+      heading.className = "world-event-heading";
+      const title = document.createElement("strong");
+      title.textContent = event.title;
+      const badge = document.createElement("span");
+      badge.className = "world-event-badge " + (event.status === "open" ? "is-active" : "is-resolved");
+      badge.textContent = event.statusLabel;
+      heading.append(title, badge);
+
+      const description = document.createElement("p");
+      description.textContent = event.description || "Incidencia registrada por el servidor.";
+
+      const meta = document.createElement("div");
+      meta.className = "world-event-meta";
+      const timestamp = document.createElement("time");
+      timestamp.dateTime = event.resolvedAt || event.createdAt;
+      timestamp.textContent = formatWorldEventDate(event.resolvedAt || event.createdAt);
+      meta.append(timestamp);
+
+      if (event.status === "open") {
+        const progress = document.createElement("span");
+        progress.textContent = "Reparación: " + event.completedWork + "/" + event.requiredWork;
+        meta.append(progress);
+
+        const track = document.createElement("div");
+        track.className = "world-event-progress";
+        const fill = document.createElement("span");
+        fill.style.width = Math.max(0, Math.min(100, Number(event.progressPercent) || 0)) + "%";
+        track.append(fill);
+        content.append(heading, description, meta, track);
+      } else {
+        content.append(heading, description, meta);
+      }
+
+      card.append(icon, content);
+      list.append(card);
+    });
+    return feed;
+  } catch (error) {
+    $("#world-bulletin-count").textContent = "No se pudo actualizar";
+    $("#world-bulletin-updated").textContent = "—";
+    list.replaceChildren();
+    const empty = document.createElement("p");
+    empty.className = "world-events-empty";
+    empty.textContent = error.message || "El boletín no está disponible.";
+    list.append(empty);
     return null;
   }
 }
@@ -3455,6 +3554,7 @@ setInterval(() => {
   if (!gamePanel.classList.contains("hidden")) {
     syncPresence();
     loadServices();
+    loadWorldEvents();
     loadContacts();
   }
 }, 15_000);
@@ -3463,6 +3563,7 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && !gamePanel.classList.contains("hidden")) {
     syncPresence();
     loadServices();
+    loadWorldEvents();
   }
 });
 
