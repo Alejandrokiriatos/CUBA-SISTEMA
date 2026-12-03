@@ -23,6 +23,7 @@
 - Si el desgaste lleva la condición al 45% o menos, el servidor crea una incidencia preventiva y pone la unidad en mantenimiento.
 - La API protegida `POST /api/admin/power-grid/generation-unit/failure` registra averías mecánicas, eléctricas, de combustible y sobrecalentamiento. Las averías importantes ponen la unidad en mantenimiento; las críticas la dejan fuera de servicio.
 - Las averías generan órdenes de reparación para el puesto `operario-electrico`. La reparación requiere empleo, turno, materiales y aportaciones de trabajo. Al completarse, recupera condición, restaura estado, cierra la incidencia y recalcula el despacho.
+- El sector público cuenta ahora con una quinta empresa: `empresa-acueducto`, con empleo `operario-acueducto`, existencias propias de combustible y repuestos, dotación de personal y dependencia operativa de la electricidad.
 
 ## Logística de combustible por cisternas
 
@@ -59,15 +60,19 @@
 - SQLite persiste cada sector en `locality_water_sectors`, identificado por provincia, localidad y nombre del barrio/reparto.
 - La condición técnica de la tubería reduce la presión y la cobertura. Una válvula cerrada aísla el sector sin apagar toda la red principal.
 - Los cambios de presión/estado se guardan en `locality_water_sector_events`.
+- Las averías localizadas de tubería o válvula, y las averías de bomba/fuente de la localidad, se registran en `locality_water_incidents`.
+- La API protegida `POST /api/admin/water/failure` puede cerrar una válvula por rotura/avería, degradar la condición de una tubería o detener una bomba/fuente. Una misma zona o equipo no puede acumular averías abiertas duplicadas.
+- Cada avería crea una orden para la nueva empresa estatal `empresa-acueducto`, asignada al puesto `operario-acueducto`. Los trabajadores usan el sistema de empleo y turnos, y consumen repuestos/combustible de su almacén al aportar trabajo.
+- Al completar la reparación, el sistema restaura la condición previa de la tubería, vuelve a abrir la válvula o restituye la capacidad de bomba/fuente. La incidencia se cierra y el suministro se vuelve a calcular.
 - La API `POST /api/admin/water/sector` configura una válvula y la condición de tuberías de un barrio. El servicio residencial usa el barrio de la vivienda para consultar su sector.
 - `GET /api/admin/water/state?provinceId=...` devuelve la red local y los sectores configurados con su presión, condición, válvula e historial reciente.
 - Si una residencia pertenece a un sector sin configurar, hereda el estado general de la localidad.
 
 La sectorización actual es una primera capa de control por barrio: todavía no modela una red física de tuberías, topología, nodos, diámetros, caudales ni depósitos separados.
 
-## Efecto sobre empresas públicas
+## Empresas públicas y acueductos
 
-Las cuatro empresas públicas reciben ahora la disponibilidad y presión del agua como dependencia adicional. Una avería de acueducto o baja presión reduce capacidad operativa y añade restricciones. Cuando la localidad no tiene red de agua configurada, ese factor se omite para no inventar una interrupción.
+El catálogo contiene cinco empresas públicas. Las empresas con dependencias de agua reciben la disponibilidad y presión local como factor operativo; una avería de acueducto o baja presión reduce su capacidad y añade restricciones. La nueva `Empresa de Acueductos` tiene una dependencia alta de electricidad para operar bombas y depósitos, y su propia capacidad no cae por la falta de agua que está intentando restablecer. Cuando una localidad no tiene red de agua configurada, el factor se omite para no inventar una interrupción.
 
 ## Rutas administrativas y ciudadanas
 
@@ -89,6 +94,7 @@ Todas las rutas administrativas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-w
 | `POST /api/admin/power-grid/fuel-deliveries/:orderId/cancel` | Cancela una orden pendiente. |
 | `POST /api/admin/water/locality` | Configura el acueducto principal de una localidad. |
 | `POST /api/admin/water/sector` | Configura válvula y condición de tuberías por barrio/reparto. |
+| `POST /api/admin/water/failure` | Registra una rotura o avería de tubería, válvula, bomba o fuente y crea la orden laboral. |
 | `GET /api/admin/water/state?provinceId=...` | Consulta redes y sectores de agua por localidad. |
 | `GET /api/admin/water/meters?provinceId=...` | Consulta contadores domésticos. |
 | `POST /api/admin/water/household-meter` | Ajusta asignación diaria de un contador. |
@@ -102,7 +108,7 @@ Todas las rutas administrativas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-w
 - `tests/power-grid-fuel.test.ts`: consumo temporal, tanque vacío y límite de recuperación.
 - `tests/water-system.test.ts`: bombeo, apagones, respaldo, almacenamiento, válvulas y tuberías deterioradas.
 - `tests/public-enterprise-operations.test.ts`: dependencia empresarial del agua y la presión.
-- `tests/server.integration.test.ts`: combustible, cisternas, averías, reparación laboral, agua residencial, contadores, sectorización y efecto sobre empresas públicas.
+- `tests/server.integration.test.ts`: combustible, cisternas, averías de centrales, reparación de generadores, agua residencial, contadores, sectorización, averías de acueducto y reparación por operarios de agua.
 
 **Validación pendiente:** las nuevas rutas, migraciones y pruebas de integración de estos bloques todavía no se han ejecutado. Tampoco se ha ejecutado el conjunto completo (`npm test` ni `npm run typecheck`). No se inició GitHub Actions para evitar consumir cuota de CI.
 
@@ -111,7 +117,7 @@ Todas las rutas administrativas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-w
 - Las capacidades, demandas, consumos, presiones y desgaste son parámetros de simulación; no son mediciones oficiales por circuito, barrio o vivienda.
 - La sectorización calcula la presión del barrio aplicando condición de tubería y válvula sobre el suministro de la localidad. No simula todavía la topología real ni caudales de una red de tuberías.
 - Faltan depósitos secundarios, bombas por sector, válvulas conectadas por tramos, roturas localizadas con reparación laboral y consumos detallados por aparato.
-- Faltan contratos preventivos, catálogo de piezas específicas y cuadrillas de mantenimiento de centrales.
+- Las averías de acueducto todavía tienen tipos y reglas iniciales. Faltan catálogos de piezas específicas, depósitos de repuestos, brigadas por turno y tiempos de reparación diferenciados.
 - Faltan almacenamiento eléctrico compartido, respaldo doméstico, depósitos intermedios, rutas de retorno y planificación automática de cisternas.
 - El panel visual de administración de redes y logística sigue pendiente; la configuración actual se realiza mediante APIs protegidas.
 
