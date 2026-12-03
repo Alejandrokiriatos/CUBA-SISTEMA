@@ -2864,10 +2864,11 @@ function renderJobTasks() {
     : "Tu localidad";
 
   const tasks = jobTaskState.tasks || [];
-  if (!tasks.length) {
+  const maintenanceOrders = jobTaskState.maintenanceOrders || [];
+  if (!tasks.length && !maintenanceOrders.length) {
     const empty = document.createElement("p");
     empty.className = "presence-empty";
-    empty.textContent = "No hay averías abiertas en esta localidad. Los servicios funcionan con normalidad.";
+    empty.textContent = "No hay averías ni órdenes de mantenimiento abiertas en esta localidad.";
     list.append(empty);
     return;
   }
@@ -2921,6 +2922,78 @@ function renderJobTasks() {
     card.append(top, description, progressMeta, track, bottom);
     list.append(card);
   });
+
+  maintenanceOrders.forEach((order) => {
+    const card = document.createElement("article");
+    card.className = "job-task-card maintenance";
+    const top = document.createElement("div");
+    top.className = "job-task-top";
+    const titleWrap = document.createElement("div");
+    const type = document.createElement("span");
+    type.className = "eyebrow";
+    type.textContent = "MANTENIMIENTO · " + order.priority.toUpperCase();
+    const title = document.createElement("h4");
+    title.textContent = order.title;
+    titleWrap.append(type, title);
+    const status = document.createElement("span");
+    status.className = "job-task-status";
+    status.textContent = "Orden de empresa estatal";
+    top.append(titleWrap, status);
+
+    const description = document.createElement("p");
+    description.textContent = order.description || "Trabajo técnico programado por la empresa estatal.";
+    const progressMeta = document.createElement("div");
+    progressMeta.className = "job-task-progress-meta";
+    const progressLabel = document.createElement("span");
+    progressLabel.textContent = "Progreso de mantenimiento";
+    const progressCount = document.createElement("strong");
+    progressCount.textContent = order.completedWork + " / " + order.requiredWork + " aportaciones";
+    progressMeta.append(progressLabel, progressCount);
+    const track = document.createElement("div");
+    track.className = "job-task-progress";
+    const fill = document.createElement("div");
+    fill.style.width = Math.max(0, Math.min(100, order.progressPercent || 0)) + "%";
+    track.append(fill);
+    const material = document.createElement("small");
+    material.className = "public-enterprise-resource-line";
+    material.textContent = "Por aportación: " + order.fuelUnitsPerWork + " L de combustible · "
+      + order.sparePartsUnitsPerWork + " piezas.";
+    const bottom = document.createElement("div");
+    bottom.className = "job-task-bottom";
+    const reason = document.createElement("small");
+    reason.textContent = order.reason;
+    const action = document.createElement("button");
+    action.type = "button";
+    action.className = "job-task-action";
+    action.disabled = !order.canContribute;
+    action.textContent = order.canContribute ? "Realizar mantenimiento" : "No disponible";
+    if (order.canContribute) {
+      action.addEventListener("click", () => contributeToMaintenanceOrder(order.id, action));
+    }
+    bottom.append(reason, action);
+    card.append(top, description, progressMeta, track, material, bottom);
+    list.append(card);
+  });
+}
+
+async function contributeToMaintenanceOrder(orderId, button) {
+  button.disabled = true;
+  $("#job-task-feedback").style.color = "var(--muted)";
+  $("#job-task-feedback").textContent = "Registrando mantenimiento y consumo de almacén...";
+  try {
+    const result = await api("/api/jobs/maintenance-orders/" + encodeURIComponent(orderId) + "/work", {
+      method: "POST"
+    });
+    await Promise.allSettled([loadJobs(), loadServices()]);
+    $("#job-task-feedback").style.color = "var(--mint)";
+    $("#job-task-feedback").textContent = result.completed
+      ? "Mantenimiento completado. Se consumieron los materiales configurados y mejoró la condición de los equipos."
+      : "Aportación registrada: " + result.completedWork + " de " + result.requiredWork + ". Finaliza tu turno para volver a contribuir.";
+  } catch (error) {
+    $("#job-task-feedback").style.color = "var(--danger)";
+    $("#job-task-feedback").textContent = error.message || "No se pudo registrar el mantenimiento.";
+    button.disabled = false;
+  }
 }
 
 async function contributeToServiceTask(incidentId, button) {

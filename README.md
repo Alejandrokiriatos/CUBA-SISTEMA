@@ -307,3 +307,11 @@ La residencia determina dónde funciona el cargador doméstico. Todavía faltan 
 
 
 El panel administrativo de servicios incluye reposición por cantidad para combustible y repuestos. Las fichas de empresas muestran cantidades/capacidades del almacén y los nombres/oficios de la guardia NPC actualmente activa.
+
+
+### Mantenimiento de empresas estatales
+- Cada avería abierta de electricidad o red móvil genera una orden técnica asociada a la empresa estatal y al oficio correspondiente.
+- El panel Empleo expone las órdenes preventivas creadas por administración; solo el empleado de la empresa/oficio, en su localidad y con turno activo, puede aportar.
+- Cada aportación consume combustible y repuestos del almacén simulado y deja un movimiento idempotente. Un turno no se puede reutilizar para aportar dos veces.
+- Al completar una orden preventiva, la condición de los equipos aumenta cinco puntos (máximo 100). Las reparaciones de averías continúan restableciendo el servicio compartido.
+- API administrativa: `POST /api/admin/public-enterprises/maintenance-orders`; el trabajador usa `POST /api/jobs/maintenance-orders/:orderId/work`.

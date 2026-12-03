@@ -194,6 +194,57 @@ test("two accounts share server-managed presence, travel and phone charging rule
     .get() as { count: number };
   assert.equal(enterpriseResourceHistory.count, 2);
 
+  const maintenanceOrderResponse = await app.inject({
+    method: "POST",
+    url: "/api/admin/public-enterprises/maintenance-orders",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      companyId: "empresa-electrica", provinceId: "la-habana", localityId: "centro-habana",
+      title: "Mantenimiento preventivo del tablero",
+      description: "Inspección y sustitución de un componente de control.",
+      priority: "high", requiredWork: 1, fuelUnitsPerWork: 4, sparePartsUnitsPerWork: 1
+    }
+  });
+  assert.equal(maintenanceOrderResponse.statusCode, 201, maintenanceOrderResponse.body);
+  const maintenanceWorker = await register("maintenance-worker@example.test");
+  const maintenanceWorkerId = maintenanceWorker.session.character.id;
+  db.prepare(`INSERT INTO player_employments (character_id, company_id, job_id, status, hired_at)
+    VALUES (?, 'empresa-electrica', 'operario-electrico', 'active', ?)`)
+    .run(maintenanceWorkerId, new Date().toISOString());
+  const maintenanceShiftId = "maintenance-shift-integration-0001";
+  db.prepare(`INSERT INTO player_work_shifts
+    (id, character_id, company_id, job_id, started_at, status)
+    VALUES (?, ?, 'empresa-electrica', 'operario-electrico', ?, 'active')`)
+    .run(maintenanceShiftId, maintenanceWorkerId, new Date(Date.now() - 120_000).toISOString());
+
+  const maintenanceTasks = await request("GET", "/api/jobs/tasks", maintenanceWorker.cookie);
+  assert.equal(maintenanceTasks.statusCode, 200, maintenanceTasks.body);
+  const availableOrder = maintenanceTasks.json().maintenanceOrders.find(
+    (order: { id: string }) => order.id === maintenanceOrderResponse.json().orderId
+  );
+  assert.ok(availableOrder?.canContribute);
+  const spareBeforeMaintenance = db.prepare(`SELECT quantity_units FROM public_enterprise_stock
+    WHERE company_id = 'empresa-electrica' AND province_id = 'la-habana'
+      AND locality_id = 'centro-habana' AND resource_type = 'spare_parts'`)
+    .get() as { quantity_units: number };
+
+  const maintenanceContribution = await request(
+    "POST", "/api/jobs/maintenance-orders/" + maintenanceOrderResponse.json().orderId + "/work",
+    maintenanceWorker.cookie
+  );
+  assert.equal(maintenanceContribution.statusCode, 200, maintenanceContribution.body);
+  assert.equal(maintenanceContribution.json().completed, true);
+  const duplicateMaintenanceContribution = await request(
+    "POST", "/api/jobs/maintenance-orders/" + maintenanceOrderResponse.json().orderId + "/work",
+    maintenanceWorker.cookie
+  );
+  assert.equal(duplicateMaintenanceContribution.statusCode, 409);
+  const spareAfterMaintenance = db.prepare(`SELECT quantity_units FROM public_enterprise_stock
+    WHERE company_id = 'empresa-electrica' AND province_id = 'la-habana'
+      AND locality_id = 'centro-habana' AND resource_type = 'spare_parts'`)
+    .get() as { quantity_units: number };
+  assert.equal(spareAfterMaintenance.quantity_units, spareBeforeMaintenance.quantity_units - 1);
+
   const forbiddenTeleport = await request("POST", "/api/world/location", alice.cookie, {
     provinceId: "matanzas",
     localityId: "varadero"

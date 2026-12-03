@@ -837,6 +837,43 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_work_contributions_incident
     ON player_work_contributions(incident_id, created_at);
 
+  CREATE TABLE IF NOT EXISTS public_enterprise_maintenance_orders (
+    id TEXT PRIMARY KEY,
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    source_incident_id TEXT UNIQUE REFERENCES locality_service_incidents(id) ON DELETE SET NULL,
+    job_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low','normal','high','emergency')),
+    required_work INTEGER NOT NULL CHECK (required_work BETWEEN 1 AND 100),
+    completed_work INTEGER NOT NULL DEFAULT 0 CHECK (completed_work >= 0),
+    fuel_units_per_work INTEGER NOT NULL DEFAULT 5 CHECK (fuel_units_per_work BETWEEN 0 AND 1000),
+    spare_parts_units_per_work INTEGER NOT NULL DEFAULT 1 CHECK (spare_parts_units_per_work BETWEEN 0 AND 100),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','in_progress','completed','cancelled')),
+    created_at TEXT NOT NULL,
+    closed_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_maintenance_locality
+    ON public_enterprise_maintenance_orders(province_id, locality_id, status, priority, created_at);
+  CREATE INDEX IF NOT EXISTS idx_public_maintenance_company
+    ON public_enterprise_maintenance_orders(company_id, province_id, locality_id, status);
+
+  CREATE TABLE IF NOT EXISTS public_enterprise_maintenance_contributions (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES public_enterprise_maintenance_orders(id) ON DELETE CASCADE,
+    shift_id TEXT NOT NULL UNIQUE REFERENCES player_work_shifts(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    work_points INTEGER NOT NULL DEFAULT 1 CHECK (work_points = 1),
+    fuel_units INTEGER NOT NULL DEFAULT 0 CHECK (fuel_units >= 0),
+    spare_parts_units INTEGER NOT NULL DEFAULT 0 CHECK (spare_parts_units >= 0),
+    created_at TEXT NOT NULL,
+    UNIQUE(order_id, shift_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_maintenance_contributions_order
+    ON public_enterprise_maintenance_contributions(order_id, created_at);
+
   CREATE TABLE IF NOT EXISTS player_notifications (
     id TEXT PRIMARY KEY,
     character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,

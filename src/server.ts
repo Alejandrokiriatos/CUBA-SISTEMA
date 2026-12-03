@@ -484,6 +484,14 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
   syncLocalityPowerState(character.province_id, character.locality_id);
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
   const network = getTelecomQualitySnapshot(character.province_id, character.locality_id);
+  const companies = syncPublicEnterpriseOperations(character.province_id, character.locality_id);
+  const maintenanceOrders = db.prepare(`SELECT id, company_id, job_id, title, description, priority,
+      required_work, completed_work, status, created_at
+    FROM public_enterprise_maintenance_orders
+    WHERE province_id = ? AND locality_id = ? AND status IN ('open','in_progress')
+    ORDER BY CASE priority WHEN 'emergency' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
+      created_at ASC LIMIT 30`)
+    .all(character.province_id, character.locality_id);
   return {
     provinceId: character.province_id,
     localityId: character.locality_id,
@@ -494,8 +502,7 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
       networkStatus: network.status,
       networkQualityScore: network.qualityScore
     },
-    companies: syncPublicEnterpriseOperations(character.province_id, character.locality_id),
-    updatedAt: now()
+    companies, maintenanceOrders, updatedAt: now()
   };
 });
 
@@ -1038,6 +1045,58 @@ app.post<{ Body: {
     request.log.error(error);
     return reply.code(409).send({ error: "No se pudo registrar la reposición." });
   }
+});
+
+app.post<{ Body: {
+  companyId?: string; provinceId?: string; localityId?: string;
+  title?: string; description?: string; priority?: string; requiredWork?: number;
+  fuelUnitsPerWork?: number; sparePartsUnitsPerWork?: number;
+} }>("/api/admin/public-enterprises/maintenance-orders", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de mantenimiento no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const companyId = String(request.body?.companyId ?? "").trim();
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const title = String(request.body?.title ?? "").trim().slice(0, 100);
+  const description = String(request.body?.description ?? "").trim().slice(0, 500);
+  const priority = String(request.body?.priority ?? "normal");
+  const requiredWork = request.body?.requiredWork;
+  const fuelUnitsPerWork = request.body?.fuelUnitsPerWork ?? 5;
+  const sparePartsUnitsPerWork = request.body?.sparePartsUnitsPerWork ?? 1;
+  const jobByCompany: Record<string, string> = {
+    "empresa-electrica": "operario-electrico",
+    "telecomunicaciones": "tecnico-telecom",
+    "comercio-abastecimiento": "dependiente-comercio",
+    "transporte-provincial": "mecanico-transporte"
+  };
+
+  if (!jobByCompany[companyId])
+    return reply.code(400).send({ error: "Selecciona una empresa estatal válida." });
+  if (title.length < 4 || !Number.isSafeInteger(requiredWork) || Number(requiredWork) < 1 || Number(requiredWork) > 100)
+    return reply.code(400).send({ error: "El título y el trabajo requerido no son válidos." });
+  if (!["low","normal","high","emergency"].includes(priority))
+    return reply.code(400).send({ error: "Selecciona una prioridad válida." });
+  if (!Number.isSafeInteger(fuelUnitsPerWork) || Number(fuelUnitsPerWork) < 0 || Number(fuelUnitsPerWork) > 1000
+    || !Number.isSafeInteger(sparePartsUnitsPerWork) || Number(sparePartsUnitsPerWork) < 0 || Number(sparePartsUnitsPerWork) > 100)
+    return reply.code(400).send({ error: "El consumo por aportación no es válido." });
+
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad no existe." });
+
+  const id = randomUUID();
+  const createdAt = now();
+  db.prepare(`INSERT INTO public_enterprise_maintenance_orders
+    (id, company_id, province_id, locality_id, job_id, title, description, priority,
+     required_work, fuel_units_per_work, spare_parts_units_per_work, status, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`)
+    .run(id, companyId, provinceId, localityId, jobByCompany[companyId], title, description,
+      priority, requiredWork, fuelUnitsPerWork, sparePartsUnitsPerWork, createdAt);
+  audit(null, "public_enterprise.maintenance_created", { orderId: id, companyId, provinceId, localityId, priority });
+  return reply.code(201).send({ ok: true, orderId: id, status: "open", createdAt });
 });
 
 app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state", async (request, reply) => {
@@ -2433,7 +2492,43 @@ function consumePublicEnterpriseFuelReserve(
   return next;
 }
 
+function ensureLocalityServiceMaintenanceOrders(provinceId: string, localityId: string) {
+  const incidents = db.prepare(`SELECT id, province_id, locality_id, service_type, title, description, required_work
+    FROM locality_service_incidents
+    WHERE province_id = ? AND locality_id = ? AND status = 'open'`)
+    .all(provinceId, localityId) as {
+      id: string; province_id: string; locality_id: string; service_type: string;
+      title: string; description: string; required_work: number;
+    }[];
+
+  for (const incident of incidents) {
+    const companyId = incident.service_type === "electricity" ? "empresa-electrica"
+      : incident.service_type === "mobile_network" ? "telecomunicaciones" : null;
+    const jobId = companyId === "empresa-electrica" ? "operario-electrico"
+      : companyId === "telecomunicaciones" ? "tecnico-telecom" : null;
+    if (!companyId || !jobId) continue;
+    db.prepare(`INSERT OR IGNORE INTO public_enterprise_maintenance_orders
+      (id, company_id, province_id, locality_id, source_incident_id, job_id,
+       title, description, priority, required_work, fuel_units_per_work,
+       spare_parts_units_per_work, status, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'emergency', ?, 6, 1, 'open', ?)`)
+      .run(
+        randomUUID(), companyId, incident.province_id, incident.locality_id,
+        incident.id, jobId, incident.title, incident.description,
+        incident.required_work, now()
+      );
+  }
+
+  db.prepare(`UPDATE public_enterprise_maintenance_orders
+    SET status = 'completed', completed_work = required_work, closed_at = COALESCE(closed_at, ?)
+    WHERE province_id = ? AND locality_id = ? AND source_incident_id IN (
+      SELECT id FROM locality_service_incidents WHERE status = 'resolved'
+    ) AND status IN ('open','in_progress')`)
+    .run(now(), provinceId, localityId);
+}
+
 function syncPublicEnterpriseOperations(provinceId: string, localityId: string) {
+  ensureLocalityServiceMaintenanceOrders(provinceId, localityId);
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const network = getTelecomQualitySnapshot(provinceId, localityId);
   const nationalNetworkIndex = liveTelecomIndexCache?.index ?? null;
@@ -4094,10 +4189,11 @@ app.get("/api/jobs/tasks", async (request, reply) => {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
+  syncPublicEnterpriseOperations(character.province_id, character.locality_id);
   const employment = db.prepare("SELECT company_id, job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
     .get(session.character.id) as { company_id: string; job_id: string } | undefined;
-  const shift = db.prepare("SELECT id, job_id, started_at FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
-    .get(session.character.id) as { id: string; job_id: string; started_at: string } | undefined;
+  const shift = db.prepare("SELECT id, company_id, job_id, started_at FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(session.character.id) as { id: string; company_id: string; job_id: string; started_at: string } | undefined;
   const shiftElapsedSeconds = shift
     ? Math.max(0, Math.floor((Date.now() - new Date(shift.started_at).getTime()) / 1000))
     : 0;
@@ -4113,17 +4209,61 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       status: string; created_at: string;
     }[];
 
+  const maintenanceRows = db.prepare(`SELECT id, company_id, job_id, title, description, priority,
+      required_work, completed_work, fuel_units_per_work, spare_parts_units_per_work, created_at
+    FROM public_enterprise_maintenance_orders
+    WHERE province_id = ? AND locality_id = ? AND source_incident_id IS NULL
+      AND status IN ('open','in_progress')
+    ORDER BY CASE priority WHEN 'emergency' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
+      created_at ASC LIMIT 30`)
+    .all(character.province_id, character.locality_id) as {
+      id: string; company_id: string; job_id: string; title: string; description: string;
+      priority: string; required_work: number; completed_work: number;
+      fuel_units_per_work: number; spare_parts_units_per_work: number; created_at: string;
+    }[];
+  const maintenanceOrders = maintenanceRows.map((order) => {
+    const usedByIncident = shift
+      ? Boolean(db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?").get(shift.id))
+      : false;
+    const usedByOrder = shift
+      ? Boolean(db.prepare("SELECT 1 FROM public_enterprise_maintenance_contributions WHERE shift_id = ?").get(shift.id))
+      : false;
+    const matchingJob = Boolean(employment && shift
+      && employment.company_id === order.company_id && employment.job_id === order.job_id
+      && shift.company_id === order.company_id && shift.job_id === order.job_id);
+    const canContribute = matchingJob && !usedByIncident && !usedByOrder
+      && shiftElapsedSeconds >= 60 && travel.status !== "in_transit";
+    const reason = travel.status === "in_transit" ? "No puedes trabajar mientras viajas."
+      : !employment ? "Necesitas un empleo activo."
+        : !shift ? "Comienza un turno para aportar trabajo."
+          : !matchingJob ? "Tu puesto no corresponde a esta orden."
+            : usedByIncident || usedByOrder ? "Ya utilizaste este turno para otra aportación."
+              : shiftElapsedSeconds < 60 ? "Completa al menos un minuto de turno."
+                : "Puedes aportar trabajo de mantenimiento.";
+    return {
+      id: order.id, companyId: order.company_id, jobId: order.job_id,
+      title: order.title, description: order.description, priority: order.priority,
+      completedWork: order.completed_work, requiredWork: order.required_work,
+      progressPercent: Math.min(100, Math.round(order.completed_work / order.required_work * 100)),
+      fuelUnitsPerWork: order.fuel_units_per_work,
+      sparePartsUnitsPerWork: order.spare_parts_units_per_work,
+      canContribute, reason, createdAt: order.created_at
+    };
+  });
+
   return {
     locality: { provinceId: character.province_id, localityId: character.locality_id },
     inTransit: travel.status === "in_transit",
     employment: employment ? { jobId: employment.job_id, companyId: employment.company_id } : null,
     activeShiftId: shift?.id ?? null,
+    maintenanceOrders,
     tasks: rows.map((incident) => {
       const expectedService = employment?.job_id === "operario-electrico" ? "electricity"
         : employment?.job_id === "tecnico-telecom" ? "mobile_network" : null;
       const matchingJob = expectedService === incident.service_type;
       const contributed = shift
         ? Boolean(db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?")
+            .get(shift.id) || db.prepare("SELECT 1 FROM public_enterprise_maintenance_contributions WHERE shift_id = ?")
             .get(shift.id))
         : false;
       const canContribute = Boolean(shift) && matchingJob && !contributed
@@ -4158,6 +4298,116 @@ app.get("/api/jobs/tasks", async (request, reply) => {
   };
 });
 
+app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId/work", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
+  const characterId = session.character.id;
+  if (refreshTravel(characterId).status === "in_transit")
+    return reply.code(409).send({ error: "No puedes trabajar durante un viaje." });
+
+  const employment = db.prepare("SELECT company_id, job_id FROM player_employments WHERE character_id = ? AND status = 'active'")
+    .get(characterId) as { company_id: string; job_id: string } | undefined;
+  if (!employment) return reply.code(409).send({ error: "Necesitas un empleo activo." });
+  const shift = db.prepare("SELECT id, company_id, job_id, started_at FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
+    .get(characterId) as { id: string; company_id: string; job_id: string; started_at: string } | undefined;
+  if (!shift) return reply.code(409).send({ error: "Debes tener un turno activo." });
+  const elapsed = Math.max(0, Math.floor((Date.now() - new Date(shift.started_at).getTime()) / 1000));
+  if (elapsed < 60) return reply.code(409).send({ error: "Completa al menos un minuto de turno." });
+  if (db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?").get(shift.id)
+    || db.prepare("SELECT 1 FROM public_enterprise_maintenance_contributions WHERE shift_id = ?").get(shift.id))
+    return reply.code(409).send({ error: "Ya utilizaste este turno para otra aportación." });
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(characterId) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+  const order = db.prepare(`SELECT * FROM public_enterprise_maintenance_orders
+    WHERE id = ? AND source_incident_id IS NULL AND status IN ('open','in_progress')`)
+    .get(request.params.orderId) as {
+      id: string; company_id: string; province_id: string; locality_id: string; job_id: string;
+      title: string; required_work: number; completed_work: number;
+      fuel_units_per_work: number; spare_parts_units_per_work: number;
+    } | undefined;
+  if (!order) return reply.code(404).send({ error: "La orden no está disponible." });
+  if (employment.company_id !== order.company_id || employment.job_id !== order.job_id
+    || shift.company_id !== order.company_id || shift.job_id !== order.job_id)
+    return reply.code(403).send({ error: "Tu empleo y turno no corresponden a esta orden." });
+  if (character.province_id !== order.province_id || character.locality_id !== order.locality_id)
+    return reply.code(409).send({ error: "Debes trabajar en la localidad de la orden." });
+
+  const contributionId = randomUUID();
+  const timestamp = now();
+  try {
+    const result = db.transaction(() => {
+      const current = db.prepare("SELECT status, required_work, completed_work FROM public_enterprise_maintenance_orders WHERE id = ?")
+        .get(order.id) as { status: string; required_work: number; completed_work: number } | undefined;
+      if (!current || !["open","in_progress"].includes(current.status) || current.completed_work >= current.required_work)
+        throw new Error("ORDER_CLOSED");
+      if (db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?").get(shift.id)
+        || db.prepare("SELECT 1 FROM public_enterprise_maintenance_contributions WHERE shift_id = ?").get(shift.id))
+        throw new Error("SHIFT_ALREADY_USED");
+      consumePublicEnterpriseStock(
+        order.company_id, order.province_id, order.locality_id, "fuel",
+        order.fuel_units_per_work, "Mantenimiento: " + order.title,
+        "maintenance:" + order.id + ":" + shift.id + ":fuel", characterId, order.id
+      );
+      consumePublicEnterpriseStock(
+        order.company_id, order.province_id, order.locality_id, "spare_parts",
+        order.spare_parts_units_per_work, "Repuestos: " + order.title,
+        "maintenance:" + order.id + ":" + shift.id + ":spares", characterId, order.id
+      );
+      const completedWork = Math.min(current.required_work, current.completed_work + 1);
+      const completed = completedWork >= current.required_work;
+      db.prepare(`INSERT INTO public_enterprise_maintenance_contributions
+        (id, order_id, shift_id, character_id, work_points, fuel_units, spare_parts_units, created_at)
+        VALUES (?, ?, ?, ?, 1, ?, ?, ?)`)
+        .run(contributionId, order.id, shift.id, characterId,
+          order.fuel_units_per_work, order.spare_parts_units_per_work, timestamp);
+      db.prepare(`UPDATE public_enterprise_maintenance_orders
+        SET completed_work = ?, status = ?, closed_at = ?
+        WHERE id = ? AND status IN ('open','in_progress')`)
+        .run(completedWork, completed ? "completed" : "in_progress", completed ? timestamp : null, order.id);
+
+      let equipmentConditionPercent: number | null = null;
+      if (completed) {
+        const resources = getPublicEnterpriseResourceState(order.company_id, order.province_id, order.locality_id);
+        equipmentConditionPercent = Math.min(100, resources.equipmentConditionPercent + 5);
+        db.prepare(`UPDATE public_enterprise_resource_controls SET equipment_condition_percent = ?, updated_at = ?
+          WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+          .run(equipmentConditionPercent, timestamp, order.company_id, order.province_id, order.locality_id);
+        db.prepare(`INSERT INTO public_enterprise_resource_history
+          (id, company_id, province_id, locality_id, previous_staffing_percent, current_staffing_percent,
+           previous_fuel_percent, current_fuel_percent, previous_spares_percent, current_spares_percent,
+           previous_equipment_percent, current_equipment_percent, notes, changed_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          .run(
+            randomUUID(), order.company_id, order.province_id, order.locality_id,
+            resources.staffingCoveragePercent, resources.staffingCoveragePercent,
+            resources.fuelReservePercent, resources.fuelReservePercent,
+            resources.sparePartsPercent, resources.sparePartsPercent,
+            resources.equipmentConditionPercent, equipmentConditionPercent,
+            "Mantenimiento completado: " + order.title, timestamp
+          );
+      }
+      return { completedWork, requiredWork: current.required_work, completed, equipmentConditionPercent };
+    })();
+    syncPublicEnterpriseOperations(order.province_id, order.locality_id);
+    audit(session.account.id, "public_enterprise.maintenance_contributed", {
+      orderId: order.id, contributionId, completedWork: result.completedWork, completed: result.completed
+    });
+    return { ok: true, orderId: order.id, contributionId, ...result };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "PUBLIC_STOCK_INSUFFICIENT")
+      return reply.code(409).send({ error: "Faltan combustible o repuestos en el almacén estatal." });
+    if (message === "ORDER_CLOSED")
+      return reply.code(409).send({ error: "La orden ya fue cerrada." });
+    if (message === "SHIFT_ALREADY_USED")
+      return reply.code(409).send({ error: "Ya utilizaste este turno para otra aportación." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo registrar el mantenimiento." });
+  }
+});
+
 app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
@@ -4182,6 +4432,7 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
+  syncPublicEnterpriseOperations(character.province_id, character.locality_id);
   const expectedService = employment.job_id === "operario-electrico" ? "electricity"
     : employment.job_id === "tecnico-telecom" ? "mobile_network" : null;
   if (!expectedService)
@@ -4200,7 +4451,9 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
 
       const duplicate = db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?")
         .get(shift.id);
-      if (duplicate) throw new Error("SHIFT_ALREADY_CONTRIBUTED");
+      const duplicateMaintenance = db.prepare("SELECT 1 FROM public_enterprise_maintenance_contributions WHERE shift_id = ?")
+        .get(shift.id);
+      if (duplicate || duplicateMaintenance) throw new Error("SHIFT_ALREADY_CONTRIBUTED");
 
       const incident = db.prepare(`SELECT id, province_id, locality_id, service_type,
           required_work, completed_work, status
@@ -4215,6 +4468,28 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
       if (incident.service_type !== expectedService)
         throw new Error("JOB_NOT_QUALIFIED");
 
+      const maintenanceOrder = db.prepare("SELECT id, fuel_units_per_work, spare_parts_units_per_work FROM public_enterprise_maintenance_orders WHERE source_incident_id = ?")
+        .get(incident.id) as {
+          id: string; fuel_units_per_work: number; spare_parts_units_per_work: number;
+        } | undefined;
+      if (!maintenanceOrder) throw new Error("MAINTENANCE_ORDER_MISSING");
+      consumePublicEnterpriseStock(
+        employment.company_id, incident.province_id, incident.locality_id, "fuel",
+        maintenanceOrder.fuel_units_per_work, "Reparación: " + incident.title,
+        "incident-repair:" + shift.id + ":fuel", session.character!.id, incident.id
+      );
+      consumePublicEnterpriseStock(
+        employment.company_id, incident.province_id, incident.locality_id, "spare_parts",
+        maintenanceOrder.spare_parts_units_per_work, "Repuestos: " + incident.title,
+        "incident-repair:" + shift.id + ":spares", session.character!.id, incident.id
+      );
+      db.prepare(`INSERT INTO public_enterprise_maintenance_contributions
+        (id, order_id, shift_id, character_id, work_points, fuel_units, spare_parts_units, created_at)
+        VALUES (?, ?, ?, ?, 1, ?, ?, ?)`)
+        .run(
+          randomUUID(), maintenanceOrder.id, shift.id, session.character!.id,
+          maintenanceOrder.fuel_units_per_work, maintenanceOrder.spare_parts_units_per_work, createdAt
+        );
       db.prepare(`INSERT INTO player_work_contributions
         (id, shift_id, incident_id, character_id, work_points, created_at)
         VALUES (?, ?, ?, ?, 1, ?)`)
@@ -4231,6 +4506,12 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
           required_work: number;
           service_type: LocalityNotificationCategory;
         };
+      const maintenanceComplete = updated.completed_work >= updated.required_work;
+      db.prepare(`UPDATE public_enterprise_maintenance_orders
+        SET completed_work = ?, status = ?, closed_at = ?
+        WHERE source_incident_id = ? AND status IN ('open','in_progress')`)
+        .run(updated.completed_work, maintenanceComplete ? "completed" : "in_progress",
+          maintenanceComplete ? createdAt : null, incident.id);
       let resolved = false;
       if (updated.completed_work >= updated.required_work) {
         const resolution = db.prepare("UPDATE locality_service_incidents SET status = 'resolved', resolved_at = ? WHERE id = ? AND status = 'open'")
@@ -4276,6 +4557,10 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
       return reply.code(409).send({ error: "Debes estar en la misma localidad donde ocurrió la avería." });
     if (error instanceof Error && error.message === "JOB_NOT_QUALIFIED")
       return reply.code(403).send({ error: "Tu empleo no está autorizado para reparar este servicio." });
+    if (error instanceof Error && error.message === "PUBLIC_STOCK_INSUFFICIENT")
+      return reply.code(409).send({ error: "La brigada no tiene combustible o repuestos suficientes." });
+    if (error instanceof Error && error.message === "MAINTENANCE_ORDER_MISSING")
+      return reply.code(409).send({ error: "No se pudo crear la orden de mantenimiento de esta avería." });
     request.log.error(error);
     return reply.code(409).send({ error: "No se pudo registrar tu contribución." });
   }

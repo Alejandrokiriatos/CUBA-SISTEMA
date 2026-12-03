@@ -407,3 +407,12 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 
 
 **Interfaz añadida:** las fichas de empresas muestran la guardia NPC del turno actual y las cantidades/capacidades de combustible y repuestos. El panel administrativo permite registrar una entrada de almacén por cantidad con clave idempotente.
+
+
+### Mantenimiento técnico de empresas estatales
+- Las incidencias de electricidad y telecomunicaciones tienen órdenes de trabajo vinculadas automáticamente a la empresa y al empleo técnico responsable.
+- Administración puede crear órdenes preventivas para electricidad, telecomunicaciones, comercio y transporte, con prioridad, puntos de trabajo y consumo de combustible/repuestos.
+- La lista de Empleo muestra las órdenes preventivas y el trabajador solo puede contribuir con el oficio, empresa, localidad y turno correctos.
+- Cada contribución consume el stock configurado y deja registro de empleado, turno y materiales; el turno solo puede usarse una vez para una aportación.
+- Terminar una orden preventiva recupera cinco puntos de condición de equipos (hasta 100). La reparación de averías mantiene el restablecimiento del servicio para todos los ciudadanos.
+- Se añadieron pruebas de integración para creación de orden, elegibilidad del trabajador, consumo de piezas y rechazo de una segunda contribución. No se ejecutaron en este cambio.
