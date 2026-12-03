@@ -308,3 +308,14 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - No se inventan noticias ni se marcan servicios como restablecidos sin que la incidencia pase a estado resuelto.
 
 **Pendiente:** notificaciones push del dispositivo, avisos individuales leídos/no leídos, boletín provincial/nacional y eventos económicos o comunitarios.
+
+
+## Centro de avisos persistentes
+- Nueva tabla `player_notifications`, vinculada al personaje y con marcas de lectura.
+- Los apagones y las interrupciones de red generan avisos para los ciudadanos de la localidad afectada.
+- La restauración manual o la reparación completada por trabajadores genera un segundo aviso.
+- API autenticada para consultar, marcar individualmente y marcar todos como leídos.
+- El HUD muestra el contador de no leídos; la bandeja está accesible desde el botón de campana y el menú Más.
+- Los avisos permanecen almacenados mientras el jugador está desconectado.
+
+**Pendiente:** push del navegador/dispositivo, preferencias por categoría y notificaciones de viajes, economía, mensajes y eventos generales.
