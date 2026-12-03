@@ -1410,6 +1410,8 @@ function syncLocalityPowerState(provinceId: string, localityId: string) {
 }
 
 const NATIONAL_POWER_FEED_URL = "https://elalambique.net/datos/apagones-une.json";
+const PROVINCIAL_POWER_FEED_URL = "https://elalambique.net/datos/apagones-provincias.json";
+let provincialPowerFeedCheckedAt = 0;
 const LIVE_TELECOM_INDEX_URL = "https://internet.cubapk.com/indice";
 let nationalPowerFeedCheckedAt = 0;
 let liveTelecomIndexCheckedAt = 0;
@@ -1501,6 +1503,134 @@ async function refreshNationalPowerFeed(force = false) {
     return { refreshed: true, imported, sourceUpdated: metadataUpdated };
   } catch (error) {
     console.warn("[CubaDrak] No se pudo actualizar el parte nacional de electricidad:", error);
+    return { refreshed: false, reason: error instanceof Error ? error.message : "fetch-failed" };
+  }
+}
+
+function findDatedProvincePowerRows(value: unknown, depth = 0): Record<string, any>[] {
+  if (depth > 6 || !value || typeof value !== "object") return [];
+  if (Array.isArray(value)) {
+    const rows = value.filter((entry) => entry && typeof entry === "object"
+      && typeof entry.date === "string"
+      && /^\\d{4}-\\d{2}-\\d{2}$/.test(entry.date)
+      && typeof entry.province === "string");
+    if (rows.length) return rows as Record<string, any>[];
+    for (const entry of value) {
+      const nested = findDatedProvincePowerRows(entry, depth + 1);
+      if (nested.length) return nested;
+    }
+    return [];
+  }
+  for (const nestedValue of Object.values(value as Record<string, unknown>)) {
+    const nested = findDatedProvincePowerRows(nestedValue, depth + 1);
+    if (nested.length) return nested;
+  }
+  return [];
+}
+
+async function refreshProvincialPowerFeed(force = false) {
+  if (process.env.NODE_ENV === "test") return { refreshed: false, reason: "test-mode" };
+  if (!force && Date.now() - provincialPowerFeedCheckedAt < 60 * 60 * 1000)
+    return { refreshed: false, reason: "cache" };
+  provincialPowerFeedCheckedAt = Date.now();
+  try {
+    const response = await fetch(PROVINCIAL_POWER_FEED_URL, {
+      headers: { accept: "application/json", "user-agent": "CubaDrak/1.0 (public provincial power importer)" },
+      signal: AbortSignal.timeout(5000)
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const payload = await response.json() as Record<string, any>;
+    const rows = findDatedProvincePowerRows(payload);
+    if (!rows.length) throw new Error("El archivo no contiene reportes provinciales reconocibles.");
+    const { PROVINCES } = await import("./world-data.js");
+    const knownProvinces = new Set(PROVINCES.map((province) => province.id));
+    const feedUpdatedAt = typeof payload.updated === "string" ? payload.updated : now();
+    const importedAt = now();
+    const asNumberOrNull = (value: unknown) => {
+      if (typeof value !== "number" && typeof value !== "string") return null;
+      if (value === "") return null;
+      const parsed = Number(value);
+      return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+    };
+    const asTextOrNull = (value: unknown) =>
+      typeof value === "string" && value.trim() ? value.trim() : null;
+    const upsert = db.prepare(`INSERT INTO province_power_observations
+      (date, province_id, province_name, source_name, max_outage_mw, max_outage_time,
+        share_of_national_pct, latest_outage_mw, latest_outage_time, latest_served_mw,
+        latest_served_time, service_hours_min, service_hours_max, circuits_affected,
+        average_outage, longest_outage_circuit, longest_outage_duration,
+        highlights_json, source_posts_json, feed_updated_at, imported_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(date, province_id) DO UPDATE SET
+        province_name = excluded.province_name,
+        source_name = excluded.source_name,
+        max_outage_mw = excluded.max_outage_mw,
+        max_outage_time = excluded.max_outage_time,
+        share_of_national_pct = excluded.share_of_national_pct,
+        latest_outage_mw = excluded.latest_outage_mw,
+        latest_outage_time = excluded.latest_outage_time,
+        latest_served_mw = excluded.latest_served_mw,
+        latest_served_time = excluded.latest_served_time,
+        service_hours_min = excluded.service_hours_min,
+        service_hours_max = excluded.service_hours_max,
+        circuits_affected = excluded.circuits_affected,
+        average_outage = excluded.average_outage,
+        longest_outage_circuit = excluded.longest_outage_circuit,
+        longest_outage_duration = excluded.longest_outage_duration,
+        highlights_json = excluded.highlights_json,
+        source_posts_json = excluded.source_posts_json,
+        feed_updated_at = excluded.feed_updated_at,
+        imported_at = excluded.imported_at`);
+    let imported = 0;
+    const importRows = db.transaction(() => {
+      for (const row of rows) {
+        const provinceId = String(row.province ?? "");
+        if (!knownProvinces.has(provinceId) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(row.date)) continue;
+        const provinceName = String(row.province_name ?? provinceId);
+        const sourceName = String(row.source ?? "Empresa eléctrica provincial");
+        const highlights = Array.isArray(row.highlights)
+          ? row.highlights.filter((entry: unknown) => typeof entry === "string").slice(0, 3)
+          : [];
+        const sourcePosts = Array.isArray(row.source_posts)
+          ? row.source_posts.filter((entry: unknown) => typeof entry === "string" && /^https:\\/\\//.test(entry)).slice(0, 10)
+          : [];
+        const circuits = asNumberOrNull(row.circuits_affected);
+        upsert.run(
+          row.date, provinceId, provinceName, sourceName,
+          asNumberOrNull(row.max_outage_mw),
+          asTextOrNull(row.max_outage_time),
+          asNumberOrNull(row.share_of_national_pct),
+          asNumberOrNull(row.latest_outage_mw),
+          asTextOrNull(row.latest_outage_time),
+          asNumberOrNull(row.latest_served_mw),
+          asTextOrNull(row.latest_served_time),
+          asNumberOrNull(row.service_hours_min),
+          asNumberOrNull(row.service_hours_max),
+          circuits === null ? null : Math.round(circuits),
+          asTextOrNull(row.average_outage),
+          asTextOrNull(row.longest_outage_circuit),
+          asTextOrNull(row.longest_outage_duration),
+          JSON.stringify(highlights),
+          JSON.stringify(sourcePosts),
+          feedUpdatedAt,
+          importedAt
+        );
+        imported += 1;
+      }
+    });
+    importRows();
+    if (!imported) throw new Error("No se encontraron reportes con provincias y fechas válidas.");
+    db.prepare(`DELETE FROM province_power_observations
+      WHERE date < date('now', '-120 days')`).run();
+    return {
+      refreshed: true, imported,
+      reportedDate: rows.reduce((latest, row) => row.date > latest ? row.date : latest, "0000-00-00"),
+      feedUpdatedAt
+    };
+  } catch (error) {
+    console.warn("[CubaDrak] No se pudieron actualizar los reportes provinciales de electricidad:", error);
+    // Retry after five minutes rather than waiting a full hour after a transient failure.
+    provincialPowerFeedCheckedAt = Date.now() - 55 * 60 * 1000;
     return { refreshed: false, reason: error instanceof Error ? error.message : "fetch-failed" };
   }
 }
