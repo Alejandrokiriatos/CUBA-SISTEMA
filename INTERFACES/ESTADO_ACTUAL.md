@@ -2,7 +2,7 @@
 
 **Fecha:** 2 de diciembre de 2026  
 **Rama:** `main`  
-**Proyecto:** CUBA: SISTEMA
+**Proyecto:** Cuba Drak
 
 Este documento separa lo que ya está conectado al servidor de lo que solo tiene una pantalla de presentación. Ninguna etapa se considera terminada hasta superar sus pruebas funcionales y de uso.
 
@@ -293,3 +293,7 @@ No es todavía un servidor público escalable. No se ha migrado a PostgreSQL ni 
 6. Incorporar WebSocket para mensajería/presencia y después posición/movimiento compartido.
 
 **Regla de avance:** cada función nueva debe conectar interfaz → API → validación del servidor → persistencia → actualización visible, y tener una prueba que cubra su comportamiento principal.
+
+
+## Identidad
+El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los identificadores técnicos históricos del repositorio y almacenamiento se mantienen temporalmente para evitar migraciones innecesarias.
