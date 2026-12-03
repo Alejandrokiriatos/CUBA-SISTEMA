@@ -1,6 +1,6 @@
 # Estado actual del desarrollo de interfaces
 
-**Fecha:** 2 de diciembre de 2026  
+**Fecha:** 3 de diciembre de 2026  
 **Rama:** `main`  
 **Proyecto:** Cuba Drak
 
@@ -33,16 +33,18 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 ### Teléfono virtual — etapa 3, parcial
 - Interfaz de dispositivo con pantalla de bloqueo, hora, pantalla de inicio y navegación entre aplicaciones.
-- Estado de encendido persistente en servidor.
-- Modelo básico inicial.
+- Catálogo inicial de tres modelos ficticios: básico, intermedio y premium.
+- Diseño adaptable por modelo: dimensiones lógicas, estilo exterior, marca junto al reloj y aplicaciones compatibles.
+- Drak Market permite comprar modelos con efectivo o saldo bancario; la propiedad queda guardada en SQLite.
+- El jugador puede activar un teléfono adquirido sin borrar contactos, saldo ni progreso.
+- Los modelos tienen memoria, almacenamiento, batería y eficiencia de consumo diferenciadas.
+- Estado de encendido y batería persistentes en servidor.
 - Aplicación Ajustes con control de encendido/apagado.
-- Agenda, TropiChat y MiBarrio disponibles como aplicaciones del teléfono; llamadas reales y SMS independientes siguen pendientes.
-- Batería persistente y controlada por el servidor.
 - Cargador doméstico inicial disponible en la vivienda de Centro Habana.
 - Carga provisional: +5 puntos porcentuales por minuto con el teléfono apagado y +3 con el teléfono encendido.
 - La carga se desconecta al salir de la vivienda, iniciar un viaje, producirse un apagón o alcanzar el 100 %.
 
-**Pendiente:** puntos públicos de carga, respaldo energético, compra/cambio de dispositivo, catálogo de modelos y fabricantes ficticios, instalación de aplicaciones y funcionamiento real de llamadas, contactos y mensajes.
+**Pendiente:** guardar una batería independiente por cada terminal cuando el jugador conserve varios, puntos públicos de carga, respaldo energético, instalación/desinstalación de aplicaciones, llamadas reales, SMS independientes y notificaciones push.
 
 ### Electricidad y red móvil — etapa 4, parcial
 - Estado persistente de electricidad y red móvil por localidad.
@@ -79,7 +81,7 @@ La aplicación tiene:
 - Panel de inicio con ubicación, dispositivo, servidor, electricidad y red móvil.
 - Navegación principal: Inicio, Teléfono, Chat, Mapa, Transporte, Mercado, Empleo, Empresas, Economía y Perfil.
 - Teléfono CS OS con iconos SVG propios, fondos ilustrados y cuadrícula adaptada a pantallas táctiles.
-- Teléfono virtual con bloqueo ilustrado, inicio de cuatro columnas, Ajustes, batería, cargador y aplicaciones propias: MiBarrio, TropiChat, Agenda, Banco, Empleo, Mercado y Empresa.
+- Teléfono virtual con bloqueo ilustrado, inicio de cuatro columnas, Ajustes, batería, cargador, catálogo de modelos compatibles y acceso a Drak Market para comprar o activar dispositivos.
 - Explorador de regiones/provincias, selección de localidades y estado del viaje.
 - Panel de presencia de ciudadanos por localidad.
 - Mercado local con búsqueda, filtros por tienda, existencias compartidas y recibos.

@@ -185,7 +185,7 @@
               <div class="device-camera" aria-hidden="true"></div>
               <div class="device-screen">
                 <div class="device-status">
-                  <span id="device-clock">--:--</span>
+                  <span class="device-time-brand"><span id="device-clock">--:--</span><span class="device-brand-tag" id="device-brand-tag">CUBA DRAK · Taino Mobile Taino Uno</span></span>
                   <span class="device-status-right"><span class="signal-glyph" id="device-signal" aria-label="Estado de la red móvil">NET</span><span id="device-battery">100%</span></span>
                 </div>
                 <section class="device-off hidden" id="phone-off-screen">
@@ -241,6 +241,14 @@
               <div class="detail-card">
                 <p class="eyebrow">CAPACIDADES</p>
                 <div id="phone-apps" class="capability-list"></div>
+              </div>
+              <div class="detail-card phone-market-card">
+                <p class="eyebrow">DRAK MARKET · DISPOSITIVOS</p>
+                <h3>Mercado de teléfonos</h3>
+                <p class="muted">Compra otro modelo y actívalo sin perder tus datos personales.</p>
+                <p class="phone-market-wallet" id="phone-market-wallet">Consultando tus saldos...</p>
+                <div id="phone-market-list" class="phone-market-list"></div>
+                <p class="phone-market-feedback" id="phone-market-feedback" role="status" aria-live="polite"></p>
               </div>
               <p class="system-note compact"><span class="note-dot"></span> La batería se guarda en el servidor y continúa consumiéndose aunque cierres esta página.</p>
             </aside>

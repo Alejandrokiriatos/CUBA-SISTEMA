@@ -43,7 +43,8 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Cambio de nombre del personaje.
 - Catálogo inicial de 16 territorios (15 provincias y la Isla de la Juventud).
 - Selección de localidad y viajes con tiempo controlado por el servidor.
-- Teléfono CD OS adaptado a móvil, con fondo de barrio ilustrado, ocho iconos SVG caricaturescos, pantalla de bloqueo y batería persistente.
+- Teléfono CD OS adaptable por modelo, con estilos de dispositivo, marca visible junto al reloj, pantalla de bloqueo y batería persistente.
+- Catálogo Drak Market de teléfonos ficticios de gama básica, intermedia y premium; compra con CUP, propiedad persistente y cambio de modelo sin borrar los datos del ciudadano.
 - TropiChat: aplicación de mensajes privados de texto conectada al chat existente.
 - MiBarrio: red social de amistades sin fotos ni vídeos; permite enviar/aceptar solicitudes solo a contactos guardados y abrir conversaciones en TropiChat.
 - Servicios compartidos de electricidad y red móvil por localidad; los apagones desconectan la carga.

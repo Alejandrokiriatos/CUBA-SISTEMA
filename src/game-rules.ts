@@ -12,7 +12,8 @@ export function calculateBatteryPercent(
   currentPercent: number,
   elapsedMinutes: number,
   poweredOn: boolean,
-  charging = false
+  charging = false,
+  batteryDrainFactor = 1
 ): number {
   const current = clamp(currentPercent, 0, 100);
   const elapsed = Math.max(0, Number.isFinite(elapsedMinutes) ? elapsedMinutes : 0);
@@ -23,7 +24,8 @@ export function calculateBatteryPercent(
   }
 
   if (!poweredOn) return current;
-  return clamp(current - elapsed / 6, 0, 100);
+  const drainFactor = clamp(batteryDrainFactor, 0.25, 2);
+  return clamp(current - (elapsed / 6) * drainFactor, 0, 100);
 }
 
 /**

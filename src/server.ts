@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import argon2 from "argon2";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { db, audit } from "./database.js";
+import { findPhoneModel, PHONE_MODELS } from "./phone-data.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
@@ -1304,10 +1305,6 @@ app.post("/api/world/location", async (request, reply) => {
 
 
 
-const PHONE_MODELS = [
-  { id: "basico-01", name: "Móvil Básico", tier: "Económico", apps: ["Llamadas", "Contactos", "SMS", "Ajustes"] }
-];
-
 type LocalityInfrastructureRow = {
   province_id: string;
   locality_id: string;
@@ -2417,7 +2414,11 @@ function updatePhoneBattery(characterId: string) {
   const elapsedMinutes = Number.isFinite(lastUpdate)
     ? Math.max(0, (Date.now() - lastUpdate) / 60_000)
     : 0;
-  const remaining = calculateBatteryPercent(phone.battery_percent, elapsedMinutes, Boolean(phone.is_powered_on), charging);
+  const activeModel = findPhoneModel(phone.model_id) ?? PHONE_MODELS[0];
+  const remaining = calculateBatteryPercent(
+    phone.battery_percent, elapsedMinutes, Boolean(phone.is_powered_on),
+    charging, activeModel.batteryDrainFactor
+  );
   const powered = remaining > 0 && phone.is_powered_on ? 1 : 0;
 
   if (charging && remaining >= 100) {
@@ -2467,8 +2468,21 @@ function refreshTravel(characterId: string) {
 app.get("/api/phone", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
-  const phone = updatePhoneBattery(session.character.id);
-  const model = PHONE_MODELS.find(item => item.id === phone.model_id) ?? PHONE_MODELS[0];
+
+  const characterId = session.character.id;
+  const phone = updatePhoneBattery(characterId);
+  const model = findPhoneModel(phone.model_id) ?? PHONE_MODELS[0];
+
+  db.prepare(`INSERT OR IGNORE INTO player_phone_owned_models
+    (character_id, model_id, acquired_at, purchase_price_cents)
+    VALUES (?, ?, ?, 0)`)
+    .run(characterId, model.id, now());
+  const ownedRows = db.prepare(`SELECT model_id, acquired_at, purchase_price_cents
+    FROM player_phone_owned_models WHERE character_id = ? ORDER BY acquired_at`)
+    .all(characterId) as { model_id: string; acquired_at: string; purchase_price_cents: number }[];
+  const ownedIds = new Set(ownedRows.map((row) => row.model_id));
+  const wallet = ensureWallet(characterId);
+
   return {
     model,
     batteryPercent: Math.round(phone.battery_percent * 10) / 10,
@@ -2482,8 +2496,110 @@ app.get("/api/phone", async (request, reply) => {
       ? "Cargando: +5% por minuto apagado o +3% encendido."
       : phone.battery_percent <= 0
         ? "Sin batería. Conecta el cargador en tu vivienda inicial."
-        : "La batería se consume con el paso del tiempo mientras el dispositivo está encendido."
+        : "La batería se consume según el modelo mientras el dispositivo está encendido.",
+    catalog: PHONE_MODELS.map((item) => ({ ...item, owned: ownedIds.has(item.id), active: item.id === model.id })),
+    ownedModels: ownedRows.map((row) => ({
+      modelId: row.model_id, acquiredAt: row.acquired_at, purchasePriceCents: row.purchase_price_cents
+    })),
+    wallet: { cashCents: wallet.cash_cents, bankCents: wallet.bank_cents }
   };
+});
+
+app.post<{ Body: { modelId?: string; paymentMethod?: string; idempotencyKey?: string } }>(
+  "/api/phone/market/purchase", async (request, reply) => {
+    const session = getSession(request.cookies[COOKIE_NAME]);
+    if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para comprar un teléfono." });
+
+    const characterId = session.character.id;
+    const modelId = String(request.body?.modelId ?? "").trim();
+    const paymentMethod = String(request.body?.paymentMethod ?? "bank");
+    const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+    const model = findPhoneModel(modelId);
+
+    if (!model) return reply.code(400).send({ error: "Ese modelo no existe en el catálogo." });
+    if (model.priceCents <= 0) return reply.code(400).send({ error: "El teléfono inicial ya viene incluido." });
+    if (paymentMethod !== "bank" && paymentMethod !== "cash")
+      return reply.code(400).send({ error: "Selecciona un método de pago válido." });
+    if (suppliedKey.length < 8 || suppliedKey.length > 100)
+      return reply.code(400).send({ error: "No se pudo validar la clave de compra." });
+
+    const idempotencyKey = "phone-model:" + characterId + ":" + suppliedKey;
+    try {
+      const buyModel = db.transaction(() => {
+        const previous = db.prepare(`SELECT id, model_id, payment_method, amount_cents
+          FROM player_phone_model_purchases WHERE idempotency_key = ?`)
+          .get(idempotencyKey) as { id: string; model_id: string; payment_method: "bank" | "cash"; amount_cents: number } | undefined;
+        if (previous) {
+          if (previous.model_id !== modelId || previous.payment_method !== paymentMethod)
+            throw new Error("IDEMPOTENCY_CONFLICT");
+          const currentWallet = ensureWallet(characterId);
+          return { replayed: true, purchaseId: previous.id, amountCents: previous.amount_cents,
+            cashCents: currentWallet.cash_cents, bankCents: currentWallet.bank_cents };
+        }
+
+        const owned = db.prepare(`SELECT 1 FROM player_phone_owned_models WHERE character_id = ? AND model_id = ?`)
+          .get(characterId, modelId);
+        if (owned) throw new Error("PHONE_ALREADY_OWNED");
+
+        const wallet = ensureWallet(characterId);
+        const timestamp = now();
+        const changed = paymentMethod === "bank"
+          ? db.prepare(`UPDATE player_wallets SET bank_cents = bank_cents - ?, updated_at = ?
+              WHERE character_id = ? AND bank_cents >= ?`).run(model.priceCents, timestamp, characterId, model.priceCents)
+          : db.prepare(`UPDATE player_wallets SET cash_cents = cash_cents - ?, updated_at = ?
+              WHERE character_id = ? AND cash_cents >= ?`).run(model.priceCents, timestamp, characterId, model.priceCents);
+        if (!changed.changes) throw new Error(paymentMethod === "bank" ? "INSUFFICIENT_BANK" : "INSUFFICIENT_CASH");
+
+        const purchaseId = randomUUID();
+        db.prepare(`INSERT INTO player_phone_owned_models
+          (character_id, model_id, acquired_at, purchase_price_cents) VALUES (?, ?, ?, ?)`)
+          .run(characterId, modelId, timestamp, model.priceCents);
+        db.prepare(`INSERT INTO player_phone_model_purchases
+          (id, idempotency_key, character_id, model_id, payment_method, amount_cents, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+          .run(purchaseId, idempotencyKey, characterId, modelId, paymentMethod, model.priceCents, timestamp);
+        const updatedWallet = ensureWallet(characterId);
+        return { replayed: false, purchaseId, amountCents: model.priceCents,
+          cashCents: updatedWallet.cash_cents, bankCents: updatedWallet.bank_cents };
+      });
+
+      const result = buyModel();
+      if (!result.replayed) audit(session.account.id, "phone.model_purchased", {
+        modelId, paymentMethod, amountCents: model.priceCents, purchaseId: result.purchaseId
+      });
+      return reply.code(result.replayed ? 200 : 201).send({ ok: true, ...result, modelId, paymentMethod });
+    } catch (error) {
+      if (error instanceof Error && error.message === "INSUFFICIENT_BANK")
+        return reply.code(409).send({ error: "No tienes saldo bancario suficiente para este teléfono." });
+      if (error instanceof Error && error.message === "INSUFFICIENT_CASH")
+        return reply.code(409).send({ error: "No tienes efectivo suficiente para este teléfono." });
+      if (error instanceof Error && error.message === "PHONE_ALREADY_OWNED")
+        return reply.code(409).send({ error: "Ya tienes este modelo. Puedes activarlo desde tu colección." });
+      if (error instanceof Error && error.message === "IDEMPOTENCY_CONFLICT")
+        return reply.code(409).send({ error: "La clave de compra ya se utilizó con otros datos." });
+      request.log.error(error);
+      return reply.code(409).send({ error: "No se pudo completar la compra del teléfono." });
+    }
+  }
+);
+
+app.post<{ Body: { modelId?: string } }>("/api/phone/model", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para cambiar de teléfono." });
+  const characterId = session.character.id;
+  const modelId = String(request.body?.modelId ?? "").trim();
+  if (!findPhoneModel(modelId)) return reply.code(400).send({ error: "Ese modelo no existe." });
+  const owned = db.prepare(`SELECT 1 FROM player_phone_owned_models
+    WHERE character_id = ? AND model_id = ?`).get(characterId, modelId);
+  if (!owned) return reply.code(403).send({ error: "Primero debes comprar ese teléfono." });
+
+  const current = updatePhoneBattery(characterId);
+  if (current.model_id !== modelId) {
+    db.prepare("UPDATE player_phones SET model_id = ?, last_battery_update = ? WHERE character_id = ?")
+      .run(modelId, now(), characterId);
+    audit(session.account.id, "phone.model_activated", { modelId });
+  }
+  return { ok: true, modelId };
 });
 
 app.post<{ Body: { charging?: boolean } }>("/api/phone/charging", async (request, reply) => {

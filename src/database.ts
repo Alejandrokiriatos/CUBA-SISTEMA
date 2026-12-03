@@ -59,6 +59,24 @@ db.exec(`
     last_battery_update TEXT NOT NULL,
     is_powered_on INTEGER NOT NULL DEFAULT 1
   );
+  CREATE TABLE IF NOT EXISTS player_phone_owned_models (
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    model_id TEXT NOT NULL,
+    acquired_at TEXT NOT NULL,
+    purchase_price_cents INTEGER NOT NULL DEFAULT 0 CHECK (purchase_price_cents >= 0),
+    PRIMARY KEY (character_id, model_id)
+  );
+  CREATE TABLE IF NOT EXISTS player_phone_model_purchases (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    model_id TEXT NOT NULL,
+    payment_method TEXT NOT NULL CHECK (payment_method IN ('bank','cash')),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents >= 0),
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_phone_model_purchases_character
+    ON player_phone_model_purchases(character_id, created_at);
   CREATE TABLE IF NOT EXISTS player_travel (
     character_id TEXT PRIMARY KEY REFERENCES characters(id) ON DELETE CASCADE,
     origin_province_id TEXT NOT NULL,

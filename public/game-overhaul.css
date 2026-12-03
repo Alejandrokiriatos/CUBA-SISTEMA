@@ -1185,3 +1185,74 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
   }
   .power-admin-form .muted,.power-admin-resource-note{color:#62798b}
 }
+
+
+/* Apariencia del marco y tamaño lógico propio de cada familia de teléfono. */
+.device-frame { width: min(100%, var(--device-width, 390px)); }
+.device-screen { min-height: var(--device-height, 640px); }
+.device-time-brand { display:inline-flex; align-items:center; gap:6px; min-width:0; }
+.device-brand-tag {
+  max-width:145px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  padding:2px 5px; border:1px solid #ffffff36; border-radius:5px;
+  background:#071b36a8; color:#fff0cf; font-size:7px; font-weight:800; letter-spacing:.05em;
+}
+.device-frame[data-phone-design="classic"] {
+  border-radius:20px; background:linear-gradient(145deg,#66746e,#1d2a2b 55%,#0b1319);
+}
+.device-frame[data-phone-design="classic"] .device-screen { border-radius:13px; }
+.device-frame[data-phone-design="classic"] .device-camera {
+  top:8px; width:12px; height:12px; border-radius:50%;
+}
+.device-frame[data-phone-design="classic"] .device-home-indicator {
+  width:34px; height:34px; bottom:8px; border-radius:50%;
+  background:linear-gradient(180deg,#3b4543,#111918);
+  box-shadow:0 0 0 2px #84908c88, inset 0 1px 3px #ffffff40;
+}
+.device-frame[data-phone-design="drop"] {
+  border-radius:35px; background:linear-gradient(145deg,#91a9c2,#273c59 55%,#101a2e);
+}
+.device-frame[data-phone-design="drop"] .device-camera {
+  top:8px; width:23px; height:14px; border-radius:0 0 12px 12px;
+}
+.device-frame[data-phone-design="island"] {
+  border-radius:46px; background:linear-gradient(145deg,#99a1b1,#303747 50%,#11151e);
+}
+.device-frame[data-phone-design="island"] .device-camera {
+  top:12px; width:75px; height:22px; border-radius:20px;
+}
+.device-app.is-locked { opacity:.42; filter:saturate(.35); cursor:not-allowed; }
+.device-app.is-locked .app-icon { filter:grayscale(.65); }
+.phone-market-card h3 { margin:4px 0 5px; color:var(--text,#f5f4ed); font-size:19px; }
+.phone-market-wallet {
+  margin:10px 0; padding:8px 10px; border:1px solid var(--line,#ffffff20);
+  border-radius:10px; background:#071b2d66; color:var(--text,#f5f4ed); font-size:10px; line-height:1.5;
+}
+.phone-market-list { display:grid; gap:9px; }
+.phone-market-item {
+  display:grid; gap:6px; padding:11px; border:1px solid var(--line,#ffffff20);
+  border-radius:13px; background:#071b2d70;
+}
+.phone-market-heading { display:grid; gap:2px; }
+.phone-market-brand {
+  color:var(--muted,#b7c4c5); font-size:8px; font-weight:800; letter-spacing:.1em; text-transform:uppercase;
+}
+.phone-market-heading strong { color:var(--text,#f5f4ed); font-size:14px; }
+.phone-market-specs { margin:0; color:var(--muted,#b7c4c5); font-size:9px; line-height:1.45; }
+.phone-market-price { margin:0; color:var(--gold,#e8c77d); font-size:11px; font-weight:900; }
+.phone-market-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.phone-market-button {
+  min-height:31px; padding:7px 10px; border:1px solid #7bb69c66; border-radius:9px;
+  background:#1d7755; color:#fff; font:inherit; font-size:9px; font-weight:800; cursor:pointer;
+}
+.phone-market-button.secondary { border-color:#ffffff30; background:#263c54; }
+.phone-market-button:disabled { opacity:.55; cursor:not-allowed; }
+.phone-market-active { color:#8ce2b2; font-size:10px; font-weight:900; }
+.phone-market-feedback { min-height:17px; margin:7px 0 0; font-size:10px; }
+.phone-market-feedback[data-tone="success"] { color:#8ce2b2; }
+.phone-market-feedback[data-tone="error"] { color:#ff9b91; }
+.phone-market-feedback[data-tone="muted"] { color:var(--muted,#b7c4c5); }
+@media(max-width:520px) {
+  .device-brand-tag { max-width:112px; font-size:6px; }
+  .phone-market-actions { display:grid; grid-template-columns:1fr 1fr; }
+  .phone-market-button { width:100%; }
+}

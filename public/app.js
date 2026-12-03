@@ -27,6 +27,7 @@ const pendingBusinessPosKeys = new Map();
 const pendingMarketKeys = new Map();
 let phoneState = null;
 let socialState = null;
+const pendingPhonePurchaseKeys = new Map();
 let phoneUnlocked = false;
 let activePhoneApp = null;
 let lastArrivalNotice = "";
@@ -4293,9 +4294,41 @@ async function loadTravel() {
   }
 }
 
+const PHONE_APP_CAPABILITIES = {
+  mibarrio: "MiBarrio",
+  contacts: "Contactos",
+  messages: "TropiChat",
+  bank: "Banco",
+  jobs: "Empleo",
+  market: "Mercado",
+  business: "Empresa",
+  settings: "Ajustes"
+};
+
 function renderPhone() {
   if (!phoneState) return;
   const powered = phoneState.poweredOn;
+  const frame = $(".device-frame");
+  if (frame) {
+    frame.dataset.phoneDesign = phoneState.model.design || "classic";
+    frame.style.setProperty("--device-width", (phoneState.model.screenWidth || 360) + "px");
+    frame.style.setProperty("--device-height", (phoneState.model.screenHeight || 640) + "px");
+  }
+  const brandTag = $("#device-brand-tag");
+  if (brandTag) brandTag.textContent = "CUBA DRAK · " + phoneState.model.brand + " " + phoneState.model.name;
+
+  $$("[data-phone-app]").forEach((button) => {
+    const feature = PHONE_APP_CAPABILITIES[button.dataset.phoneApp];
+    const supported = Boolean(feature && phoneState.apps.includes(feature));
+    button.disabled = !supported;
+    button.classList.toggle("is-locked", !supported);
+    button.title = supported ? "" : "No compatible con " + phoneState.model.name;
+    const hint = button.querySelector("small");
+    if (hint) {
+      if (!hint.dataset.defaultText) hint.dataset.defaultText = hint.textContent || "";
+      hint.textContent = supported ? hint.dataset.defaultText : "No compatible";
+    }
+  });
   $("#phone-off-screen").classList.toggle("hidden", powered);
   $("#phone-lock-screen").classList.toggle("hidden", !powered || phoneUnlocked);
   $("#phone-home-screen").classList.toggle("hidden", !powered || !phoneUnlocked || Boolean(activePhoneApp));
@@ -4340,6 +4373,7 @@ async function loadPhone() {
     });
     $("#phone-app-power").textContent = phoneState.poweredOn ? "Apagar teléfono" : "Encender teléfono";
     renderPhone();
+    renderPhoneMarket();
     if (activePhoneApp === "settings") renderPhoneApp("settings");
   } catch (error) {
     $("#phone-note").textContent = error.message;
@@ -4348,6 +4382,132 @@ async function loadPhone() {
 }
 
 const phoneApps = {
+
+function formatPhonePrice(cents) {
+  return new Intl.NumberFormat("es-ES", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format((Number(cents) || 0) / 100) + " CUP";
+}
+
+function showPhoneMarketFeedback(message, tone = "muted") {
+  const feedback = $("#phone-market-feedback");
+  if (!feedback) return;
+  feedback.textContent = message;
+  feedback.dataset.tone = tone;
+}
+
+function renderPhoneMarket() {
+  const list = $("#phone-market-list");
+  if (!list || !phoneState) return;
+  list.replaceChildren();
+  const wallet = phoneState.wallet || { bankCents: 0, cashCents: 0 };
+  $("#phone-market-wallet").textContent =
+    "Banco: " + formatPhonePrice(wallet.bankCents) +
+    " · Efectivo: " + formatPhonePrice(wallet.cashCents);
+
+  (phoneState.catalog || []).forEach((model) => {
+    const card = document.createElement("article");
+    card.className = "phone-market-item";
+    const heading = document.createElement("div");
+    heading.className = "phone-market-heading";
+    const brand = document.createElement("span");
+    brand.className = "phone-market-brand";
+    brand.textContent = model.brand + " · " + model.tier;
+    const name = document.createElement("strong");
+    name.textContent = model.name;
+    heading.append(brand, name);
+
+    const details = document.createElement("p");
+    details.className = "phone-market-specs";
+    details.textContent = model.screenWidth + " × " + model.screenHeight + " px · " +
+      model.ramGb + " GB RAM · " + model.storageGb + " GB · " + model.batteryMah + " mAh";
+    const price = document.createElement("p");
+    price.className = "phone-market-price";
+    price.textContent = model.priceCents === 0 ? "Incluido al comenzar" : formatPhonePrice(model.priceCents);
+
+    const actions = document.createElement("div");
+    actions.className = "phone-market-actions";
+    if (model.active) {
+      const active = document.createElement("span");
+      active.className = "phone-market-active";
+      active.textContent = "✓ Teléfono en uso";
+      actions.append(active);
+    } else if (model.owned) {
+      const activate = document.createElement("button");
+      activate.type = "button";
+      activate.className = "phone-market-button";
+      activate.textContent = "Usar este teléfono";
+      activate.addEventListener("click", () => activatePhoneModel(model.id, activate));
+      actions.append(activate);
+    } else {
+      for (const method of ["bank", "cash"]) {
+        const balance = method === "bank" ? wallet.bankCents : wallet.cashCents;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "phone-market-button" + (method === "cash" ? " secondary" : "");
+        button.textContent = balance >= model.priceCents
+          ? "Comprar · " + (method === "bank" ? "Banco" : "Efectivo")
+          : (method === "bank" ? "Banco insuficiente" : "Efectivo insuficiente");
+        button.disabled = balance < model.priceCents;
+        button.addEventListener("click", () => purchasePhoneModel(model.id, method, button));
+        actions.append(button);
+      }
+    }
+    card.append(heading, details, price, actions);
+    list.append(card);
+  });
+}
+
+async function purchasePhoneModel(modelId, paymentMethod, button) {
+  const keyId = modelId + ":" + paymentMethod;
+  let idempotencyKey = pendingPhonePurchaseKeys.get(keyId);
+  if (!idempotencyKey) {
+    idempotencyKey = crypto.randomUUID?.() ||
+      ("phone-" + Date.now() + "-" + Math.random().toString(36).slice(2));
+    pendingPhonePurchaseKeys.set(keyId, idempotencyKey);
+  }
+  button.disabled = true;
+  showPhoneMarketFeedback("Procesando compra del teléfono...", "muted");
+  try {
+    const result = await api("/api/phone/market/purchase", {
+      method: "POST",
+      body: JSON.stringify({ modelId, paymentMethod, idempotencyKey })
+    });
+    pendingPhonePurchaseKeys.delete(keyId);
+    showPhoneMarketFeedback(
+      result.replayed
+        ? "La compra ya estaba registrada; no se volvió a cobrar."
+        : "Compra realizada. El nuevo modelo ya está en tu colección.",
+      "success"
+    );
+    await Promise.allSettled([loadPhone(), loadEconomy()]);
+  } catch (error) {
+    showPhoneMarketFeedback(error.message || "No se pudo comprar el teléfono.", "error");
+    if (!(error instanceof TypeError)) pendingPhonePurchaseKeys.delete(keyId);
+    button.disabled = false;
+  }
+}
+
+async function activatePhoneModel(modelId, button) {
+  button.disabled = true;
+  showPhoneMarketFeedback("Cambiando de dispositivo...", "muted");
+  try {
+    await api("/api/phone/model", {
+      method: "POST",
+      body: JSON.stringify({ modelId })
+    });
+    phoneUnlocked = false;
+    activePhoneApp = null;
+    showPhoneMarketFeedback("Teléfono activado. Tus contactos, saldo y progreso permanecen intactos.", "success");
+    await loadPhone();
+  } catch (error) {
+    showPhoneMarketFeedback(error.message || "No se pudo activar el modelo.", "error");
+    button.disabled = false;
+  }
+}
+
+
   mibarrio: {
     title: "MiBarrio",
     symbol: "🏡",
