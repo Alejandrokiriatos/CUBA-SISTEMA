@@ -4381,8 +4381,6 @@ async function loadPhone() {
   }
 }
 
-const phoneApps = {
-
 function formatPhonePrice(cents) {
   return new Intl.NumberFormat("es-ES", {
     minimumFractionDigits: 2,
@@ -4508,6 +4506,7 @@ async function activatePhoneModel(modelId, button) {
 }
 
 
+const phoneApps = {
   mibarrio: {
     title: "MiBarrio",
     symbol: "🏡",
