@@ -1497,9 +1497,6 @@ app.post<{ Body: {
     FROM power_fuel_delivery_orders
     WHERE generator_unit_id = ? AND status IN ('pending','in_transit','arrived')`)
     .get(unit.id) as { total: number };
-  const currentTankLiters = existing?.fuel_quantity_liters ?? 0;
-  if (Number(tankCapacityLiters) < currentTankLiters + deliveryReservations.total + Number(fuelLiters))
-    return reply.code(409).send({ error: "La capacidad nueva no cubre el combustible actual y las entregas ya reservadas." });
   const refuelEventKey = "refuel:" + unit.id + ":" + idempotencyKey;
   if (Number(fuelLiters) > 0) {
     const replay = db.prepare("SELECT id FROM power_generation_fuel_events WHERE idempotency_key = ?")
@@ -1520,10 +1517,9 @@ app.post<{ Body: {
     }
   }
 
-  if (existing && Number(tankCapacityLiters) < existing.fuel_quantity_liters + Number(fuelLiters))
-    return reply.code(409).send({ error: "La capacidad nueva no admite el combustible actual y la reposición solicitada." });
-  if (!existing && Number(fuelLiters) > Number(tankCapacityLiters))
-    return reply.code(400).send({ error: "El repostaje supera la capacidad del tanque." });
+  const currentTankLiters = existing?.fuel_quantity_liters ?? 0;
+  if (Number(tankCapacityLiters) < currentTankLiters + deliveryReservations.total + Number(fuelLiters))
+    return reply.code(409).send({ error: "La capacidad nueva no cubre el combustible actual y las entregas ya reservadas." });
 
   const timestamp = now();
   try {
