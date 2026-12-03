@@ -77,7 +77,7 @@ La ruta administrativa `POST /api/admin/locality-services` solo se habilita cuan
 La aplicación tiene:
 - Acceso y creación de cuenta.
 - Panel de inicio con ubicación, dispositivo, servidor, electricidad y red móvil.
-- Navegación principal: Inicio, Teléfono, Chat, Mapa, Mercado, Empleo, Empresas, Economía y Perfil.
+- Navegación principal: Inicio, Teléfono, Chat, Mapa, Transporte, Mercado, Empleo, Empresas, Economía y Perfil.
 - Teléfono virtual con bloqueo, inicio, Ajustes, batería, cargador y accesos a comunicaciones, tienda, empleo y empresa.
 - Explorador de regiones/provincias, selección de localidades y estado del viaje.
 - Panel de presencia de ciudadanos por localidad.
