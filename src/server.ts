@@ -1401,6 +1401,11 @@ function syncLocalityPowerState(provinceId: string, localityId: string) {
   return { ...snapshot, updatedAt: timestamp, outageReason: reason };
 }
 
+function getPublicEnterpriseOperation(companyId: string, provinceId: string, localityId: string) {
+  return syncPublicEnterpriseOperations(provinceId, localityId)
+    .find((company) => company.id === companyId)?.operation ?? null;
+}
+
 function syncPublicEnterpriseOperations(provinceId: string, localityId: string) {
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const network = getTelecomQualitySnapshot(provinceId, localityId);
@@ -2731,6 +2736,9 @@ app.get("/api/market", async (request, reply) => {
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+  const commerceOperation = getPublicEnterpriseOperation(
+    "comercio-abastecimiento", character.province_id, character.locality_id
+  );
   const items = MARKET_PRODUCTS.map((product) => {
     const stock = ensureMarketStockRow(character.province_id, character.locality_id, product.id);
     const definition = findMarketProduct(product.id)!;
@@ -2763,6 +2771,12 @@ app.get("/api/market", async (request, reply) => {
   return {
     locality: { provinceId: character.province_id, localityId: character.locality_id },
     mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    publicService: commerceOperation ? {
+      operatingPercent: commerceOperation.operatingPercent,
+      status: commerceOperation.status,
+      statusLabel: commerceOperation.statusLabel,
+      activeRestrictions: commerceOperation.activeRestrictions
+    } : null,
     shops: [...new Set(items.map((item) => item.shopId))].map((shopId) => ({
       id: shopId,
       name: items.find((item) => item.shopId === shopId)?.shopName ?? shopId,
@@ -2837,6 +2851,19 @@ app.post<{ Body: {
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
   if (!services.mobile_network_available)
     return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el cobro." });
+
+  const commerceOperation = getPublicEnterpriseOperation(
+    "comercio-abastecimiento", character.province_id, character.locality_id
+  );
+  const commerceCapacity = commerceOperation?.operatingPercent ?? 100;
+  if (commerceCapacity < 25)
+    return reply.code(503).send({
+      error: "El comercio estatal de esta localidad está paralizado por las condiciones de los servicios públicos. No se ha cobrado."
+    });
+  if (commerceCapacity < 50 && Number(quantity) > 1)
+    return reply.code(409).send({
+      error: "El comercio funciona de forma crítica. Por ahora solo puede atender una unidad por compra."
+    });
 
   const phone = updatePhoneBattery(session.character.id);
   if (!phone.is_powered_on || phone.battery_percent <= 0)
