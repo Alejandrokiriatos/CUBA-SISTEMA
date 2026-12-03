@@ -87,14 +87,52 @@ async function checkServer() {
   }
 }
 
+function notificationGlyph(category) {
+  if (category === "electricity") return "⚡";
+  if (category === "mobile_network") return "📡";
+  if (category === "communications") return "📲";
+  if (category === "business") return "🏪";
+  return "🔔";
+}
+
 function updateNotificationBadges(unreadCount) {
   const count = Math.max(0, Number(unreadCount) || 0);
-  const mainBadge = $("#notification-unread-badge");
-  const moreBadge = $("#more-notification-badge");
-  [mainBadge, moreBadge].forEach((badge) => {
+  ["#notification-unread-badge", "#more-notification-badge", "#phone-notification-badge"].forEach((selector) => {
+    const badge = $(selector);
     if (!badge) return;
     badge.textContent = count > 99 ? "99+" : String(count);
     badge.classList.toggle("hidden", count === 0);
+  });
+}
+
+function renderPhoneNotificationPreview() {
+  const unread = (notificationState?.notifications || []).filter((item) => !item.readAt).slice(0, 2);
+  ["#phone-lock-notification-preview", "#phone-home-notification-preview"].forEach((selector) => {
+    const host = $(selector);
+    if (!host) return;
+    host.replaceChildren();
+    host.classList.toggle("hidden", unread.length === 0);
+    if (!unread.length) return;
+    const label = document.createElement("div");
+    label.className = "device-notification-label";
+    label.textContent = "AVISOS NUEVOS · " + (notificationState?.unreadCount || unread.length);
+    host.append(label);
+    unread.forEach((item) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "device-notification-item";
+      const icon = document.createElement("span");
+      icon.textContent = notificationGlyph(item.category);
+      const copy = document.createElement("span");
+      const title = document.createElement("strong");
+      title.textContent = item.title;
+      const body = document.createElement("small");
+      body.textContent = item.body;
+      copy.append(title, body);
+      card.append(icon, copy);
+      card.addEventListener("click", () => setScreen("notifications"));
+      host.append(card);
+    });
   });
 }
 
@@ -104,6 +142,7 @@ async function loadNotifications() {
     const data = await api("/api/notifications");
     notificationState = data;
     updateNotificationBadges(data.unreadCount);
+    renderPhoneNotificationPreview();
     $("#notifications-summary").textContent =
       data.unreadCount + " sin leer · " + data.notifications.length + " guardados";
     if (!list) return data;
@@ -124,7 +163,7 @@ async function loadNotifications() {
       const icon = document.createElement("span");
       icon.className = "notification-icon";
       icon.setAttribute("aria-hidden", "true");
-      icon.textContent = notification.category === "electricity" ? "⚡" : "📡";
+      icon.textContent = notificationGlyph(notification.category);
 
       const content = document.createElement("div");
       content.className = "notification-content";
@@ -5435,6 +5474,7 @@ $("#phone-unlock").addEventListener("click", () => {
   phoneUnlocked = true;
   renderPhone();
 });
+$("#phone-notification-trigger")?.addEventListener("click", () => setScreen("notifications"));
 $("#phone-lock").addEventListener("click", () => {
   phoneUnlocked = false;
   activePhoneApp = null;

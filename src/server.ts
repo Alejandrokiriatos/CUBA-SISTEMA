@@ -621,36 +621,39 @@ app.get("/api/notifications", async (request, reply) => {
   if (!session?.character)
     return reply.code(401).send({ error: "Inicia sesión para consultar tus avisos." });
 
-  const unread = db.prepare(`SELECT COUNT(*) AS count FROM player_notifications
+  const serviceUnread = db.prepare(`SELECT COUNT(*) AS count FROM player_notifications
     WHERE character_id = ? AND read_at IS NULL`)
     .get(session.character.id) as { count: number };
-  const notifications = db.prepare(`SELECT id, category, type, title, body, created_at, read_at
-    FROM player_notifications
-    WHERE character_id = ?
-    ORDER BY created_at DESC, rowid DESC
-    LIMIT 40`)
+  const deviceUnread = db.prepare(`SELECT COUNT(*) AS count FROM player_device_notifications
+    WHERE character_id = ? AND read_at IS NULL`)
+    .get(session.character.id) as { count: number };
+  const serviceNotifications = db.prepare(`SELECT id, category, type, title, body, created_at, read_at
+    FROM player_notifications WHERE character_id = ?
+    ORDER BY created_at DESC, rowid DESC LIMIT 40`)
     .all(session.character.id) as {
-      id: string;
-      category: LocalityNotificationCategory;
-      type: "service_outage" | "service_restored";
-      title: string;
-      body: string;
-      created_at: string;
-      read_at: string | null;
+      id: string; category: LocalityNotificationCategory;
+      type: "service_outage" | "service_restored"; title: string; body: string;
+      created_at: string; read_at: string | null;
     }[];
-
-  return {
-    unreadCount: unread.count,
-    notifications: notifications.map((item) => ({
-      id: item.id,
-      category: item.category,
-      type: item.type,
-      title: item.title,
-      body: item.body,
-      createdAt: item.created_at,
-      readAt: item.read_at
+  const deviceNotifications = db.prepare(`SELECT id, category, type, title, body, created_at, read_at
+    FROM player_device_notifications WHERE character_id = ?
+    ORDER BY created_at DESC, rowid DESC LIMIT 40`)
+    .all(session.character.id) as {
+      id: string; category: "communications" | "business"; type: string;
+      title: string; body: string; created_at: string; read_at: string | null;
+    }[];
+  const notifications = [
+    ...serviceNotifications.map((item) => ({
+      id: item.id, category: item.category, type: item.type, title: item.title,
+      body: item.body, createdAt: item.created_at, readAt: item.read_at
+    })),
+    ...deviceNotifications.map((item) => ({
+      id: "device:" + item.id, category: item.category, type: item.type, title: item.title,
+      body: item.body, createdAt: item.created_at, readAt: item.read_at
     }))
-  };
+  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 40);
+
+  return { unreadCount: serviceUnread.count + deviceUnread.count, notifications };
 });
 
 app.post<{ Params: { notificationId: string } }>("/api/notifications/:notificationId/read", async (request, reply) => {
@@ -659,10 +662,14 @@ app.post<{ Params: { notificationId: string } }>("/api/notifications/:notificati
     return reply.code(401).send({ error: "Inicia sesión para modificar tus avisos." });
 
   const readAt = now();
-  const result = db.prepare(`UPDATE player_notifications
-    SET read_at = COALESCE(read_at, ?)
-    WHERE id = ? AND character_id = ?`)
-    .run(readAt, request.params.notificationId, session.character.id);
+  const notificationId = request.params.notificationId;
+  const result = notificationId.startsWith("device:")
+    ? db.prepare(`UPDATE player_device_notifications SET read_at = COALESCE(read_at, ?)
+        WHERE id = ? AND character_id = ?`)
+        .run(readAt, notificationId.slice("device:".length), session.character.id)
+    : db.prepare(`UPDATE player_notifications SET read_at = COALESCE(read_at, ?)
+        WHERE id = ? AND character_id = ?`)
+        .run(readAt, notificationId, session.character.id);
   if (result.changes !== 1)
     return reply.code(404).send({ error: "El aviso no existe en tu bandeja." });
   return { ok: true, readAt };
@@ -674,10 +681,14 @@ app.post("/api/notifications/read-all", async (request, reply) => {
     return reply.code(401).send({ error: "Inicia sesión para modificar tus avisos." });
 
   const readAt = now();
-  const result = db.prepare(`UPDATE player_notifications SET read_at = ?
-    WHERE character_id = ? AND read_at IS NULL`)
-    .run(readAt, session.character.id);
-  return { ok: true, updatedCount: result.changes, readAt };
+  const markAll = db.transaction(() => {
+    const serviceChanges = db.prepare(`UPDATE player_notifications SET read_at = ?
+      WHERE character_id = ? AND read_at IS NULL`).run(readAt, session.character!.id);
+    const deviceChanges = db.prepare(`UPDATE player_device_notifications SET read_at = ?
+      WHERE character_id = ? AND read_at IS NULL`).run(readAt, session.character!.id);
+    return serviceChanges.changes + deviceChanges.changes;
+  });
+  return { ok: true, updatedCount: markAll(), readAt };
 });
 
 app.get("/api/world/events", async (request, reply) => {
@@ -1326,6 +1337,21 @@ type LocalityInfrastructureRow = {
 
 type LocalityNotificationCategory = "electricity" | "mobile_network";
 type LocalityNotificationState = "outage" | "restored";
+
+function notifyDeviceEvent(
+  characterId: string,
+  category: "communications" | "business",
+  type: string,
+  title: string,
+  body: string,
+  sourceId: string,
+  createdAt = now()
+) {
+  db.prepare(`INSERT OR IGNORE INTO player_device_notifications
+    (id, character_id, category, type, title, body, source_id, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(randomUUID(), characterId, category, type, title, body, sourceId, createdAt);
+}
 
 function notifyLocalityCharacters(
   provinceId: string,
@@ -2556,20 +2582,43 @@ function deliverPhoneSms(recipientCharacterId: string) {
     mobileNetworkAvailable: Boolean(connection.infrastructure.mobile_network_available)
   }));
   if (!canReceive) return 0;
-  // Carrier delivery does not require the player to be online in the game.
-  // The recipient only needs a powered phone, battery and local mobile coverage.
-  return db.prepare(`UPDATE player_phone_sms
+  const pending = db.prepare(`SELECT sms.id, sms.body, sender.display_name AS sender_name
+    FROM player_phone_sms sms JOIN characters sender ON sender.id = sms.sender_character_id
+    WHERE sms.recipient_character_id = ? AND sms.send_status = 'sent' AND sms.delivered_at IS NULL
+    ORDER BY sms.sent_at ASC LIMIT 50`)
+    .all(recipientCharacterId) as { id: string; body: string; sender_name: string }[];
+  const markDelivered = db.prepare(`UPDATE player_phone_sms
     SET delivered_at = COALESCE(delivered_at, ?)
-    WHERE recipient_character_id = ? AND send_status = 'sent' AND delivered_at IS NULL`)
-    .run(now(), recipientCharacterId).changes;
+    WHERE id = ? AND recipient_character_id = ? AND send_status = 'sent' AND delivered_at IS NULL`);
+  let delivered = 0;
+  for (const sms of pending) {
+    const deliveredAt = now();
+    if (markDelivered.run(deliveredAt, sms.id, recipientCharacterId).changes !== 1) continue;
+    delivered += 1;
+    const preview = sms.body.length > 92 ? sms.body.slice(0, 89) + "…" : sms.body;
+    notifyDeviceEvent(
+      recipientCharacterId, "communications", "sms_received", "Nuevo SMS",
+      sms.sender_name + ": " + preview, "sms:" + sms.id, deliveredAt
+    );
+  }
+  return delivered;
 }
 
 function settlePhoneCallTimeouts() {
-  const timestamp = now();
-  db.prepare(`UPDATE player_phone_calls
-    SET status = 'missed', ended_at = ?, end_reason = 'Sin respuesta'
-    WHERE status = 'ringing' AND ring_expires_at <= ?`)
-    .run(timestamp, timestamp);
+  const expired = db.prepare(`SELECT calls.id, calls.recipient_character_id, caller.display_name AS caller_name
+    FROM player_phone_calls calls JOIN characters caller ON caller.id = calls.caller_character_id
+    WHERE calls.status = 'ringing' AND calls.ring_expires_at <= ?`)
+    .all(now()) as { id: string; recipient_character_id: string; caller_name: string }[];
+  for (const call of expired) {
+    const timestamp = now();
+    const changes = db.prepare(`UPDATE player_phone_calls
+      SET status = 'missed', ended_at = ?, end_reason = 'Sin respuesta'
+      WHERE id = ? AND status = 'ringing'`).run(timestamp, call.id).changes;
+    if (changes === 1) notifyDeviceEvent(
+      call.recipient_character_id, "communications", "missed_call", "Llamada perdida",
+      "Llamada de " + call.caller_name + " · Sin respuesta.", "call:" + call.id, timestamp
+    );
+  }
 }
 
 function settleActivePhoneCalls(characterId?: string) {
@@ -3073,6 +3122,15 @@ app.post<{ Body: { contactId?: string } }>("/api/phone/calls", async (request, r
       timestamp, new Date(Date.now() + 30_000).toISOString(),
       available ? null : timestamp, timestamp, qualityScore, available ? "" : missedReason
     );
+  if (!available) {
+    const callerName = db.prepare("SELECT display_name FROM characters WHERE id = ?")
+      .get(callerId) as { display_name: string } | undefined;
+    notifyDeviceEvent(
+      recipientId, "communications", "missed_call", "Llamada perdida",
+      "Intento de llamada de " + (callerName?.display_name ?? "un contacto") + " · " + missedReason + ".",
+      "call:" + callId, timestamp
+    );
+  }
   audit(session.account.id, "phone.call_started", { recipientId, callId, status: available ? "ringing" : "missed" });
   return reply.code(201).send({
     ok: true, callId, status: available ? "ringing" : "missed",
@@ -3097,8 +3155,18 @@ app.post<{ Params: { callId: string }; Body: { action?: string } }>(
     if (!call) return reply.code(404).send({ error: "No se encontró esa llamada entrante." });
     if (call.status !== "ringing") return reply.code(409).send({ error: "La llamada ya no está disponible." });
     if (new Date(call.ring_expires_at).getTime() <= Date.now()) {
-      db.prepare("UPDATE player_phone_calls SET status = 'missed', ended_at = ?, end_reason = 'Sin respuesta' WHERE id = ?")
-        .run(now(), call.id);
+      const timestamp = now();
+      const changes = db.prepare("UPDATE player_phone_calls SET status = 'missed', ended_at = ?, end_reason = 'Sin respuesta' WHERE id = ? AND status = 'ringing'")
+        .run(timestamp, call.id).changes;
+      if (changes === 1) {
+        const caller = db.prepare("SELECT display_name FROM characters WHERE id = ?")
+          .get(call.caller_character_id) as { display_name: string } | undefined;
+        notifyDeviceEvent(
+          characterId, "communications", "missed_call", "Llamada perdida",
+          "Llamada de " + (caller?.display_name ?? "un contacto") + " · Sin respuesta.",
+          "call:" + call.id, timestamp
+        );
+      }
       return reply.code(409).send({ error: "La llamada expiró." });
     }
     if (action === "decline") {
@@ -6456,6 +6524,31 @@ app.post<{ Params: { businessId: string }; Body: {
     });
 
     const result = processSale();
+    if (!result.replayed) {
+      const businessInfo = db.prepare("SELECT name FROM player_businesses WHERE id = ?")
+        .get(businessId) as { name: string } | undefined;
+      const buyerInfo = db.prepare("SELECT display_name FROM characters WHERE id = ?")
+        .get(buyerId) as { display_name: string } | undefined;
+      const sellerInfo = db.prepare("SELECT display_name FROM characters WHERE id = ?")
+        .get(session.character.id) as { display_name: string } | undefined;
+      const businessName = businessInfo?.name ?? "Tu negocio";
+      const buyerName = buyerInfo?.display_name ?? "Cliente";
+      const sellerName = sellerInfo?.display_name ?? "Empleado";
+      const amount = (totalPriceCents / 100).toFixed(2) + " CUP";
+      const saleBody = buyerName + " compró " + quantity + " × " + definition.name
+        + " por " + amount + ". Cobró: " + sellerName + ".";
+      const members = db.prepare(`SELECT character_id FROM business_members
+        WHERE business_id = ? AND status = 'active'`).all(businessId) as { character_id: string }[];
+      for (const member of members) notifyDeviceEvent(
+        member.character_id, "business", "business_sale", "Nueva venta · " + businessName,
+        saleBody, "business-sale:" + result.transactionId, timestamp
+      );
+      notifyDeviceEvent(
+        buyerId, "business", "business_purchase", "Compra realizada · " + businessName,
+        "Compraste " + quantity + " × " + definition.name + " por " + amount + ".",
+        "business-sale-receipt:" + result.transactionId, timestamp
+      );
+    }
     audit(session.account.id, "business.pos_sale", {
       businessId, buyerId, itemId, quantity, paymentMethod, transactionId: result.transactionId, replayed: result.replayed
     });

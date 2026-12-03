@@ -782,6 +782,25 @@ db.exec(`
 `);
 
 
+// Persistent CD OS notifications are additive to the older service-alert table.
+// Existing player_notification rows remain readable without rebuilding saved data.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_device_notifications (
+    id TEXT PRIMARY KEY,
+    character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    category TEXT NOT NULL CHECK (category IN ('communications','business')),
+    type TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL DEFAULT '',
+    source_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    read_at TEXT,
+    UNIQUE(character_id, source_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_device_notifications_inbox
+    ON player_device_notifications(character_id, read_at, created_at);
+`);
+
 // Local shops have shared stock within a locality. Purchases are persisted separately
 // from direct player transfers and are charged atomically against the buyer's bank.
 db.exec(`

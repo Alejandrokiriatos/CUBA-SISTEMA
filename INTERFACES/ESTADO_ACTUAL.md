@@ -41,10 +41,12 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - Mercado de segunda mano entre jugadores: publicar modelos que no estén activos, retirar publicaciones, comprar con banco o efectivo y transferir la propiedad en una transacción atómica.
 - Aplicación Llamadas: llamadas entrantes y salientes, aceptación/rechazo, llamadas perdidas, finalización e historial. Las llamadas requieren que ambos ciudadanos estén conectados y tengan teléfono, batería y cobertura.
 - Aplicación SMS independiente de TropiChat: mensajes de hasta 320 caracteres, cola de envío, demora según calidad/latencia provincial, entrega cuando el teléfono receptor está disponible y estado de lectura.
+- Bandeja de notificaciones unificada: incidencias de electricidad/red móvil, SMS recibidos, llamadas perdidas, ventas del negocio y recibos de compra.
+- La pantalla de bloqueo y el escritorio del CD OS muestran las dos notificaciones nuevas más recientes; la barra superior muestra el contador de avisos sin leer.
 - Las aplicaciones telefónicas muestran la disponibilidad y calidad de la red móvil; la conectividad no se confunde con la batería.
 - Cargador doméstico inicial disponible en la vivienda de Centro Habana. Carga provisional: +5 puntos por minuto apagado y +3 con el teléfono encendido; se desconecta al salir de la vivienda, viajar, producirse un apagón o alcanzar el 100 %.
 
-**Pendiente:** batería independiente y desgaste por cada terminal conservado, teléfonos públicos/puntos de carga, respaldo energético, notificaciones push fuera del juego, SMS con teléfono apagado, transmisión de voz/WebRTC (las llamadas actuales son señalización y estados de llamada simulados) y pruebas completas de concurrencia y experiencia de llamada.
+**Pendiente:** batería independiente y desgaste por cada terminal conservado, teléfonos públicos/puntos de carga, respaldo energético, notificaciones push del sistema operativo cuando el juego está cerrado, SMS con teléfono apagado, transmisión de voz/WebRTC (las llamadas actuales son señalización y estados de llamada simulados) y pruebas completas de concurrencia y experiencia de llamada.
 
 
 ### Electricidad y red móvil — etapa 4, parcial
@@ -106,7 +108,7 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Si el destinatario no está conectado o no tiene red, el mensaje se conserva como enviado y puede recuperarse cuando vuelva a conectarse.
 - Los iconos Contactos y Mensajes dentro del teléfono abren el módulo de comunicaciones.
 
-**Límites actuales:** TropiChat continúa utilizando solicitudes HTTP periódicas y no tiene WebSocket ni notificaciones push. Las llamadas del teléfono usan sondeo del servidor y requieren que ambos ciudadanos mantengan presencia activa. Los SMS tienen su propio buzón persistente, separado de TropiChat. Un ciclo de servidor procesa el envío y la entrega en segundo plano sin depender de consultas de la interfaz. No hay audio real ni WebRTC para las llamadas, tampoco notificaciones push del sistema operativo.
+**Límites actuales:** TropiChat continúa utilizando solicitudes HTTP periódicas y no tiene WebSocket ni notificaciones push. Las llamadas del teléfono usan sondeo del servidor y requieren que ambos ciudadanos mantengan presencia activa. Los SMS tienen su propio buzón persistente, separado de TropiChat. Un ciclo de servidor procesa el envío y la entrega en segundo plano sin depender de consultas de la interfaz. El CD OS muestra avisos de SMS recibidos, llamadas perdidas, incidencias locales y actividad empresarial; la vista previa se refresca mientras el cliente está conectado. No hay audio real ni WebRTC para las llamadas, ni notificaciones push nativas con el juego cerrado.
 
 ### Comunicaciones telefónicas — primera versión conectada
 - Llamadas y SMS tienen tablas persistentes independientes de player_messages.

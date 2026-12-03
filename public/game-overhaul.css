@@ -1320,3 +1320,17 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
 
 .app-maps { background:linear-gradient(145deg,#b7e0a2,#5a9e6d)!important; color:#214a30!important; }
 .app-browser { background:linear-gradient(145deg,#a8d5f8,#587cbf)!important; color:#203a65!important; }
+
+
+/* Phone OS notification previews and status badge */
+.device-status-right{display:flex;align-items:center;gap:7px}
+.device-notification-trigger{position:relative;display:grid;place-items:center;width:25px;height:23px;padding:0;border:1px solid #ffffff66;border-radius:8px;background:#102f4f99;color:#fff;font-size:12px;cursor:pointer}
+.device-notification-trigger b{position:absolute;top:-6px;right:-7px;min-width:14px;height:14px;padding:0 3px;border:1px solid #fff;border-radius:9px;background:#e45f54;color:#fff;font-size:8px;line-height:12px;text-align:center}
+.device-notification-preview{display:grid;gap:6px;margin:12px 0;padding:9px;border:1px solid #ffffff66;border-radius:14px;background:#10294bc9;backdrop-filter:blur(10px);box-shadow:0 7px 17px #06152a55}
+.device-notification-label{color:#ffdf9c;font-size:7px;font-weight:1000;letter-spacing:.14em}
+.device-notification-item{display:flex;align-items:flex-start;gap:8px;width:100%;padding:7px;border:1px solid #ffffff25;border-radius:10px;background:#ffffff18;color:#fff;text-align:left;cursor:pointer}
+.device-notification-item>span:first-child{font-size:16px}
+.device-notification-item>span:last-child{display:grid;gap:2px;min-width:0}
+.device-notification-item strong{font-size:8px;color:#fff3d6}
+.device-notification-item small{display:-webkit-box;overflow:hidden;-webkit-line-clamp:2;-webkit-box-orient:vertical;color:#d8e7ff;font-size:7px;line-height:1.35}
+.device-notification-item:hover{background:#ffffff2a}

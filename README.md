@@ -48,6 +48,7 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - Mercado de segunda mano entre jugadores con publicaciones, cancelación, pagos en efectivo o banco y transferencia atómica de la propiedad.
 - Aplicaciones instalables y eliminables por modelo; las descargas reservan almacenamiento y tardan según la velocidad medida de Internet provincial.
 - Aplicaciones telefónicas Llamadas y SMS separadas de TropiChat; llamadas entrantes/salientes, llamadas perdidas, historial y SMS con cola y entrega condicionada por cobertura y calidad provincial.
+- Bandeja unificada del CD OS: avisos por apagones/restablecimientos, SMS recibidos, llamadas perdidas, ventas del negocio y recibos de compra; vista previa en bloqueo y escritorio del teléfono.
 - TropiChat: aplicación de mensajes privados de texto conectada al chat existente.
 - MiBarrio: red social de amistades sin fotos ni vídeos; permite enviar/aceptar solicitudes solo a contactos guardados y abrir conversaciones en TropiChat.
 - Servicios compartidos de electricidad y red móvil por localidad; los apagones desconectan la carga.
@@ -240,7 +241,7 @@ El nombre público del videojuego es **Cuba Drak**. El identificador histórico 
 
 El boletín local de Cuba Drak ya consume las incidencias compartidas del servidor y refleja el paso de avería activa a servicio restablecido. Las notificaciones push del sistema operativo y un periódico nacional con acontecimientos de todas las provincias siguen pendientes.
 
-Los avisos del servidor se guardan por personaje en SQLite; no son notificaciones push del sistema operativo. El dispositivo debe volver a conectarse para consultar la bandeja.
+Los avisos del servidor se guardan por personaje en SQLite. La bandeja combina incidencias de electricidad/red móvil, SMS recibidos, llamadas perdidas y actividad de negocios; el CD OS muestra una vista previa en el bloqueo y el escritorio mientras el cliente del juego está conectado. Todavía no son notificaciones push del sistema operativo y no llegan cuando la aplicación está completamente cerrada.
 
 
 ## Electricidad nacional, Internet y empresas estatales
