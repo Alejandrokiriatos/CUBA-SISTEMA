@@ -3551,6 +3551,9 @@ app.post<{ Body: { friendCharacterId?: string } }>("/api/social/friends", async 
   if (!savedContact)
     return reply.code(403).send({ error: "Solo puedes agregar como amigo a alguien que ya esté en tu agenda." });
 
+  if (getCommunicationBlock(session.character.id, friendId).blocked)
+    return reply.code(403).send({ error: "La comunicación con este ciudadano está restringida." });
+
   const friend = db.prepare("SELECT display_name FROM characters WHERE id = ?").get(friendId) as
     { display_name: string } | undefined;
   if (!friend) return reply.code(404).send({ error: "No se encontró ese ciudadano." });
@@ -3593,6 +3596,8 @@ app.post<{ Params: { friendId: string }; Body: { accepted?: boolean } }>("/api/s
 
   const friendId = request.params.friendId;
   const accepted = request.body?.accepted === true;
+  if (accepted && getCommunicationBlock(session.character.id, friendId).blocked)
+    return reply.code(403).send({ error: "No puedes aceptar esta amistad mientras la comunicación esté restringida." });
   const pending = db.prepare(`SELECT 1 FROM player_social_friendships
     WHERE requester_character_id = ? AND target_character_id = ? AND status = 'pending'`)
     .get(friendId, session.character.id);
