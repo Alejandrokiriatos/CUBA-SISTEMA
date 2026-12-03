@@ -1609,9 +1609,13 @@ async function loadFleetPanel() {
     $("#fleet-public-service-title").textContent = publicService
       ? "Transporte provincial · " + publicService.statusLabel + " · " + publicCapacity + "%"
       : "Estado del transporte público";
-    $("#fleet-public-service-note").textContent = publicService?.activeRestrictions?.length
-      ? publicService.activeRestrictions.join(" ")
-      : publicService?.impactSummary || "Servicio público disponible en condiciones normales.";
+    const fleetFuelNote = publicService
+      ? "Reserva de combustible estatal: " + Number(publicService.fuelReservePercent ?? 100) + "%."
+      : "";
+    $("#fleet-public-service-note").textContent = [
+      ...(publicService?.activeRestrictions || []),
+      fleetFuelNote || publicService?.impactSummary || "Servicio público disponible en condiciones normales."
+    ].filter(Boolean).join(" ");
     $("#fleet-public-service-status").classList.toggle("degraded", publicCapacity < 75);
     $("#fleet-public-service-status").classList.toggle("stopped", serviceStopped);
 
