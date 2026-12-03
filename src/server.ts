@@ -197,6 +197,70 @@ app.get("/api/world/services", async (request, reply) => {
   };
 });
 
+app.get("/api/notifications", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character)
+    return reply.code(401).send({ error: "Inicia sesión para consultar tus avisos." });
+
+  const unread = db.prepare(`SELECT COUNT(*) AS count FROM player_notifications
+    WHERE character_id = ? AND read_at IS NULL`)
+    .get(session.character.id) as { count: number };
+  const notifications = db.prepare(`SELECT id, category, type, title, body, created_at, read_at
+    FROM player_notifications
+    WHERE character_id = ?
+    ORDER BY created_at DESC
+    LIMIT 40`)
+    .all(session.character.id) as {
+      id: string;
+      category: LocalityNotificationCategory;
+      type: "service_outage" | "service_restored";
+      title: string;
+      body: string;
+      created_at: string;
+      read_at: string | null;
+    }[];
+
+  return {
+    unreadCount: unread.count,
+    notifications: notifications.map((item) => ({
+      id: item.id,
+      category: item.category,
+      type: item.type,
+      title: item.title,
+      body: item.body,
+      createdAt: item.created_at,
+      readAt: item.read_at
+    }))
+  };
+});
+
+app.post<{ Params: { notificationId: string } }>("/api/notifications/:notificationId/read", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character)
+    return reply.code(401).send({ error: "Inicia sesión para modificar tus avisos." });
+
+  const readAt = now();
+  const result = db.prepare(`UPDATE player_notifications
+    SET read_at = COALESCE(read_at, ?)
+    WHERE id = ? AND character_id = ?`)
+    .run(readAt, request.params.notificationId, session.character.id);
+  if (result.changes !== 1)
+    return reply.code(404).send({ error: "El aviso no existe en tu bandeja." });
+  return { ok: true, readAt };
+});
+
+app.post("/api/notifications/read-all", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character)
+    return reply.code(401).send({ error: "Inicia sesión para modificar tus avisos." });
+
+  const readAt = now();
+  const result = db.prepare(`UPDATE player_notifications SET read_at = ?
+    WHERE character_id = ? AND read_at IS NULL`)
+    .run(readAt, session.character.id);
+  return { ok: true, updatedCount: result.changes, readAt };
+});
+
 app.get("/api/world/events", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character)
@@ -342,9 +406,11 @@ app.post<{ Body: {
       VALUES (?, ?, ?, 'electricity', ?, ?, 3, 0, 'open', ?)`)
       .run(randomUUID(), provinceId, localityId, "Avería en la red eléctrica",
         reason || "Interrupción del suministro eléctrico.", timestamp);
+    notifyLocalityCharacters(provinceId, localityId, "electricity", "outage", reason, timestamp);
   } else if (!current.electricity_available && electricityAvailable) {
     db.prepare("UPDATE locality_service_incidents SET status = 'resolved', resolved_at = ? WHERE province_id = ? AND locality_id = ? AND service_type = 'electricity' AND status = 'open'")
       .run(timestamp, provinceId, localityId);
+    notifyLocalityCharacters(provinceId, localityId, "electricity", "restored", "", timestamp);
   }
 
   if (current.mobile_network_available && !mobileNetworkAvailable) {
@@ -353,9 +419,11 @@ app.post<{ Body: {
       VALUES (?, ?, ?, 'mobile_network', ?, ?, 3, 0, 'open', ?)`)
       .run(randomUUID(), provinceId, localityId, "Avería en la red móvil",
         reason || "Interrupción de la conectividad móvil.", timestamp);
+    notifyLocalityCharacters(provinceId, localityId, "mobile_network", "outage", reason, timestamp);
   } else if (!current.mobile_network_available && mobileNetworkAvailable) {
     db.prepare("UPDATE locality_service_incidents SET status = 'resolved', resolved_at = ? WHERE province_id = ? AND locality_id = ? AND service_type = 'mobile_network' AND status = 'open'")
       .run(timestamp, provinceId, localityId);
+    notifyLocalityCharacters(provinceId, localityId, "mobile_network", "restored", "", timestamp);
   }
 
   audit(null, "locality.infrastructure_changed", {
@@ -390,6 +458,43 @@ type LocalityInfrastructureRow = {
   outage_reason: string;
   updated_at: string;
 };
+
+type LocalityNotificationCategory = "electricity" | "mobile_network";
+type LocalityNotificationState = "outage" | "restored";
+
+function notifyLocalityCharacters(
+  provinceId: string,
+  localityId: string,
+  category: LocalityNotificationCategory,
+  state: LocalityNotificationState,
+  reason: string,
+  createdAt: string
+) {
+  const recipients = db.prepare(
+    "SELECT id FROM characters WHERE province_id = ? AND locality_id = ?"
+  ).all(provinceId, localityId) as { id: string }[];
+  const serviceName = category === "electricity" ? "electricidad" : "internet móvil";
+  const title = state === "outage"
+    ? (category === "electricity" ? "Apagón en tu localidad" : "Interrupción de internet móvil")
+    : (category === "electricity" ? "Electricidad restablecida" : "Internet móvil restablecido");
+  const body = state === "outage"
+    ? (reason || `El servicio de ${serviceName} está interrumpido.`)
+    : `El servicio de ${serviceName} ya está disponible en tu localidad.`;
+  const insert = db.prepare(`INSERT INTO player_notifications
+    (id, character_id, category, type, title, body, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  for (const recipient of recipients) {
+    insert.run(
+      randomUUID(),
+      recipient.id,
+      category,
+      state === "outage" ? "service_outage" : "service_restored",
+      title,
+      body,
+      createdAt
+    );
+  }
+}
 
 function getLocalityInfrastructure(provinceId: string, localityId: string): LocalityInfrastructureRow {
   let row = db.prepare("SELECT * FROM locality_infrastructure WHERE province_id = ? AND locality_id = ?")
@@ -1031,6 +1136,14 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
             db.prepare("UPDATE locality_infrastructure SET mobile_network_available = 1, outage_reason = ?, updated_at = ? WHERE province_id = ? AND locality_id = ?")
               .run(bothAvailable ? "" : services.outage_reason, createdAt, incident.province_id, incident.locality_id);
           }
+          notifyLocalityCharacters(
+            incident.province_id,
+            incident.locality_id,
+            updated.service_type,
+            "restored",
+            "",
+            createdAt
+          );
           resolved = true;
         }
       }
