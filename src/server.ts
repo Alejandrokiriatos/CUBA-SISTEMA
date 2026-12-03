@@ -592,8 +592,8 @@ type ProvinceTelecomObservationRow = {
 };
 
 function getProvinceTelecomObservation(provinceId: string): ProvinceTelecomObservationRow | null {
-  return db.prepare("SELECT * FROM province_telecom_observations WHERE province_id = ?")
-    .get(provinceId) as ProvinceTelecomObservationRow | undefined ?? null;
+  return (db.prepare("SELECT * FROM province_telecom_observations WHERE province_id = ?")
+    .get(provinceId) as ProvinceTelecomObservationRow | undefined) ?? null;
 }
 
 function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
@@ -4472,7 +4472,7 @@ app.post<{ Body: {
       recipientId,
       body,
       sentAt,
-      senderNetwork.mobile_network_available ? "sending" : "queued",
+      "queued",
       clientMessageId
     );
 
