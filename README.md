@@ -304,3 +304,6 @@ La residencia determina dónde funciona el cargador doméstico. Todavía faltan 
 - Combustible y repuestos tienen existencias simuladas en litros y piezas, capacidades de almacén y libro idempotente de movimientos.
 - Los controles administrativos ajustan las cantidades; la salida de vehículos consume litros de la reserva.
 - La reposición explícita usa `POST /api/admin/public-enterprises/stock`, protegida por `WORLD_ADMIN_TOKEN`.
+
+
+El panel administrativo de servicios incluye reposición por cantidad para combustible y repuestos. Las fichas de empresas muestran cantidades/capacidades del almacén y los nombres/oficios de la guardia NPC actualmente activa.

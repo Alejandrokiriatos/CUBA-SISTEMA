@@ -1068,6 +1068,26 @@
                   <button class="primary-button" type="submit">Actualizar recursos estatales</button>
                   <p class="feedback" id="power-admin-resource-feedback" role="status" aria-live="polite"></p>
                 </form>
+                <form id="power-admin-stock-form" class="power-admin-form">
+                  <h4>Reposición del almacén estatal</h4>
+                  <p class="muted">Añade cantidades al inventario de la empresa en la provincia y localidad seleccionadas.</p>
+                  <div class="power-admin-form-grid">
+                    <label>Recurso
+                      <select id="power-admin-stock-type">
+                        <option value="fuel">Combustible (litros)</option>
+                        <option value="spare_parts">Repuestos (piezas)</option>
+                      </select>
+                    </label>
+                    <label>Cantidad a recibir
+                      <input id="power-admin-stock-quantity" type="number" min="1" max="100000" step="1" value="100" required>
+                    </label>
+                  </div>
+                  <label>Motivo de entrada
+                    <input id="power-admin-stock-note" maxlength="240" placeholder="Ej. entrega del almacén provincial">
+                  </label>
+                  <button class="primary-button" type="submit">Registrar entrada al almacén</button>
+                  <p class="feedback" id="power-admin-stock-feedback" role="status" aria-live="polite"></p>
+                </form>
                 <div class="power-admin-state">
                   <div class="power-admin-state-heading"><h4>Elementos configurados</h4><button class="chat-refresh" id="refresh-power-admin-state" type="button" aria-label="Actualizar configuración">↻</button></div>
                   <div id="power-admin-circuit-list" class="power-admin-item-list"></div>

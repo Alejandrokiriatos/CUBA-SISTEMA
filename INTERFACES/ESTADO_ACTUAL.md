@@ -404,3 +404,6 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Combustible y repuestos se guardan como existencias simuladas (litros y piezas), con capacidad y libro de movimientos idempotente. Los porcentajes se calculan desde cantidades; los controles administrativos modifican el stock.
 - Las salidas de vehículos descuentan litros de la reserva. Existe una ruta administrativa protegida para reponer combustible y repuestos.
 - Pendiente de esta prioridad: órdenes preventivas de mantenimiento, abastecimiento de almacenes, turnos/costes de NPC y tareas técnicas específicas de cada empresa.
+
+
+**Interfaz añadida:** las fichas de empresas muestran la guardia NPC del turno actual y las cantidades/capacidades de combustible y repuestos. El panel administrativo permite registrar una entrada de almacén por cantidad con clave idempotente.

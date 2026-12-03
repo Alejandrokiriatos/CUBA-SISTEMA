@@ -930,6 +930,45 @@ $("#refresh-power-admin-state")?.addEventListener("click", loadPowerAdminState);
 $("#power-admin-circuit-locality")?.addEventListener("change", loadPowerAdminResourceControls);
 $("#power-admin-resource-company")?.addEventListener("change", loadPowerAdminResourceControls);
 
+$("#power-admin-stock-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!adminPowerToken) return;
+  const feedback = $("#power-admin-stock-feedback");
+  const button = event.submitter || $("#power-admin-stock-form button[type='submit']");
+  button.disabled = true;
+  feedback.style.color = "var(--muted)";
+  feedback.textContent = "Registrando entrada en el almacén...";
+  try {
+    const companyId = $("#power-admin-resource-company").value;
+    const provinceId = $("#power-admin-province").value;
+    const localityId = $("#power-admin-circuit-locality").value;
+    const uniquePart = globalThis.crypto?.randomUUID
+      ? globalThis.crypto.randomUUID()
+      : Date.now() + "-" + Math.random().toString(16).slice(2);
+    const result = await api("/api/admin/public-enterprises/stock", {
+      method: "POST",
+      headers: powerAdminHeaders(),
+      body: JSON.stringify({
+        companyId, provinceId, localityId,
+        resourceType: $("#power-admin-stock-type").value,
+        quantityUnits: Number($("#power-admin-stock-quantity").value),
+        note: $("#power-admin-stock-note").value,
+        idempotencyKey: "stock-receipt:" + uniquePart
+      })
+    });
+    feedback.style.color = "var(--mint)";
+    feedback.textContent = "Entrada registrada. Inventario: "
+      + result.stock.fuel.quantityUnits + " L de combustible y "
+      + result.stock.spareParts.quantityUnits + " piezas.";
+    await Promise.allSettled([loadPowerAdminState(), loadPublicEnterprises()]);
+  } catch (error) {
+    feedback.style.color = "var(--danger)";
+    feedback.textContent = error.message || "No se pudo registrar la reposición.";
+  } finally {
+    button.disabled = false;
+  }
+});
+
 $("#power-admin-resource-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!adminPowerToken) return;
@@ -1132,6 +1171,13 @@ function renderPublicEnterpriseCards(companies, container) {
         + " · jugadores en turno " + staffing.playerOnShiftCount
         + " · empleados " + staffing.playerEmployeesCount;
       card.append(staffingLine);
+      if (staffing.npcRoster?.length) {
+        const rosterLine = document.createElement("small");
+        rosterLine.className = "public-enterprise-resource-line";
+        rosterLine.textContent = "Guardia NPC: " + staffing.npcRoster.slice(0, 4)
+          .map((npc) => npc.displayName + " · " + npc.jobTitle).join(" | ");
+        card.append(rosterLine);
+      }
     }
     if (resources) {
       const resourceLine = document.createElement("small");
@@ -1141,6 +1187,15 @@ function renderPublicEnterpriseCards(companies, container) {
         + "% · repuestos " + resources.sparePartsPercent
         + "% · equipos " + resources.equipmentConditionPercent + "%";
       card.append(resourceLine);
+      if (resources.stock) {
+        const stockLine = document.createElement("small");
+        stockLine.className = "public-enterprise-resource-line";
+        stockLine.textContent = "Almacén: " + resources.stock.fuel.quantityUnits + "/"
+          + resources.stock.fuel.capacityUnits + " L de combustible · "
+          + resources.stock.spareParts.quantityUnits + "/"
+          + resources.stock.spareParts.capacityUnits + " piezas.";
+        card.append(stockLine);
+      }
     }
     const restrictions = operation?.activeRestrictions || [];
     if (restrictions.length) {
