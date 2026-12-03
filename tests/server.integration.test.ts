@@ -116,6 +116,65 @@ test("two accounts share server-managed presence, travel and phone charging rule
     (company: { id: string }) => company.id === "empresa-electrica"
   );
   assert.ok(initialElectricCompany.operation.operatingPercent >= 80);
+  const initialTransportCompany = initialPublicOperations.json().companies.find(
+    (company: { id: string }) => company.id === "transporte-provincial"
+  );
+  assert.equal(initialTransportCompany.resources.fuelReservePercent, 100);
+  assert.equal(initialTransportCompany.resources.staffingCoveragePercent, 100);
+
+  const deniedEnterpriseResources = await app.inject({
+    method: "POST",
+    url: "/api/admin/public-enterprises/resources",
+    payload: {
+      companyId: "transporte-provincial", provinceId: "la-habana", localityId: "centro-habana",
+      staffingCoveragePercent: 100, fuelReservePercent: 0, sparePartsPercent: 100,
+      equipmentConditionPercent: 100
+    }
+  });
+  assert.equal(deniedEnterpriseResources.statusCode, 401);
+
+  const transportFuelDepleted = await app.inject({
+    method: "POST",
+    url: "/api/admin/public-enterprises/resources",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      companyId: "transporte-provincial", provinceId: "la-habana", localityId: "centro-habana",
+      staffingCoveragePercent: 100, fuelReservePercent: 0, sparePartsPercent: 100,
+      equipmentConditionPercent: 100, notes: "Prueba: reserva agotada."
+    }
+  });
+  assert.equal(transportFuelDepleted.statusCode, 200, transportFuelDepleted.body);
+  assert.equal(transportFuelDepleted.json().operation.operatingPercent, 5);
+  assert.equal(transportFuelDepleted.json().operation.status, "stopped");
+
+  const citizenEnterpriseStatus = await request("GET", "/api/world/public-enterprises", alice.cookie);
+  const citizenTransportStatus = citizenEnterpriseStatus.json().companies.find(
+    (company: { id: string }) => company.id === "transporte-provincial"
+  );
+  assert.equal(citizenTransportStatus.resources.fuelReservePercent, 0);
+  assert.equal(citizenTransportStatus.operation.status, "stopped");
+
+  const restoreTransportResources = await app.inject({
+    method: "POST",
+    url: "/api/admin/public-enterprises/resources",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      companyId: "transporte-provincial", provinceId: "la-habana", localityId: "centro-habana",
+      staffingCoveragePercent: 100, fuelReservePercent: 100, sparePartsPercent: 100,
+      equipmentConditionPercent: 100, notes: "Reservas restablecidas."
+    }
+  });
+  assert.equal(restoreTransportResources.statusCode, 200, restoreTransportResources.body);
+  assert.equal(
+    restoreTransportResources.json().operation.operatingPercent,
+    initialTransportCompany.operation.operatingPercent
+  );
+  const enterpriseResourceHistory = db.prepare(`SELECT COUNT(*) AS count
+    FROM public_enterprise_resource_history
+    WHERE company_id = 'transporte-provincial'
+      AND province_id = 'la-habana' AND locality_id = 'centro-habana'`)
+    .get() as { count: number };
+  assert.equal(enterpriseResourceHistory.count, 2);
 
   const forbiddenTeleport = await request("POST", "/api/world/location", alice.cookie, {
     provinceId: "matanzas",
