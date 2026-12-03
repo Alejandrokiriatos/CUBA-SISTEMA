@@ -162,7 +162,9 @@ authForm.addEventListener("submit", async (event) => {
   }
 });
 
-$$(".nav-button[data-screen]").forEach((button) => {
+$("#refresh-fleet")?.addEventListener("click", loadFleetPanel);
+
+$(".nav-button[data-screen]").forEach((button) => {
   button.addEventListener("click", () => {
     if (!button.disabled) setScreen(button.dataset.screen);
   });
