@@ -17,6 +17,7 @@ import {
   PHONE_MODELS
 } from "./phone-data.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
+import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
@@ -1652,11 +1653,14 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
       condition_percent: number; status: string;
     }[];
 
-  const generatorOutputKw = units.reduce((sum, unit) => {
-    if (unit.status !== "online") return sum;
-    return sum + unit.capacity_kw * (unit.available_percent / 100)
-      * (unit.fuel_percent / 100) * (unit.condition_percent / 100);
-  }, 0);
+  const generatorOutputKw = units.reduce((sum, unit) => sum + calculateGeneratorOutput({
+    id: unit.id,
+    capacityKw: unit.capacity_kw,
+    availablePercent: unit.available_percent,
+    fuelPercent: unit.fuel_percent,
+    equipmentConditionPercent: unit.condition_percent,
+    online: unit.status === "online"
+  }), 0);
   const configured = Boolean(grid || circuit || units.length);
   const mode = !circuit ? "manual"
     : circuit.mode !== "inherit" ? circuit.mode : grid?.default_mode ?? "manual";
@@ -1671,6 +1675,10 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
   let backupPowerKw = circuit?.backup_power_kw ?? 0;
   let priority = circuit?.priority ?? 3;
   let circuitCode = circuit?.circuit_code ?? "SIN CIRCUITO ASIGNADO";
+  let allocatedGenerationKw = 0;
+  let backupSupplyKw = 0;
+  let suppliedKw = 0;
+  let provincialDeficitKw = Math.max(0, (grid?.total_demand_kw ?? 0) - availableGenerationKw);
 
   if (circuit?.is_enabled === 0) {
     circuitSupplyPercent = 0;
@@ -1706,37 +1714,51 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
         ? "Servicio activo según el calendario rotativo del circuito " + circuitCode + "."
         : "Generación insuficiente para cubrir la demanda del circuito " + circuitCode + ".";
   } else if (mode === "managed" && circuit) {
-    const circuits = db.prepare(`SELECT locality_id, circuit_code, priority, demand_kw, backup_power_kw
+    // Only circuits effectively assigned to managed dispatch consume this
+    // generation pool. Explicit manual/rotational overrides remain independent.
+    const dispatchCircuits = db.prepare(`SELECT locality_id, circuit_code, priority, demand_kw, backup_power_kw
       FROM locality_power_circuits
       WHERE province_id = ? AND is_enabled = 1
-      ORDER BY priority ASC, locality_id ASC`)
-      .all(provinceId) as {
+        AND (mode = 'managed' OR (mode = 'inherit' AND ? = 'managed'))
+      ORDER BY locality_id ASC`)
+      .all(provinceId, grid?.default_mode ?? "manual") as {
         locality_id: string; circuit_code: string; priority: number;
         demand_kw: number; backup_power_kw: number;
       }[];
-    let remainingGenerationKw = availableGenerationKw;
-    let totalCircuitDemandKw = 0;
-    let currentSupplyPercent = 0;
-    for (const entry of circuits) {
-      totalCircuitDemandKw += entry.demand_kw;
-      const gridAllocation = Math.min(entry.demand_kw, Math.max(0, remainingGenerationKw));
-      remainingGenerationKw = Math.max(0, remainingGenerationKw - gridAllocation);
-      const suppliedKw = Math.min(entry.demand_kw, gridAllocation + entry.backup_power_kw);
-      const suppliedPercent = entry.demand_kw <= 0 ? 100 : Math.round(suppliedKw / entry.demand_kw * 100);
-      if (entry.locality_id === localityId) currentSupplyPercent = suppliedPercent;
-    }
-    if (circuits.length === 0) {
-      currentSupplyPercent = infrastructure.electricity_available ? 100 : 0;
-    }
-    circuitSupplyPercent = currentSupplyPercent;
+    const dispatch = dispatchProvincialPower(
+      units.map((unit) => ({
+        id: unit.id,
+        capacityKw: unit.capacity_kw,
+        availablePercent: unit.available_percent,
+        fuelPercent: unit.fuel_percent,
+        equipmentConditionPercent: unit.condition_percent,
+        online: unit.status === "online"
+      })),
+      dispatchCircuits.map((entry) => ({
+        id: entry.locality_id,
+        demandKw: entry.demand_kw,
+        // Database priority 1 is most important; the pure engine sorts higher
+        // priorities first, so invert the 1..5 scale without losing ordering.
+        priority: 6 - entry.priority,
+        essential: entry.priority <= 2,
+        backupPowerKw: entry.backup_power_kw
+      }))
+    );
+    const allocation = dispatch.circuits.find((entry) => entry.circuitId === localityId);
+    circuitSupplyPercent = allocation?.suppliedPercent ?? 0;
+    allocatedGenerationKw = allocation?.allocatedGenerationKw ?? 0;
+    backupSupplyKw = allocation?.backupSupplyKw ?? 0;
+    suppliedKw = allocation?.suppliedKw ?? 0;
+    provincialDeficitKw = dispatch.deficitKw;
     outageReason = circuitSupplyPercent >= 80
       ? "El despacho provincial cubre la demanda asignada a este circuito."
       : "Generación insuficiente: el despacho prioriza circuitos esenciales de la provincia.";
     if (grid && grid.total_demand_kw > 0) {
       demandKw = circuit.demand_kw;
     } else {
-      demandKw = circuit.demand_kw || totalCircuitDemandKw;
+      demandKw = circuit.demand_kw || dispatch.totalDemandKw;
     }
+
   }
 
   const circuitEnabled = !circuit || circuit.is_enabled === 1;
@@ -1760,6 +1782,10 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
     supplyPercent: Math.max(0, Math.min(100, circuitSupplyPercent)),
     demandKw,
     backupPowerKw,
+    allocatedGenerationKw,
+    backupSupplyKw,
+    suppliedKw,
+    provincialDeficitKw,
     availableGenerationKw,
     totalDemandKw: provinceDemandKw,
     rotationCycleMinutes: grid?.rotation_cycle_minutes ?? null,
