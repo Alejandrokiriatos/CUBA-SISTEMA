@@ -60,6 +60,24 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 
 La mensajería directa, el banco/ATM, las entregas de inventario, las solicitudes de empleo, el mercado y la primera base de empresas privadas ya tienen operaciones conectadas. Las empresas permiten gestionar inventario y vender objetos predefinidos a ciudadanos de la misma localidad. El propietario y el encargado pueden depositar stock y publicar precios; el propietario, encargado y cajero pueden cobrar ventas desde el terminal POS a contactos locales. El POS muestra el total antes de cobrar y cada cajero ve su propio historial de ventas; el comprador recibe un recibo privado. Las ventas acreditan la caja empresarial y descuentan el stock. El trabajador no tiene todavía permiso de cobro. No hay arqueo de caja ni cierre de turno de cajero. Llamadas, SMS independientes, formación y ascensos continúan pendientes.
 
+## Transporte y mantenimiento de flotas
+
+Se incorporó una primera capa funcional de transporte conectada al catálogo real de provincias/localidades y al viaje persistente del personaje:
+
+- `GET /api/transport` — consulta rutas activas, vehículos y órdenes de taller.
+- `POST /api/transport/routes/:routeId/board` — inicia un viaje desde la localidad de salida; el servidor valida ubicación, vehículo operativo, combustible y turno laboral, y registra el trayecto en `player_travel`.
+- `POST /api/admin/transport/routes` — crea una ruta entre localidades existentes.
+- `POST /api/admin/fleet/vehicles` — registra autobús, minibús, camión, furgoneta o vehículo de servicio.
+- `PATCH /api/admin/fleet/vehicles/:vehicleId` — asigna una ruta o actualiza combustible, condición y estado.
+- `POST /api/admin/fleet/vehicles/:vehicleId/maintenance` — abre una orden de mantenimiento y retira el vehículo del servicio.
+- `POST /api/admin/fleet/maintenance/:maintenanceId/complete` — cierra la orden y devuelve el vehículo al servicio con los niveles indicados.
+
+Las rutas administrativas requieren `x-world-admin-token` y `WORLD_ADMIN_TOKEN`. La pantalla de consulta y embarque está disponible en `http://localhost:3000/flotas.html` después de iniciar sesión. La primera versión modela trayectos directos entre dos localidades; itinerarios con paradas intermedias, horarios dinámicos, conductores, cobro de tarifas y capacidad reservada quedan para la siguiente ampliación.
+
+## Ejecutar en Windows
+
+Haz doble clic en `INICIAR_CUBA_SISTEMA.bat`. El archivo comprueba Node.js 22+, intenta instalarlo si falta, instala las dependencias, compila TypeScript y arranca el servidor local. Después abre `http://localhost:3000`. Los datos se guardan en `data/cuba-sistema.sqlite`.
+
 ## API
 
 ### Empleo
