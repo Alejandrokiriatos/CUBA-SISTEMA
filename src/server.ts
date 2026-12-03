@@ -1110,20 +1110,27 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
   const { PROVINCES } = await import("./world-data.js");
   const province = PROVINCES.find((entry) => entry.id === provinceId);
   if (!province) return reply.code(400).send({ error: "La provincia indicada no existe." });
+  settlePowerGenerationFuel(provinceId);
 
   const grid = db.prepare("SELECT * FROM province_power_grid WHERE province_id = ?")
     .get(provinceId) as ProvincePowerGridRow | undefined;
   const circuits = db.prepare(`SELECT * FROM locality_power_circuits
     WHERE province_id = ? ORDER BY priority ASC, locality_id ASC`)
     .all(provinceId) as LocalityPowerCircuitRow[];
-  const units = db.prepare(`SELECT id, unit_code, name, generation_type, capacity_kw,
-      available_percent, fuel_percent, condition_percent, status, updated_at
-    FROM power_generation_units WHERE province_id = ?
-    ORDER BY name COLLATE NOCASE`)
+  const units = db.prepare(`SELECT u.id, u.unit_code, u.name, u.generation_type, u.capacity_kw,
+      u.available_percent, u.fuel_percent, u.condition_percent, u.status, u.updated_at,
+      fp.locality_id AS fuel_locality_id, fp.tank_capacity_liters,
+      fp.fuel_quantity_liters, fp.consumption_liters_per_hour
+    FROM power_generation_units u
+    LEFT JOIN power_generation_fuel_profiles fp ON fp.unit_id = u.id
+    WHERE u.province_id = ?
+    ORDER BY u.name COLLATE NOCASE`)
     .all(provinceId) as {
       id: string; unit_code: string; name: string; generation_type: string;
       capacity_kw: number; available_percent: number; fuel_percent: number;
       condition_percent: number; status: string; updated_at: string;
+      fuel_locality_id: string | null; tank_capacity_liters: number | null;
+      fuel_quantity_liters: number | null; consumption_liters_per_hour: number | null;
     }[];
   const resourceControls = db.prepare(`SELECT company_id, locality_id,
       staffing_coverage_percent, fuel_reserve_percent, spare_parts_percent,
@@ -1198,7 +1205,14 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
       fuelPercent: unit.fuel_percent,
       conditionPercent: unit.condition_percent,
       status: unit.status,
-      updatedAt: unit.updated_at
+      updatedAt: unit.updated_at,
+      fuelTank: unit.tank_capacity_liters === null ? null : {
+        localityId: unit.fuel_locality_id,
+        capacityLiters: unit.tank_capacity_liters,
+        fuelLiters: unit.fuel_quantity_liters,
+        fuelPercent: unit.fuel_percent,
+        consumptionLitersPerHour: unit.consumption_liters_per_hour
+      }
     }))
   };
 });
@@ -1423,6 +1437,157 @@ app.post<{ Body: {
     ok: true, unitId, provinceId, unitCode, name, generationType,
     capacityKw, availablePercent, fuelPercent, conditionPercent, status,
     affectedCircuits: operations.length, updatedAt: timestamp
+  };
+});
+
+app.post<{ Body: {
+  provinceId?: string;
+  unitCode?: string;
+  localityId?: string;
+  tankCapacityLiters?: number;
+  fuelLiters?: number;
+  consumptionLitersPerHour?: number;
+  idempotencyKey?: string;
+} }>("/api/admin/power-grid/generation-fuel-profile", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de combustible de generadores no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const unitCode = String(request.body?.unitCode ?? "").trim().toUpperCase();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const tankCapacityLiters = request.body?.tankCapacityLiters;
+  const fuelLiters = request.body?.fuelLiters ?? 0;
+  const consumptionLitersPerHour = request.body?.consumptionLitersPerHour;
+  const idempotencyKey = String(request.body?.idempotencyKey ?? "").trim();
+  const { findLocality } = await import("./world-data.js");
+
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad indicada no existe." });
+  if (!/^[A-Z0-9-]{2,24}$/.test(unitCode))
+    return reply.code(400).send({ error: "El código de unidad no es válido." });
+  if (!Number.isSafeInteger(tankCapacityLiters) || Number(tankCapacityLiters) < 1
+    || Number(tankCapacityLiters) > 1_000_000)
+    return reply.code(400).send({ error: "La capacidad del tanque debe ser un entero entre 1 y 1.000.000 litros." });
+  if (!Number.isSafeInteger(fuelLiters) || Number(fuelLiters) < 0 || Number(fuelLiters) > 100_000)
+    return reply.code(400).send({ error: "La cantidad de combustible debe ser un entero entre 0 y 100.000 litros." });
+  if (!Number.isFinite(consumptionLitersPerHour) || Number(consumptionLitersPerHour) < 0
+    || Number(consumptionLitersPerHour) > 100_000)
+    return reply.code(400).send({ error: "El consumo por hora debe estar entre 0 y 100.000 litros." });
+  if (Number(fuelLiters) > 0 && (idempotencyKey.length < 8 || idempotencyKey.length > 120))
+    return reply.code(400).send({ error: "La clave idempotente es obligatoria al repostar." });
+
+  const unit = db.prepare(`SELECT id, province_id, unit_code FROM power_generation_units
+    WHERE province_id = ? AND unit_code = ?`)
+    .get(provinceId, unitCode) as { id: string; province_id: string; unit_code: string } | undefined;
+  if (!unit) return reply.code(404).send({ error: "No existe esa unidad generadora en la provincia." });
+
+  const existing = db.prepare("SELECT * FROM power_generation_fuel_profiles WHERE unit_id = ?")
+    .get(unit.id) as {
+      unit_id: string; locality_id: string; tank_capacity_liters: number;
+      fuel_quantity_liters: number; consumption_liters_per_hour: number;
+    } | undefined;
+  if (existing && existing.locality_id !== localityId)
+    return reply.code(409).send({ error: "La ubicación del tanque ya está asignada y no se puede trasladar automáticamente." });
+  if (existing && Number(tankCapacityLiters) < existing.fuel_quantity_liters + Number(fuelLiters))
+    return reply.code(409).send({ error: "La capacidad nueva no admite el combustible actual y la reposición solicitada." });
+  if (!existing && Number(fuelLiters) > Number(tankCapacityLiters))
+    return reply.code(400).send({ error: "El repostaje supera la capacidad del tanque." });
+
+  if (Number(fuelLiters) > 0) {
+    const replay = db.prepare("SELECT id FROM power_generation_fuel_events WHERE idempotency_key = ?")
+      .get(idempotencyKey) as { id: string } | undefined;
+    if (replay) {
+      settlePowerGenerationFuel(provinceId);
+      const current = db.prepare("SELECT tank_capacity_liters, fuel_quantity_liters, consumption_liters_per_hour FROM power_generation_fuel_profiles WHERE unit_id = ?")
+        .get(unit.id) as { tank_capacity_liters: number; fuel_quantity_liters: number; consumption_liters_per_hour: number } | undefined;
+      return {
+        ok: true, replayed: true, unitId: unit.id, provinceId, localityId,
+        fuelTank: current ? {
+          capacityLiters: current.tank_capacity_liters,
+          fuelLiters: current.fuel_quantity_liters,
+          fuelPercent: Math.round(current.fuel_quantity_liters / current.tank_capacity_liters * 100),
+          consumptionLitersPerHour: current.consumption_liters_per_hour
+        } : null
+      };
+    }
+  }
+
+  const timestamp = now();
+  try {
+    db.transaction(() => {
+      if (Number(fuelLiters) > 0) {
+        consumePublicEnterpriseStock(
+          "empresa-electrica", provinceId, localityId, "fuel", Number(fuelLiters),
+          "Traslado de combustible del almacén estatal al tanque " + unitCode + ".",
+          idempotencyKey, null, unit.id
+        );
+      }
+
+      const nextFuelLiters = (existing?.fuel_quantity_liters ?? 0) + Number(fuelLiters);
+      db.prepare(`INSERT INTO power_generation_fuel_profiles
+        (unit_id, province_id, locality_id, tank_capacity_liters, fuel_quantity_liters,
+         consumption_liters_per_hour, last_settled_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(unit_id) DO UPDATE SET
+          tank_capacity_liters = excluded.tank_capacity_liters,
+          fuel_quantity_liters = excluded.fuel_quantity_liters,
+          consumption_liters_per_hour = excluded.consumption_liters_per_hour,
+          last_settled_at = excluded.last_settled_at,
+          updated_at = excluded.updated_at`)
+        .run(unit.id, provinceId, localityId, Number(tankCapacityLiters), nextFuelLiters,
+          Number(consumptionLitersPerHour), timestamp, timestamp);
+      db.prepare("UPDATE power_generation_units SET fuel_percent = ?, updated_at = ? WHERE id = ?")
+        .run(Math.round(nextFuelLiters / Number(tankCapacityLiters) * 10000) / 100, timestamp, unit.id);
+
+      if (Number(fuelLiters) > 0) {
+        db.prepare(`INSERT INTO power_generation_fuel_events
+          (id, idempotency_key, unit_id, province_id, locality_id, event_type,
+           quantity_liters, remaining_liters, reason, created_at)
+          VALUES (?, ?, ?, ?, ?, 'refuel', ?, ?, ?, ?)`)
+          .run(randomUUID(), idempotencyKey, unit.id, provinceId, localityId,
+            Number(fuelLiters), nextFuelLiters,
+            "Repostaje desde el inventario de la Empresa Eléctrica.", timestamp);
+      }
+    })();
+  } catch (error) {
+    if (error instanceof Error && error.message === "PUBLIC_STOCK_INSUFFICIENT")
+      return reply.code(409).send({ error: "El almacén de la Empresa Eléctrica no tiene suficiente combustible." });
+    if (error instanceof Error && error.message === "PUBLIC_STOCK_CAPACITY")
+      return reply.code(409).send({ error: "El almacén no puede registrar esa reposición." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo configurar o repostar el tanque del generador." });
+  }
+
+  settlePowerGenerationFuel(provinceId);
+  const circuits = db.prepare("SELECT locality_id FROM locality_power_circuits WHERE province_id = ?")
+    .all(provinceId) as { locality_id: string }[];
+  for (const circuit of circuits) syncLocalityPowerState(provinceId, circuit.locality_id);
+
+  const profile = db.prepare("SELECT * FROM power_generation_fuel_profiles WHERE unit_id = ?")
+    .get(unit.id) as {
+      tank_capacity_liters: number; fuel_quantity_liters: number;
+      consumption_liters_per_hour: number; locality_id: string;
+    };
+  audit(null, "power_grid.generator_fuel_profile_updated", {
+    unitId: unit.id, provinceId, localityId, tankCapacityLiters,
+    fuelLiters, consumptionLitersPerHour
+  });
+  return {
+    ok: true,
+    replayed: false,
+    unitId: unit.id,
+    provinceId,
+    localityId,
+    fuelTank: {
+      capacityLiters: profile.tank_capacity_liters,
+      fuelLiters: profile.fuel_quantity_liters,
+      fuelPercent: Math.round(profile.fuel_quantity_liters / profile.tank_capacity_liters * 100),
+      consumptionLitersPerHour: profile.consumption_liters_per_hour
+    },
+    companyWarehouse: getPublicEnterpriseStockState("empresa-electrica", provinceId, localityId).fuel,
+    updatedAt: timestamp
   };
 });
 
