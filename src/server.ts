@@ -1120,7 +1120,8 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
   const units = db.prepare(`SELECT u.id, u.unit_code, u.name, u.generation_type, u.capacity_kw,
       u.available_percent, u.fuel_percent, u.condition_percent, u.status, u.updated_at,
       fp.locality_id AS fuel_locality_id, fp.tank_capacity_liters,
-      fp.fuel_quantity_liters, fp.consumption_liters_per_hour
+      fp.fuel_quantity_liters, fp.consumption_liters_per_hour,
+      fp.condition_wear_percent_per_hour
     FROM power_generation_units u
     LEFT JOIN power_generation_fuel_profiles fp ON fp.unit_id = u.id
     WHERE u.province_id = ?
@@ -1131,6 +1132,7 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
       condition_percent: number; status: string; updated_at: string;
       fuel_locality_id: string | null; tank_capacity_liters: number | null;
       fuel_quantity_liters: number | null; consumption_liters_per_hour: number | null;
+      condition_wear_percent_per_hour: number | null;
     }[];
   const resourceControls = db.prepare(`SELECT company_id, locality_id,
       staffing_coverage_percent, fuel_reserve_percent, spare_parts_percent,
@@ -1211,9 +1213,20 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
         capacityLiters: unit.tank_capacity_liters,
         fuelLiters: unit.fuel_quantity_liters,
         fuelPercent: unit.fuel_percent,
-        consumptionLitersPerHour: unit.consumption_liters_per_hour
+        consumptionLitersPerHour: unit.consumption_liters_per_hour,
+        conditionWearPercentPerHour: unit.condition_wear_percent_per_hour
       }
-    }))
+    })),
+    generatorIncidents: db.prepare(`SELECT i.id, i.generator_unit_id, u.unit_code, u.name AS generator_name,
+        i.locality_id, i.failure_type, i.severity, i.reason,
+        i.condition_before_percent, i.condition_after_percent, i.previous_status,
+        i.required_work, i.status, i.maintenance_order_id, i.created_at, i.resolved_at
+      FROM power_generation_incidents i
+      JOIN power_generation_units u ON u.id = i.generator_unit_id
+      WHERE i.province_id = ?
+      ORDER BY CASE i.status WHEN 'open' THEN 0 ELSE 1 END, i.created_at DESC
+      LIMIT 100`)
+      .all(provinceId)
   };
 });
 
