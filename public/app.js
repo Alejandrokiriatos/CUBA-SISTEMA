@@ -707,15 +707,27 @@ function loadPowerAdminResourceControls() {
   const companyId = $("#power-admin-resource-company").value;
   const circuit = (powerAdminState.circuits || []).find((entry) => entry.localityId === localityId);
   const company = circuit?.publicEnterprises?.find((entry) => entry.id === companyId);
-  const resources = company?.resources || {};
+  const savedResource = (powerAdminState.resourceControls || []).find((entry) =>
+    entry.localityId === localityId && entry.companyId === companyId
+  );
+  const resources = company?.resources || savedResource || {};
   $("#power-admin-resource-staffing").value = resources.staffingCoveragePercent ?? 100;
   $("#power-admin-resource-fuel").value = resources.fuelReservePercent ?? 100;
   $("#power-admin-resource-spares").value = resources.sparePartsPercent ?? 100;
   $("#power-admin-resource-equipment").value = resources.equipmentConditionPercent ?? 100;
   $("#power-admin-resource-notes").value = resources.notes || "";
-  $("#power-admin-resource-current").textContent = company
-    ? "Editando " + company.name + " · " + (circuit.localityName || localityId)
-    : "Sin ajuste guardado: se aplican los niveles base del 100% hasta registrar esta configuración.";
+  const localityName = circuit?.localityName
+    || worldCatalog.find((province) => province.id === $("#power-admin-province").value)
+      ?.localities?.find((locality) => locality.id === localityId)?.name
+    || localityId;
+  const companyName = company?.name
+    || $("#power-admin-resource-company").selectedOptions[0]?.textContent
+    || companyId;
+  $("#power-admin-resource-current").textContent = savedResource || company?.resources?.updatedAt
+    ? "Editando " + companyName + " · " + localityName + " · actualizado " + (resources.updatedAt
+      ? new Date(resources.updatedAt).toLocaleString("es-ES", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+      : "en este estado")
+    : "Sin ajuste guardado para " + companyName + " en " + localityName + "; niveles base 100%.";
 }
 
 async function loadPowerAdminState() {
