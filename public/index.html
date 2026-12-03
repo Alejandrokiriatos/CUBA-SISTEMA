@@ -84,6 +84,7 @@
         <button class="nav-button" type="button" data-screen="phone"><span class="nav-icon">📱</span><span>Teléfono</span></button>
         <button class="nav-button" type="button" data-screen="chat" title="Mensajes y contactos"><span class="nav-icon">💬</span><span>Chat</span><span class="nav-badge hidden" id="chat-unread-badge">0</span></button>
         <button class="nav-button" type="button" data-screen="map"><span class="nav-icon">🗺️</span><span>Mapa</span></button>
+        <button class="nav-button" type="button" data-screen="transport"><span class="nav-icon">🚌</span><span>Transporte</span></button>
         <button class="nav-button" type="button" data-screen="market" title="Tiendas y abastecimiento"><span class="nav-icon">🛒</span><span>Mercado</span></button>
         <button class="nav-button" type="button" data-screen="jobs" title="Ofertas de empleo"><span class="nav-icon">🧰</span><span>Empleo</span></button>
         <button class="nav-button" type="button" data-screen="businesses" title="Crear y gestionar tu negocio"><span class="nav-icon">🏢</span><span>Empresas</span></button>
@@ -262,6 +263,34 @@
               <p class="muted" id="travel-hint">Los viajes se validan y guardan en el servidor.</p>
             </div>
           </div>
+        </section>
+
+        <section class="game-screen hidden" id="screen-transport">
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">RED PÚBLICA DE MOVILIDAD</p><h2>Transporte y flotas</h2><p class="muted">Viaja por las rutas del país. Los vehículos consumen combustible y necesitan mantenimiento para seguir circulando.</p></div>
+            <span class="stage-tag">SISTEMA OPERATIVO · VERSIÓN INICIAL</span>
+          </div>
+          <div class="fleet-hero">
+            <div class="fleet-hero-art" aria-hidden="true">🚌</div>
+            <div><p class="eyebrow">CENTRAL DE MOVILIDAD</p><h3>La ciudad se mueve contigo.</h3><p>Consulta las líneas disponibles, revisa el estado de cada vehículo y aborda desde su terminal de salida.</p></div>
+            <div class="fleet-live"><i></i><span>FLOTA SINCRONIZADA</span></div>
+          </div>
+          <div class="fleet-grid">
+            <section class="fleet-panel">
+              <div class="fleet-panel-heading"><div><p class="eyebrow">SERVICIOS DE PASAJEROS</p><h3>Rutas disponibles</h3></div><button class="chat-refresh" id="refresh-fleet" type="button" aria-label="Actualizar transporte">↻</button></div>
+              <div id="fleet-route-list" class="fleet-list"><p class="presence-empty">Consultando líneas de transporte...</p></div>
+            </section>
+            <section class="fleet-panel">
+              <div class="fleet-panel-heading"><div><p class="eyebrow">PARQUE AUTOMOTOR</p><h3>Vehículos activos</h3></div></div>
+              <div id="fleet-vehicle-list" class="fleet-list"><p class="presence-empty">Consultando vehículos...</p></div>
+            </section>
+            <section class="fleet-panel fleet-maintenance-panel">
+              <div class="fleet-panel-heading"><div><p class="eyebrow">TALLERES Y MECÁNICA</p><h3>Órdenes de mantenimiento</h3></div></div>
+              <div id="fleet-maintenance-list" class="fleet-list"><p class="presence-empty">Consultando órdenes...</p></div>
+            </section>
+          </div>
+          <p class="feedback" id="fleet-feedback" role="status" aria-live="polite"></p>
+          <p class="system-note"><span class="note-dot"></span> Los viajes se registran en el servidor y actualizan la ubicación del personaje. La administración de rutas y talleres está protegida y no se ofrece a cuentas normales.</p>
         </section>
 
         <section class="game-screen hidden" id="screen-chat">
