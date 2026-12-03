@@ -2165,6 +2165,17 @@ app.get("/api/businesses", async (request, reply) => {
         expectedCashCents: openCashShift.opening_cash_cents + totals.cash_sales_cents
       };
     })() : null;
+    const cashShiftHistory = db.prepare(`SELECT id, status, opening_cash_cents, cash_sales_cents,
+        expected_cash_cents, closing_cash_cents, difference_cents, opened_at, closed_at
+      FROM business_cash_shifts
+      WHERE business_id = ? AND employee_character_id = ?
+      ORDER BY opened_at DESC
+      LIMIT 5`)
+      .all(business.id, session.character!.id) as {
+        id: string; status: string; opening_cash_cents: number; cash_sales_cents: number;
+        expected_cash_cents: number | null; closing_cash_cents: number | null;
+        difference_cents: number | null; opened_at: string; closed_at: string | null;
+      }[];
 
     const inventory = db.prepare(`SELECT bi.item_id, bi.quantity, bi.updated_at
       FROM business_inventory bi
@@ -2198,6 +2209,17 @@ app.get("/api/businesses", async (request, reply) => {
       role: business.role,
       balanceCents: business.balance_cents,
       cashRegister,
+      cashShiftHistory: cashShiftHistory.map((shift) => ({
+        id: shift.id,
+        status: shift.status,
+        openingCashCents: shift.opening_cash_cents,
+        cashSalesCents: shift.cash_sales_cents,
+        expectedCashCents: shift.expected_cash_cents,
+        closingCashCents: shift.closing_cash_cents,
+        differenceCents: shift.difference_cents,
+        openedAt: shift.opened_at,
+        closedAt: shift.closed_at
+      })),
       createdAt: business.created_at,
       permissions: {
         manageStaff: canManageStaff,
@@ -3418,7 +3440,7 @@ app.post<{ Params: { businessId: string; shiftId: string }; Body: {
     audit(session.account.id, "business.cash_shift_closed", {
       businessId, shiftId, ...result
     });
-    return reply.code(result.replayed ? 200 : 200).send({
+    return reply.code(200).send({
       ok: true, ...result, shiftId, balanceCents: wallet.balance_cents
     });
   } catch (error) {
