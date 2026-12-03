@@ -61,6 +61,14 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(cienfuegosNetwork.downloadMbps, 3.0);
   assert.ok(cienfuegosNetwork.qualityScore > artemisaNetwork.qualityScore);
 
+  const initialPublicOperations = await request("GET", "/api/world/public-enterprises", alice.cookie);
+  assert.equal(initialPublicOperations.statusCode, 200, initialPublicOperations.body);
+  assert.equal(initialPublicOperations.json().companies.length, 4);
+  const initialElectricCompany = initialPublicOperations.json().companies.find(
+    (company: { id: string }) => company.id === "empresa-electrica"
+  );
+  assert.ok(initialElectricCompany.operation.operatingPercent >= 80);
+
   const forbiddenTeleport = await request("POST", "/api/world/location", alice.cookie, {
     provinceId: "matanzas",
     localityId: "varadero"
@@ -1480,6 +1488,17 @@ test("two accounts share server-managed presence, travel and phone charging rule
     }
   });
   assert.equal(outage.statusCode, 200, outage.body);
+  const publicOperationsDuringOutage = outage.json().publicEnterpriseOperations;
+  const powerAffectedElectricCompany = publicOperationsDuringOutage.find(
+    (company: { companyId: string }) => company.companyId === "empresa-electrica"
+  );
+  assert.ok(powerAffectedElectricCompany.operatingPercent < initialElectricCompany.operation.operatingPercent);
+  const operationHistoryAfterOutage = db.prepare(`SELECT COUNT(*) AS count
+    FROM public_enterprise_operation_history
+    WHERE company_id = 'empresa-electrica' AND province_id = 'la-habana' AND locality_id = 'centro-habana'`)
+    .get() as { count: number };
+  assert.ok(operationHistoryAfterOutage.count >= 1);
+
   const localServices = await request("GET", "/api/world/services", alice.cookie);
   assert.equal(localServices.json().electricityAvailable, false);
   const phoneDuringOutage = await request("GET", "/api/phone", alice.cookie);
@@ -1499,6 +1518,10 @@ test("two accounts share server-managed presence, travel and phone charging rule
     }
   });
   assert.equal(restorePower.statusCode, 200, restorePower.body);
+  const powerRestoredCompany = restorePower.json().publicEnterpriseOperations.find(
+    (company: { companyId: string }) => company.companyId === "empresa-electrica"
+  );
+  assert.equal(powerRestoredCompany.operatingPercent, initialElectricCompany.operation.operatingPercent);
 
   const trip = await request("POST", "/api/travel", alice.cookie, {
     provinceId: "la-habana",
