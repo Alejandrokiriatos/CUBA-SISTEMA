@@ -1865,6 +1865,14 @@ test("two accounts share server-managed presence, travel and phone charging rule
     }
   });
   assert.equal(matanzasRotationalGenerationRestored.statusCode, 200, matanzasRotationalGenerationRestored.body);
+  const matanzasRotationalRestoredState = await app.inject({
+    method: "GET",
+    url: "/api/admin/power-grid/state?provinceId=matanzas",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  assert.equal(matanzasRotationalRestoredState.statusCode, 200, matanzasRotationalRestoredState.body);
+  assert.equal(matanzasRotationalRestoredState.json().circuits[0].supplyPercent, 100);
+  assert.equal(matanzasRotationalRestoredState.json().circuits[0].electricityAvailable, true);
   const matanzasGridEvents = db.prepare("SELECT COUNT(*) AS count FROM power_grid_events WHERE province_id = 'matanzas' AND locality_id = 'matanzas-ciudad'")
     .get() as { count: number };
   assert.ok(matanzasGridEvents.count >= 3);
