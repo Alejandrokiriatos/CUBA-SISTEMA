@@ -1490,11 +1490,6 @@ app.post<{ Body: {
     } | undefined;
   if (existing && existing.locality_id !== localityId)
     return reply.code(409).send({ error: "La ubicación del tanque ya está asignada y no se puede trasladar automáticamente." });
-  if (existing && Number(tankCapacityLiters) < existing.fuel_quantity_liters + Number(fuelLiters))
-    return reply.code(409).send({ error: "La capacidad nueva no admite el combustible actual y la reposición solicitada." });
-  if (!existing && Number(fuelLiters) > Number(tankCapacityLiters))
-    return reply.code(400).send({ error: "El repostaje supera la capacidad del tanque." });
-
   if (Number(fuelLiters) > 0) {
     const replay = db.prepare("SELECT id FROM power_generation_fuel_events WHERE idempotency_key = ?")
       .get(idempotencyKey) as { id: string } | undefined;
@@ -1514,6 +1509,11 @@ app.post<{ Body: {
     }
   }
 
+  if (existing && Number(tankCapacityLiters) < existing.fuel_quantity_liters + Number(fuelLiters))
+    return reply.code(409).send({ error: "La capacidad nueva no admite el combustible actual y la reposición solicitada." });
+  if (!existing && Number(fuelLiters) > Number(tankCapacityLiters))
+    return reply.code(400).send({ error: "El repostaje supera la capacidad del tanque." });
+
   const timestamp = now();
   try {
     db.transaction(() => {
@@ -1521,7 +1521,7 @@ app.post<{ Body: {
         consumePublicEnterpriseStock(
           "empresa-electrica", provinceId, localityId, "fuel", Number(fuelLiters),
           "Traslado de combustible del almacén estatal al tanque " + unitCode + ".",
-          idempotencyKey, null, unit.id
+          "generator-refuel:" + unit.id + ":" + idempotencyKey, null, unit.id
         );
       }
 
@@ -8079,6 +8079,8 @@ if (process.env.NODE_ENV !== "test") {
   // also recalculated on login/heartbeat after a server restart.
   const powerGridScheduler = setInterval(() => {
     try {
+      // Fuel tanks advance independently of online players and open UI screens.
+      settlePowerGenerationFuel();
       const scheduledCircuits = db.prepare(`SELECT c.province_id, c.locality_id
         FROM locality_power_circuits c
         LEFT JOIN province_power_grid g ON g.province_id = c.province_id
