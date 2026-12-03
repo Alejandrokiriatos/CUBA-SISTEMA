@@ -5526,6 +5526,7 @@ app.get<{ Params: { contactId: string } }>("/api/messages/:contactId", async (re
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
 
+  await getLiveTelecomIndex();
   const travelStatus = refreshTravel(session.character.id);
   if (travelStatus.status === "in_transit")
     return reply.code(409).send({ error: "No puedes consultar mensajes mientras estás viajando." });
@@ -5615,6 +5616,7 @@ app.post<{ Body: {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
 
+  await getLiveTelecomIndex();
   const recipientId = String(request.body?.recipientId ?? "").trim();
   const body = typeof request.body?.text === "string" ? request.body.text.trim() : "";
   const clientMessageId = String(request.body?.clientMessageId ?? randomUUID()).trim();
