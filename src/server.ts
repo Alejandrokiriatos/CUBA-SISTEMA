@@ -994,9 +994,31 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
       capacity_kw: number; available_percent: number; fuel_percent: number;
       condition_percent: number; status: string; updated_at: string;
     }[];
+  const resourceControls = db.prepare(`SELECT company_id, locality_id,
+      staffing_coverage_percent, fuel_reserve_percent, spare_parts_percent,
+      equipment_condition_percent, notes, updated_at
+    FROM public_enterprise_resource_controls
+    WHERE province_id = ?
+    ORDER BY locality_id, company_id`)
+    .all(provinceId) as {
+      company_id: string; locality_id: string;
+      staffing_coverage_percent: number; fuel_reserve_percent: number;
+      spare_parts_percent: number; equipment_condition_percent: number;
+      notes: string; updated_at: string;
+    }[];
 
   return {
     province: { id: province.id, name: province.name },
+    resourceControls: resourceControls.map((row) => ({
+      companyId: row.company_id,
+      localityId: row.locality_id,
+      staffingCoveragePercent: row.staffing_coverage_percent,
+      fuelReservePercent: row.fuel_reserve_percent,
+      sparePartsPercent: row.spare_parts_percent,
+      equipmentConditionPercent: row.equipment_condition_percent,
+      notes: row.notes,
+      updatedAt: row.updated_at
+    })),
     grid: grid ? {
       defaultMode: grid.default_mode,
       availableGenerationKw: grid.available_generation_kw,
