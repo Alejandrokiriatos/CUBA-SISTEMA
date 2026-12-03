@@ -2635,12 +2635,14 @@ function settleHouseholdWaterMeter(
   // This meter assigns the household share of the locality-wide daily demand.
   // Reservoir depletion is already calculated in getLocalityWaterSnapshot, so
   // household readings must not debit the shared reservoir a second time.
+  // Keep sub-litre fractions between frequent reads so a 30-second poll
+  // cannot erase small household consumption through rounding to 0.001 m³.
   const periodConsumptionM3 = serviceActive
-    ? Math.round(meter.daily_allocation_m3 * elapsedHours / 24 * pressurePercent / 100 * 1000) / 1000
+    ? Math.round(meter.daily_allocation_m3 * elapsedHours / 24 * pressurePercent / 100 * 1_000_000) / 1_000_000
     : 0;
   const cumulativeConsumptionM3 = Math.round(
-    (meter.cumulative_consumption_m3 + periodConsumptionM3) * 1000
-  ) / 1000;
+    (meter.cumulative_consumption_m3 + periodConsumptionM3) * 1_000_000
+  ) / 1_000_000;
 
   db.prepare(`UPDATE housing_water_meters
     SET cumulative_consumption_m3 = ?, last_period_consumption_m3 = ?,
@@ -2666,7 +2668,7 @@ function settleHouseholdWaterMeter(
     pressurePercent,
     serviceStatus: network.status,
     estimatedDailyFlowM3: serviceActive
-      ? Math.round(meter.daily_allocation_m3 * pressurePercent / 100 * 1000) / 1000
+      ? Math.round(meter.daily_allocation_m3 * pressurePercent / 100 * 1_000_000) / 1_000_000
       : 0,
     lastReadingAt: timestamp
   };
