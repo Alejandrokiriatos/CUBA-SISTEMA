@@ -2144,6 +2144,28 @@ app.get("/api/businesses", async (request, reply) => {
       id: string; kind: string; amount_cents: number; note: string; created_at: string;
     }[];
 
+    const openCashShift = db.prepare(`SELECT id, opening_cash_cents, opened_at
+      FROM business_cash_shifts
+      WHERE business_id = ? AND employee_character_id = ? AND status = 'open'`)
+      .get(business.id, session.character!.id) as {
+        id: string; opening_cash_cents: number; opened_at: string;
+      } | undefined;
+    const cashRegister = openCashShift ? (() => {
+      const totals = db.prepare(`SELECT
+          COALESCE(SUM(CASE WHEN payment_method = 'cash' THEN total_price_cents ELSE 0 END), 0) AS cash_sales_cents,
+          COALESCE(SUM(CASE WHEN payment_method = 'bank' THEN total_price_cents ELSE 0 END), 0) AS bank_sales_cents
+        FROM business_sales WHERE cash_shift_id = ?`)
+        .get(openCashShift.id) as { cash_sales_cents: number; bank_sales_cents: number };
+      return {
+        id: openCashShift.id,
+        openedAt: openCashShift.opened_at,
+        openingCashCents: openCashShift.opening_cash_cents,
+        cashSalesCents: totals.cash_sales_cents,
+        bankSalesCents: totals.bank_sales_cents,
+        expectedCashCents: openCashShift.opening_cash_cents + totals.cash_sales_cents
+      };
+    })() : null;
+
     const inventory = db.prepare(`SELECT bi.item_id, bi.quantity, bi.updated_at
       FROM business_inventory bi
       WHERE bi.business_id = ?
@@ -2175,6 +2197,7 @@ app.get("/api/businesses", async (request, reply) => {
       status: business.status,
       role: business.role,
       balanceCents: business.balance_cents,
+      cashRegister,
       createdAt: business.created_at,
       permissions: {
         manageStaff: canManageStaff,
@@ -3188,6 +3211,217 @@ app.post<{ Body: {
   }
 });
 
+
+app.post<{ Params: { businessId: string }; Body: {
+  openingCashCents?: number;
+  idempotencyKey?: string;
+} }>("/api/businesses/:businessId/cash-shifts/open", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para abrir la caja." });
+
+  const businessId = request.params.businessId;
+  const openingCashCents = request.body?.openingCashCents ?? 0;
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+  if (!Number.isSafeInteger(openingCashCents) || Number(openingCashCents) < 0 || Number(openingCashCents) > 100_000_000)
+    return reply.code(400).send({ error: "El fondo inicial debe ser un importe válido entre 0 y 1 000 000 CUP." });
+  if (suppliedKey.length < 8 || suppliedKey.length > 100)
+    return reply.code(400).send({ error: "No se pudo validar la clave de apertura." });
+
+  const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id) as { role: string } | undefined;
+  if (!membership || !["owner", "manager", "cashier"].includes(membership.role))
+    return reply.code(403).send({ error: "Tu rol no está autorizado para utilizar la caja." });
+
+  const business = db.prepare("SELECT province_id, locality_id, business_type, status FROM player_businesses WHERE id = ?")
+    .get(businessId) as { province_id: string; locality_id: string; business_type: string; status: string } | undefined;
+  if (!business || business.status !== "active" || business.business_type !== "local")
+    return reply.code(404).send({ error: "El negocio local no está disponible." });
+
+  const idempotencyKey = "business-cash-open:" + businessId + ":" + session.character.id + ":" + suppliedKey;
+  const previous = db.prepare("SELECT id, opening_cash_cents FROM business_cash_shifts WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; opening_cash_cents: number } | undefined;
+  if (previous) {
+    if (previous.opening_cash_cents !== openingCashCents)
+      return reply.code(409).send({ error: "La clave de apertura ya se utilizó con otro fondo inicial." });
+    return { ok: true, replayed: true, shiftId: previous.id, openingCashCents };
+  }
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes abrir la caja mientras viajas." });
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character || character.province_id !== business.province_id || character.locality_id !== business.locality_id)
+    return reply.code(409).send({ error: "Debes estar en la localidad del negocio para abrir la caja." });
+  if (!getLocalityInfrastructure(character.province_id, character.locality_id).mobile_network_available)
+    return reply.code(503).send({ error: "No hay red móvil disponible para abrir el turno." });
+  const phone = updatePhoneBattery(session.character.id);
+  if (!phone.is_powered_on || phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para abrir la caja." });
+
+  const active = db.prepare("SELECT id FROM business_cash_shifts WHERE business_id = ? AND employee_character_id = ? AND status = 'open'")
+    .get(businessId, session.character.id) as { id: string } | undefined;
+  if (active)
+    return reply.code(409).send({ error: "Ya tienes un turno de caja abierto en este negocio." });
+
+  const shiftId = randomUUID();
+  const openedAt = now();
+  try {
+    const openShift = db.transaction(() => {
+      const duplicate = db.prepare("SELECT id, opening_cash_cents FROM business_cash_shifts WHERE idempotency_key = ?")
+        .get(idempotencyKey) as { id: string; opening_cash_cents: number } | undefined;
+      if (duplicate) {
+        if (duplicate.opening_cash_cents !== openingCashCents) throw new Error("IDEMPOTENCY_CONFLICT");
+        return duplicate.id;
+      }
+      const current = db.prepare("SELECT id FROM business_cash_shifts WHERE business_id = ? AND employee_character_id = ? AND status = 'open'")
+        .get(businessId, session.character!.id);
+      if (current) throw new Error("CASH_SHIFT_ALREADY_OPEN");
+      if (openingCashCents > 0) {
+        const debit = db.prepare("UPDATE business_wallets SET balance_cents = balance_cents - ?, updated_at = ? WHERE business_id = ? AND balance_cents >= ?")
+          .run(openingCashCents, openedAt, businessId, openingCashCents);
+        if (debit.changes !== 1) throw new Error("INSUFFICIENT_BUSINESS_FUNDS");
+      }
+      db.prepare(`INSERT INTO business_cash_shifts
+        (id, idempotency_key, business_id, employee_character_id, opening_cash_cents, status, opened_at)
+        VALUES (?, ?, ?, ?, ?, 'open', ?)`)
+        .run(shiftId, idempotencyKey, businessId, session.character!.id, openingCashCents, openedAt);
+      return shiftId;
+    });
+    const committedId = openShift();
+    const replayed = committedId !== shiftId;
+    const wallet = db.prepare("SELECT balance_cents FROM business_wallets WHERE business_id = ?")
+      .get(businessId) as { balance_cents: number };
+    audit(session.account.id, "business.cash_shift_opened", {
+      businessId, shiftId: committedId, openingCashCents, replayed
+    });
+    return reply.code(replayed ? 200 : 201).send({
+      ok: true, replayed, shiftId: committedId, openingCashCents,
+      balanceCents: wallet.balance_cents, openedAt
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_BUSINESS_FUNDS")
+      return reply.code(409).send({ error: "La caja empresarial no tiene fondos suficientes para entregar ese fondo inicial." });
+    if (error instanceof Error && error.message === "CASH_SHIFT_ALREADY_OPEN")
+      return reply.code(409).send({ error: "Ya tienes un turno de caja abierto en este negocio." });
+    if (error instanceof Error && error.message === "IDEMPOTENCY_CONFLICT")
+      return reply.code(409).send({ error: "La clave de apertura ya se utilizó con otros datos." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo abrir el turno de caja." });
+  }
+});
+
+app.post<{ Params: { businessId: string; shiftId: string }; Body: {
+  closingCashCents?: number;
+} }>("/api/businesses/:businessId/cash-shifts/:shiftId/close", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para cerrar la caja." });
+
+  const { businessId, shiftId } = request.params;
+  const closingCashCents = request.body?.closingCashCents;
+  if (!Number.isSafeInteger(closingCashCents) || Number(closingCashCents) < 0 || Number(closingCashCents) > 100_000_000)
+    return reply.code(400).send({ error: "El efectivo contado debe ser un importe válido entre 0 y 1 000 000 CUP." });
+
+  const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id) as { role: string } | undefined;
+  if (!membership || !["owner", "manager", "cashier"].includes(membership.role))
+    return reply.code(403).send({ error: "Tu rol no está autorizado para cerrar esta caja." });
+
+  const shift = db.prepare("SELECT id, opening_cash_cents, status, closing_cash_cents, cash_sales_cents, expected_cash_cents, difference_cents, closed_at FROM business_cash_shifts WHERE id = ? AND business_id = ? AND employee_character_id = ?")
+    .get(shiftId, businessId, session.character.id) as {
+      id: string; opening_cash_cents: number; status: string; closing_cash_cents: number | null;
+      cash_sales_cents: number; expected_cash_cents: number | null; difference_cents: number | null; closed_at: string | null;
+    } | undefined;
+  if (!shift) return reply.code(404).send({ error: "No se encontró ese turno de caja." });
+  if (shift.status === "closed") {
+    if (shift.closing_cash_cents !== closingCashCents)
+      return reply.code(409).send({ error: "Este turno ya se cerró con un importe diferente." });
+    const wallet = db.prepare("SELECT balance_cents FROM business_wallets WHERE business_id = ?")
+      .get(businessId) as { balance_cents: number };
+    return {
+      ok: true, replayed: true, shiftId,
+      openingCashCents: shift.opening_cash_cents,
+      cashSalesCents: shift.cash_sales_cents,
+      expectedCashCents: shift.expected_cash_cents,
+      closingCashCents: shift.closing_cash_cents,
+      differenceCents: shift.difference_cents,
+      balanceCents: wallet.balance_cents,
+      closedAt: shift.closed_at
+    };
+  }
+
+  const business = db.prepare("SELECT province_id, locality_id, business_type, status FROM player_businesses WHERE id = ?")
+    .get(businessId) as { province_id: string; locality_id: string; business_type: string; status: string } | undefined;
+  if (!business || business.status !== "active" || business.business_type !== "local")
+    return reply.code(404).send({ error: "El negocio local no está disponible." });
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes cerrar la caja mientras viajas." });
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character || character.province_id !== business.province_id || character.locality_id !== business.locality_id)
+    return reply.code(409).send({ error: "Debes estar en la localidad del negocio para cerrar la caja." });
+  if (!getLocalityInfrastructure(character.province_id, character.locality_id).mobile_network_available)
+    return reply.code(503).send({ error: "No hay red móvil disponible para cerrar el turno." });
+  const phone = updatePhoneBattery(session.character.id);
+  if (!phone.is_powered_on || phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para cerrar la caja." });
+
+  const closedAt = now();
+  try {
+    const closeShift = db.transaction(() => {
+      const current = db.prepare("SELECT opening_cash_cents, status, closing_cash_cents, cash_sales_cents, expected_cash_cents, difference_cents, closed_at FROM business_cash_shifts WHERE id = ? AND business_id = ? AND employee_character_id = ?")
+        .get(shiftId, businessId, session.character!.id) as {
+          opening_cash_cents: number; status: string; closing_cash_cents: number | null;
+          cash_sales_cents: number; expected_cash_cents: number | null; difference_cents: number | null; closed_at: string | null;
+        } | undefined;
+      if (!current) throw new Error("CASH_SHIFT_NOT_FOUND");
+      if (current.status === "closed") {
+        if (current.closing_cash_cents !== closingCashCents) throw new Error("CASH_SHIFT_ALREADY_CLOSED");
+        return {
+          replayed: true, openingCashCents: current.opening_cash_cents,
+          cashSalesCents: current.cash_sales_cents, expectedCashCents: current.expected_cash_cents,
+          closingCashCents: current.closing_cash_cents, differenceCents: current.difference_cents,
+          closedAt: current.closed_at
+        };
+      }
+      const sales = db.prepare("SELECT COALESCE(SUM(total_price_cents), 0) AS total FROM business_sales WHERE cash_shift_id = ? AND payment_method = 'cash'")
+        .get(shiftId) as { total: number };
+      const expectedCashCents = current.opening_cash_cents + sales.total;
+      db.prepare("UPDATE business_wallets SET balance_cents = balance_cents + ?, updated_at = ? WHERE business_id = ?")
+        .run(closingCashCents, closedAt, businessId);
+      const differenceCents = Number(closingCashCents) - expectedCashCents;
+      const updated = db.prepare(`UPDATE business_cash_shifts
+        SET status = 'closed', cash_sales_cents = ?, closing_cash_cents = ?,
+          expected_cash_cents = ?, difference_cents = ?, closed_at = ?
+        WHERE id = ? AND status = 'open'`)
+        .run(sales.total, closingCashCents, expectedCashCents, differenceCents, closedAt, shiftId);
+      if (updated.changes !== 1) throw new Error("CASH_SHIFT_ALREADY_CLOSED");
+      return {
+        replayed: false, openingCashCents: current.opening_cash_cents,
+        cashSalesCents: sales.total, expectedCashCents, closingCashCents,
+        differenceCents, closedAt
+      };
+    });
+    const result = closeShift();
+    const wallet = db.prepare("SELECT balance_cents FROM business_wallets WHERE business_id = ?")
+      .get(businessId) as { balance_cents: number };
+    audit(session.account.id, "business.cash_shift_closed", {
+      businessId, shiftId, ...result
+    });
+    return reply.code(result.replayed ? 200 : 200).send({
+      ok: true, ...result, shiftId, balanceCents: wallet.balance_cents
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "CASH_SHIFT_NOT_FOUND")
+      return reply.code(404).send({ error: "No se encontró ese turno de caja." });
+    if (error instanceof Error && (error.message === "CASH_SHIFT_ALREADY_CLOSED"))
+      return reply.code(409).send({ error: "El turno acaba de cerrarse con otro importe. Actualiza el panel." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo cerrar y conciliar el turno." });
+  }
+});
+
 app.post<{ Params: { businessId: string }; Body: {
   buyerCharacterId?: string;
   itemId?: string;
@@ -3248,6 +3482,11 @@ app.post<{ Params: { businessId: string }; Body: {
   if (!business || business.status !== "active" || business.business_type !== "local")
     return reply.code(404).send({ error: "El negocio local no está disponible." });
 
+  const activeCashShift = db.prepare("SELECT id FROM business_cash_shifts WHERE business_id = ? AND employee_character_id = ? AND status = 'open'")
+    .get(businessId, session.character.id) as { id: string } | undefined;
+  if (!activeCashShift)
+    return reply.code(409).send({ error: "Abre tu turno de caja antes de procesar ventas." });
+
   const buyerMembership = db.prepare("SELECT 1 FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
     .get(businessId, buyerId);
   if (buyerMembership)
@@ -3306,6 +3545,9 @@ app.post<{ Params: { businessId: string }; Body: {
   const timestamp = now();
   try {
     const processSale = db.transaction(() => {
+      const shiftStillOpen = db.prepare("SELECT id FROM business_cash_shifts WHERE id = ? AND business_id = ? AND employee_character_id = ? AND status = 'open'")
+        .get(activeCashShift.id, businessId, session.character!.id);
+      if (!shiftStillOpen) throw new Error("CASH_SHIFT_CLOSED");
       const duplicate = db.prepare("SELECT id, business_id, buyer_character_id, item_id, quantity, total_price_cents, payment_method FROM business_sales WHERE idempotency_key = ?")
         .get(idempotencyKey) as {
           id: string; business_id: string; buyer_character_id: string; item_id: string;
@@ -3344,14 +3586,17 @@ app.post<{ Params: { businessId: string }; Body: {
         .run(buyerId, itemId, quantity, timestamp, definition.stackLimit);
       if (inventoryCredit.changes !== 1) throw new Error("PLAYER_STACK_FULL");
 
-      db.prepare("UPDATE business_wallets SET balance_cents = balance_cents + ?, updated_at = ? WHERE business_id = ?")
-        .run(totalPriceCents, timestamp, businessId);
+      if (paymentMethod === "bank") {
+        db.prepare("UPDATE business_wallets SET balance_cents = balance_cents + ?, updated_at = ? WHERE business_id = ?")
+          .run(totalPriceCents, timestamp, businessId);
+      }
       db.prepare(`INSERT INTO business_sales
         (id, idempotency_key, business_id, buyer_character_id, item_id, quantity,
-          unit_price_cents, total_price_cents, payment_method, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+          unit_price_cents, total_price_cents, payment_method, created_at, seller_character_id, cash_shift_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(transactionId, idempotencyKey, businessId, buyerId, itemId,
-          quantity, product.unit_price_cents, totalPriceCents, paymentMethod, timestamp);
+          quantity, product.unit_price_cents, totalPriceCents, paymentMethod, timestamp,
+          session.character!.id, activeCashShift.id);
       db.prepare(`INSERT INTO business_transactions
         (id, idempotency_key, business_id, actor_character_id, kind, amount_cents, note, created_at)
         VALUES (?, ?, ?, ?, 'sale', ?, ?, ?)`)
@@ -3381,6 +3626,8 @@ app.post<{ Params: { businessId: string }; Body: {
       return reply.code(409).send({ error: "El negocio ya no tiene existencias suficientes." });
     if (error instanceof Error && error.message === "PLAYER_STACK_FULL")
       return reply.code(409).send({ error: "El inventario del cliente no tiene espacio para ese producto." });
+    if (error instanceof Error && error.message === "CASH_SHIFT_CLOSED")
+      return reply.code(409).send({ error: "Tu turno de caja se cerró. Abre otro turno para seguir cobrando." });
     if (error instanceof Error && error.message === "IDEMPOTENCY_CONFLICT")
       return reply.code(409).send({ error: "La clave de esta venta ya se utilizó con otros datos." });
     request.log.error(error);
