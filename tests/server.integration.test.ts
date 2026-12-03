@@ -73,6 +73,44 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(bobContacts.json().contacts.length, 1);
   assert.equal(bobContacts.json().contacts[0].displayName, "Nuevo ciudadano");
 
+  // MiBarrio social friendships are separate from the saved chat agenda.
+  const aliceSocialBefore = await request("GET", "/api/social", alice.cookie);
+  const bobSocialBefore = await request("GET", "/api/social", bob.cookie);
+  assert.equal(aliceSocialBefore.statusCode, 200);
+  assert.equal(aliceSocialBefore.json().friends.length, 0);
+  assert.equal(aliceSocialBefore.json().contacts.length, 1);
+  assert.equal(bobSocialBefore.json().contacts.length, 1);
+
+  const friendRequest = await request("POST", "/api/social/friends", alice.cookie, {
+    friendCharacterId: bob.session.character.id
+  });
+  assert.equal(friendRequest.statusCode, 201, friendRequest.body);
+  assert.equal(friendRequest.json().status, "pending");
+
+  const bobIncomingRequest = await request("GET", "/api/social", bob.cookie);
+  assert.equal(bobIncomingRequest.json().incomingRequests.length, 1);
+  assert.equal(bobIncomingRequest.json().incomingRequests[0].displayName, "Nuevo ciudadano");
+
+  const acceptFriendRequest = await request(
+    "POST",
+    "/api/social/friends/" + alice.session.character.id + "/respond",
+    bob.cookie,
+    { accepted: true }
+  );
+  assert.equal(acceptFriendRequest.statusCode, 200, acceptFriendRequest.body);
+  assert.equal(acceptFriendRequest.json().status, "accepted");
+
+  const aliceFriends = await request("GET", "/api/social", alice.cookie);
+  const bobFriends = await request("GET", "/api/social", bob.cookie);
+  assert.equal(aliceFriends.json().friends.length, 1);
+  assert.equal(bobFriends.json().friends.length, 1);
+  assert.equal(aliceFriends.json().friends[0].id, bob.session.character.id);
+
+  const duplicateFriendRequest = await request("POST", "/api/social/friends", alice.cookie, {
+    friendCharacterId: bob.session.character.id
+  });
+  assert.equal(duplicateFriendRequest.statusCode, 409);
+
   const sentMessage = await request("POST", "/api/messages", alice.cookie, {
     recipientId: bob.session.character.id,
     text: "Hola Bob, ¿estás conectado?"
