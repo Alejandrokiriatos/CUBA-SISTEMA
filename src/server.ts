@@ -18,7 +18,7 @@ import {
 } from "./phone-data.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 import { settlePowerFuelTank } from "./power-grid-fuel.js";
-import { advanceWaterNetwork } from "./water-system.js";
+import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
@@ -226,7 +226,7 @@ app.get("/api/housing", async (request, reply) => {
   if (!homePlace) return reply.code(500).send({ error: "La dirección de tu vivienda no coincide con el catálogo del país." });
   syncLocalityPowerState(home.province_id, home.locality_id);
   const power = getLocalityInfrastructure(home.province_id, home.locality_id);
-  const water = getLocalityWaterSnapshot(home.province_id, home.locality_id);
+  const water = getWaterSectorSnapshot(home.province_id, home.locality_id, home.neighborhood);
   const householdWaterMeter = settleHouseholdWaterMeter(session.character.id, water);
   const currentPlace = findLocality(character.province_id, character.locality_id);
   const charger = updatePhoneBattery(session.character.id);
@@ -2194,6 +2194,62 @@ app.post<{ Body: {
   return { ok: true, water: state, updatedAt: timestamp };
 });
 
+app.post<{ Body: {
+  provinceId?: string;
+  localityId?: string;
+  neighborhood?: string;
+  pipeConditionPercent?: number;
+  valveOpen?: boolean;
+  notes?: string;
+} }>("/api/admin/water/sector", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de sectores de agua no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const neighborhood = String(request.body?.neighborhood ?? "").trim().replace(/\s+/g, " ");
+  const pipeConditionPercent = request.body?.pipeConditionPercent ?? 100;
+  const valveOpen = request.body?.valveOpen ?? true;
+  const notes = String(request.body?.notes ?? "").trim().slice(0, 240);
+  const { findLocality } = await import("./world-data.js");
+
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad indicada no existe." });
+  if (neighborhood.length < 2 || neighborhood.length > 50 || /[<>\u0000-\u001f]/.test(neighborhood))
+    return reply.code(400).send({ error: "El barrio o reparto debe tener entre 2 y 50 caracteres." });
+  if (!Number.isFinite(pipeConditionPercent) || Number(pipeConditionPercent) < 0
+    || Number(pipeConditionPercent) > 100)
+    return reply.code(400).send({ error: "La condición de las tuberías debe estar entre 0 y 100." });
+  if (typeof valveOpen !== "boolean")
+    return reply.code(400).send({ error: "valveOpen debe ser booleano." });
+  const waterNetwork = db.prepare(`SELECT 1 FROM locality_water_infrastructure
+    WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId);
+  if (!waterNetwork)
+    return reply.code(409).send({ error: "Primero configura el acueducto principal de la localidad." });
+
+  const timestamp = now();
+  db.prepare(`INSERT INTO locality_water_sectors
+    (province_id, locality_id, neighborhood, pipe_condition_percent,
+     valve_open, last_status, last_pressure_percent, updated_at, notes)
+    VALUES (?, ?, ?, ?, ?, 'unconfigured', 0, ?, ?)
+    ON CONFLICT(province_id, locality_id, neighborhood) DO UPDATE SET
+      pipe_condition_percent = excluded.pipe_condition_percent,
+      valve_open = excluded.valve_open,
+      updated_at = excluded.updated_at,
+      notes = excluded.notes`)
+    .run(provinceId, localityId, neighborhood, Number(pipeConditionPercent),
+      valveOpen ? 1 : 0, timestamp, notes);
+
+  const sector = getWaterSectorSnapshot(provinceId, localityId, neighborhood);
+  audit(null, "water.sector_configured", {
+    provinceId, localityId, neighborhood, pipeConditionPercent, valveOpen
+  });
+  return { ok: true, sector, updatedAt: timestamp };
+});
+
 app.get<{ Querystring: { provinceId?: string } }>("/api/admin/water/state", async (request, reply) => {
   if (!process.env.WORLD_ADMIN_TOKEN)
     return reply.code(404).send({ error: "Consulta de agua no habilitada." });
@@ -2206,9 +2262,21 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/water/state", asyn
   const rows = db.prepare(`SELECT locality_id FROM locality_water_infrastructure
     WHERE province_id = ? ORDER BY locality_id`)
     .all(provinceId) as { locality_id: string }[];
+  const localities = rows.map((row) => {
+    const base = getLocalityWaterSnapshot(provinceId, row.locality_id);
+    const sectors = db.prepare(`SELECT neighborhood FROM locality_water_sectors
+      WHERE province_id = ? AND locality_id = ? ORDER BY neighborhood COLLATE NOCASE`)
+      .all(provinceId, row.locality_id) as { neighborhood: string }[];
+    return {
+      ...base,
+      sectors: sectors.map((sector) =>
+        getWaterSectorSnapshot(provinceId, row.locality_id, sector.neighborhood, base)
+      )
+    };
+  });
   return {
     province: { id: province.id, name: province.name },
-    localities: rows.map((row) => getLocalityWaterSnapshot(provinceId, row.locality_id)),
+    localities,
     updatedAt: now()
   };
 });
@@ -2269,13 +2337,15 @@ app.post<{ Body: { characterId?: string; dailyAllocationM3?: number } }>(
     if (!Number.isFinite(dailyAllocationM3) || Number(dailyAllocationM3) < 0
       || Number(dailyAllocationM3) > 20)
       return reply.code(400).send({ error: "La asignación diaria debe estar entre 0 y 20 m³." });
-    const residence = db.prepare(`SELECT id, province_id, locality_id
+    const residence = db.prepare(`SELECT id, province_id, locality_id, neighborhood
       FROM housing_residences WHERE character_id = ?`)
       .get(characterId) as {
-        id: string; province_id: string; locality_id: string;
+        id: string; province_id: string; locality_id: string; neighborhood: string;
       } | undefined;
     if (!residence) return reply.code(404).send({ error: "No se encontró la vivienda del ciudadano." });
-    const network = getLocalityWaterSnapshot(residence.province_id, residence.locality_id);
+    const network = getWaterSectorSnapshot(
+      residence.province_id, residence.locality_id, residence.neighborhood
+    );
     settleHouseholdWaterMeter(characterId, network);
     const timestamp = now();
     db.prepare(`UPDATE housing_water_meters
@@ -2283,7 +2353,9 @@ app.post<{ Body: { characterId?: string; dailyAllocationM3?: number } }>(
       WHERE residence_id = ?`)
       .run(Number(dailyAllocationM3), timestamp, residence.id);
     const currentMeter = settleHouseholdWaterMeter(
-      characterId, getLocalityWaterSnapshot(residence.province_id, residence.locality_id)
+      characterId, getWaterSectorSnapshot(
+        residence.province_id, residence.locality_id, residence.neighborhood
+      )
     );
     audit(null, "water.household_meter_updated", { characterId, residenceId: residence.id, dailyAllocationM3 });
     return { ok: true, meter: currentMeter, updatedAt: timestamp };
@@ -2300,19 +2372,23 @@ app.post<{ Body: { characterId?: string; connected?: boolean } }>(
     const connected = request.body?.connected;
     if (!characterId || typeof connected !== "boolean")
       return reply.code(400).send({ error: "Debes indicar un ciudadano y connected como booleano." });
-    const residence = db.prepare(`SELECT id, province_id, locality_id, water_connected
+    const residence = db.prepare(`SELECT id, province_id, locality_id, neighborhood, water_connected
       FROM housing_residences WHERE character_id = ?`)
       .get(characterId) as {
-        id: string; province_id: string; locality_id: string; water_connected: number;
+        id: string; province_id: string; locality_id: string; neighborhood: string; water_connected: number;
       } | undefined;
     if (!residence) return reply.code(404).send({ error: "No se encontró la vivienda del ciudadano." });
-    const network = getLocalityWaterSnapshot(residence.province_id, residence.locality_id);
+    const network = getWaterSectorSnapshot(
+      residence.province_id, residence.locality_id, residence.neighborhood
+    );
     const meterBeforeChange = settleHouseholdWaterMeter(characterId, network);
     const timestamp = now();
     db.prepare("UPDATE housing_residences SET water_connected = ?, updated_at = ? WHERE id = ?")
       .run(connected ? 1 : 0, timestamp, residence.id);
     const meter = settleHouseholdWaterMeter(
-      characterId, getLocalityWaterSnapshot(residence.province_id, residence.locality_id)
+      characterId, getWaterSectorSnapshot(
+        residence.province_id, residence.locality_id, residence.neighborhood
+      )
     );
     audit(null, "water.residence_connection_updated", {
       characterId, residenceId: residence.id,
@@ -2335,16 +2411,18 @@ app.get("/api/world/water", async (request, reply) => {
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
-  const residence = db.prepare(`SELECT province_id, locality_id, water_connected
+  const residence = db.prepare(`SELECT province_id, locality_id, neighborhood, water_connected
     FROM housing_residences WHERE character_id = ?`)
     .get(session.character.id) as {
-      province_id: string; locality_id: string; water_connected: number;
+      province_id: string; locality_id: string; neighborhood: string; water_connected: number;
     } | undefined;
   const waterProvinceId = residence?.province_id ?? character.province_id;
   const waterLocalityId = residence?.locality_id ?? character.locality_id;
   const place = (await import("./world-data.js")).findLocality(waterProvinceId, waterLocalityId);
   const currentPlace = (await import("./world-data.js")).findLocality(character.province_id, character.locality_id);
-  const network = getLocalityWaterSnapshot(waterProvinceId, waterLocalityId);
+  const network = residence
+    ? getWaterSectorSnapshot(waterProvinceId, waterLocalityId, residence.neighborhood)
+    : getLocalityWaterSnapshot(waterProvinceId, waterLocalityId);
   const householdMeter = settleHouseholdWaterMeter(session.character.id, network);
   const residenceConnected = Boolean(residence?.water_connected);
   return {
@@ -2579,6 +2657,129 @@ function getLocalityWaterSnapshot(provinceId: string, localityId: string) {
   };
 }
 
+type LocalityWaterSectorRow = {
+  province_id: string;
+  locality_id: string;
+  neighborhood: string;
+  pipe_condition_percent: number;
+  valve_open: number;
+  last_status: "unconfigured" | "stable" | "low_pressure" | "restricted" | "outage";
+  last_pressure_percent: number;
+  updated_at: string;
+  notes: string;
+};
+
+type HouseholdWaterNetworkState = {
+  configured: boolean;
+  waterAvailable: boolean | null;
+  waterPressurePercent: number | null;
+  supplyCoveragePercent: number | null;
+  status: string;
+};
+
+function getWaterSectorSnapshot(
+  provinceId: string,
+  localityId: string,
+  neighborhood: string,
+  base = getLocalityWaterSnapshot(provinceId, localityId)
+) {
+  const normalizedNeighborhood = neighborhood.trim().replace(/\s+/g, " ");
+  const row = db.prepare(`SELECT * FROM locality_water_sectors
+    WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+    .get(provinceId, localityId, normalizedNeighborhood) as LocalityWaterSectorRow | undefined;
+  if (!row || !base.configured) {
+    return {
+      ...base,
+      sectorConfigured: false,
+      sectorNeighborhood: normalizedNeighborhood,
+      pipeConditionPercent: null,
+      valveOpen: null,
+      sectorEvents: []
+    };
+  }
+
+  const state = calculateWaterSectorState({
+    localityWaterAvailable: Boolean(base.waterAvailable),
+    localityPressurePercent: base.waterPressurePercent ?? 0,
+    localityCoveragePercent: base.supplyCoveragePercent ?? 0,
+    pipeConditionPercent: row.pipe_condition_percent,
+    valveOpen: Boolean(row.valve_open)
+  });
+  const timestamp = now();
+  const pressureChanged = Math.abs(row.last_pressure_percent - state.waterPressurePercent) >= 10;
+  const statusChanged = row.last_status !== state.status;
+  if (statusChanged || pressureChanged) {
+    const reason = !row.valve_open
+      ? "Válvula de sector cerrada: el agua no puede circular hacia este reparto."
+      : row.pipe_condition_percent < 40
+        ? "La tubería del sector está deteriorada y reduce la presión."
+        : state.status === "outage"
+          ? "El sector no recibe agua de la red local."
+          : state.status === "low_pressure" || state.status === "restricted"
+            ? "El estado de las tuberías limita la presión o la cobertura."
+            : "El suministro del sector recuperó presión.";
+    db.prepare(`INSERT INTO locality_water_sector_events
+      (id, province_id, locality_id, neighborhood, previous_status,
+       current_status, pressure_percent, reason, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(randomUUID(), provinceId, localityId, normalizedNeighborhood,
+        row.last_status, state.status, state.waterPressurePercent, reason, timestamp);
+  }
+
+  db.prepare(`UPDATE locality_water_sectors
+    SET last_status = ?, last_pressure_percent = ?, updated_at = ?
+    WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+    .run(state.status, state.waterPressurePercent, timestamp,
+      provinceId, localityId, normalizedNeighborhood);
+
+  const sectorEvents = db.prepare(`SELECT previous_status, current_status,
+      pressure_percent, reason, created_at
+    FROM locality_water_sector_events
+    WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE
+    ORDER BY created_at DESC LIMIT 8`)
+    .all(provinceId, localityId, normalizedNeighborhood) as {
+      previous_status: string; current_status: string;
+      pressure_percent: number; reason: string; created_at: string;
+    }[];
+
+  return {
+    ...base,
+    waterAvailable: state.waterAvailable,
+    status: state.status,
+    waterPressurePercent: state.waterPressurePercent,
+    supplyCoveragePercent: state.supplyCoveragePercent,
+    sectorConfigured: true,
+    sectorNeighborhood: normalizedNeighborhood,
+    pipeConditionPercent: row.pipe_condition_percent,
+    valveOpen: Boolean(row.valve_open),
+    sectorEvents: sectorEvents.map((event) => ({
+      previousStatus: event.previous_status,
+      currentStatus: event.current_status,
+      pressurePercent: event.pressure_percent,
+      reason: event.reason,
+      createdAt: event.created_at
+    })),
+    updatedAt: timestamp
+  };
+}
+
+function getResidentialWaterSnapshot(
+  characterId: string,
+  fallbackProvinceId: string,
+  fallbackLocalityId: string
+) {
+  const residence = db.prepare(`SELECT province_id, locality_id, neighborhood
+    FROM housing_residences WHERE character_id = ?`)
+    .get(characterId) as {
+      province_id: string; locality_id: string; neighborhood: string;
+    } | undefined;
+  if (!residence) return getLocalityWaterSnapshot(fallbackProvinceId, fallbackLocalityId);
+  const base = getLocalityWaterSnapshot(residence.province_id, residence.locality_id);
+  return getWaterSectorSnapshot(
+    residence.province_id, residence.locality_id, residence.neighborhood, base
+  );
+}
+
 type HouseholdWaterMeterRow = {
   residence_id: string;
   character_id: string;
@@ -2592,7 +2793,7 @@ type HouseholdWaterMeterRow = {
 
 function settleHouseholdWaterMeter(
   characterId: string,
-  network: ReturnType<typeof getLocalityWaterSnapshot>
+  network: HouseholdWaterNetworkState
 ) {
   const residence = db.prepare(`SELECT r.id AS residence_id, r.character_id, r.water_connected,
       r.province_id, r.locality_id,
@@ -2681,7 +2882,12 @@ function settleConfiguredWaterNetworks() {
     .all() as { province_id: string; locality_id: string }[];
   for (const row of rows) {
     try {
-      getLocalityWaterSnapshot(row.province_id, row.locality_id);
+      const base = getLocalityWaterSnapshot(row.province_id, row.locality_id);
+      const sectors = db.prepare(`SELECT neighborhood FROM locality_water_sectors
+        WHERE province_id = ? AND locality_id = ?`)
+        .all(row.province_id, row.locality_id) as { neighborhood: string }[];
+      for (const sector of sectors)
+        getWaterSectorSnapshot(row.province_id, row.locality_id, sector.neighborhood, base);
     } catch (error) {
       app.log.error({ error, provinceId: row.province_id, localityId: row.locality_id },
         "No se pudo actualizar la red local de agua");
