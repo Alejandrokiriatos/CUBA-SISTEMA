@@ -1759,6 +1759,10 @@ test("two accounts share server-managed presence, travel and phone charging rule
   });
   assert.equal(authorizedPowerGridState.statusCode, 200, authorizedPowerGridState.body);
   assert.equal(authorizedPowerGridState.json().circuits[0].circuitCode, "MTZ-01");
+  assert.equal(authorizedPowerGridState.json().circuits[0].publicEnterprises.length, 4);
+  assert.ok(authorizedPowerGridState.json().circuits[0].publicEnterprises.some(
+    (company: { id: string }) => company.id === "transporte-provincial"
+  ));
   assert.equal(authorizedPowerGridState.json().generationUnits[0].code, "MTZ-G1");
 
   const enableMatanzasRotation = await app.inject({
