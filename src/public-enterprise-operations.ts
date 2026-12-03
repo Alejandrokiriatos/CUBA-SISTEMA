@@ -66,8 +66,8 @@ export function calculatePublicEnterpriseOperation(
 
   const powerFactor = services.electricityAvailable ? 1 : profile.backupPowerFactor;
   const measuredNetworkFactor = services.networkQualityScore === null
-    ? 0.55
-    : 0.65 + Math.max(0, Math.min(100, services.networkQualityScore)) / 100 * 0.35;
+    ? 0.86
+    : 0.72 + Math.max(0, Math.min(100, services.networkQualityScore)) / 100 * 0.28;
   const networkFactor = services.mobileNetworkAvailable
     ? measuredNetworkFactor : profile.backupNetworkFactor;
 
