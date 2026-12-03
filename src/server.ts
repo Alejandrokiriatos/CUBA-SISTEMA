@@ -10,7 +10,7 @@ import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { registerFleetRoutes } from "./fleet.js";
-import { calculateMessageSendDelayMs, calculateTelecomQualityScore, TELECOM_OBSERVATION_SOURCE } from "./telecom-data.js";
+import { calculateMessageSendDelayMs, calculateTelecomQualityScore, parseProvinceTelecomPage, TELECOM_OBSERVATION_SOURCE } from "./telecom-data.js";
 import { calculatePublicEnterpriseOperation } from "./public-enterprise-operations.js";
 
 const app = Fastify({ logger: true, bodyLimit: 16_384 });
@@ -412,6 +412,7 @@ app.get("/api/world/telecom", async (request, reply) => {
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
   syncLocalityPowerState(character.province_id, character.locality_id);
+  await refreshProvinceTelecomObservations();
   const nationalMonitor = await getLiveTelecomIndex();
   const { PROVINCES } = await import("./world-data.js");
   const provinces = PROVINCES.map((province) => {
@@ -1515,6 +1516,7 @@ const PROVINCIAL_POWER_FEED_URL = "https://elalambique.net/datos/apagones-provin
 let provincialPowerFeedCheckedAt = 0;
 const LIVE_TELECOM_INDEX_URL = "https://internet.cubapk.com/indice";
 let nationalPowerFeedCheckedAt = 0;
+let provincialTelecomFeedCheckedAt = 0;
 let liveTelecomIndexCheckedAt = 0;
 let liveTelecomIndexCache: {
   status: string;
@@ -1739,6 +1741,50 @@ async function refreshProvincialPowerFeed(force = false) {
     console.warn("[CubaDrak] No se pudieron actualizar los reportes provinciales de electricidad:", error);
     // Retry after five minutes rather than waiting a full hour after a transient failure.
     provincialPowerFeedCheckedAt = Date.now() - 55 * 60 * 1000;
+    return { refreshed: false, reason: error instanceof Error ? error.message : "fetch-failed" };
+  }
+}
+
+async function refreshProvinceTelecomObservations(force = false) {
+  if (process.env.NODE_ENV === "test") return { refreshed: false, reason: "test-mode" };
+  if (!force && Date.now() - provincialTelecomFeedCheckedAt < 6 * 60 * 60 * 1000)
+    return { refreshed: false, reason: "cache" };
+  provincialTelecomFeedCheckedAt = Date.now();
+  try {
+    const response = await fetch(TELECOM_OBSERVATION_SOURCE.url, {
+      headers: { accept: "text/html", "user-agent": "CubaDrak/1.0 (provincial Internet data)" },
+      signal: AbortSignal.timeout(8000)
+    });
+    if (!response.ok) throw new Error("HTTP " + response.status);
+    const observations = parseProvinceTelecomPage(await response.text());
+    if (observations.length < 12)
+      throw new Error("La página no devolvió suficientes mediciones provinciales válidas.");
+
+    const update = db.prepare(\`UPDATE province_telecom_observations
+      SET download_mbps = ?, upload_mbps = ?, latency_ms = ?, sample_count = ?, imported_at = ?
+      WHERE province_id = ?\`);
+    const importedAt = now();
+    let updated = 0;
+    const apply = db.transaction(() => {
+      for (const observation of observations) {
+        updated += update.run(
+          observation.downloadMbps,
+          observation.uploadMbps,
+          observation.latencyMs,
+          observation.sampleCount,
+          importedAt,
+          observation.provinceId
+        ).changes;
+      }
+    });
+    apply();
+    if (updated < 12)
+      throw new Error("Las mediciones obtenidas no coinciden con el catálogo provincial del juego.");
+    return { refreshed: true, updated, importedAt, sourceWindowHours: TELECOM_OBSERVATION_SOURCE.windowHours };
+  } catch (error) {
+    console.warn("[CubaDrak] No se pudieron actualizar las mediciones provinciales de Internet:", error);
+    // Retry after 30 minutes if the source is temporarily unavailable.
+    provincialTelecomFeedCheckedAt = Date.now() - 5.5 * 60 * 60 * 1000;
     return { refreshed: false, reason: error instanceof Error ? error.message : "fetch-failed" };
   }
 }
