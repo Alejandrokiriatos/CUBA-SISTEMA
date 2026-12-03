@@ -8,7 +8,7 @@ type Dependencies = {
   now: () => string;
   audit: (accountId: string | null, event: string, details?: Record<string, unknown>) => void;
   isWorldAdmin: (request: any) => boolean;
-  getTravelDurationSeconds: (fromProvince: string, fromLocality: string, toProvince: string, toLocality: string) => number;
+  getTravelDurationSeconds: (fromProvince: string, toProvince: string) => number;
 };
 
 export function registerFleetRoutes({ app, db, getSession, cookieName, now, audit, isWorldAdmin, getTravelDurationSeconds }: Dependencies) {
@@ -57,7 +57,7 @@ export function registerFleetRoutes({ app, db, getSession, cookieName, now, audi
       return reply.code(409).send({ error: "Debes estar en el punto de salida de la ruta." });
     const existing = db.prepare("SELECT status FROM player_travel WHERE character_id = ?").get(session.character.id);
     if (existing?.status === "in_transit") return reply.code(409).send({ error: "Ya estás realizando un viaje." });
-    const seconds = Math.max(15, Math.min(3600, getTravelDurationSeconds(route.origin_province_id, route.origin_locality_id, route.destination_province_id, route.destination_locality_id)));
+    const seconds = Math.max(15, Math.min(3600, getTravelDurationSeconds(route.origin_province_id, route.destination_province_id)));
     const departed = Date.now();
     const departureAt = new Date(departed).toISOString();
     const arrivalAt = new Date(departed + seconds * 1000).toISOString();
