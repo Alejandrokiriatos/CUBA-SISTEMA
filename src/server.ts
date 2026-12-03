@@ -2389,11 +2389,18 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/water/state", asyn
     const sectors = db.prepare(`SELECT neighborhood FROM locality_water_sectors
       WHERE province_id = ? AND locality_id = ? ORDER BY neighborhood COLLATE NOCASE`)
       .all(provinceId, row.locality_id) as { neighborhood: string }[];
+    const incidents = db.prepare(`SELECT id, neighborhood, asset_key, failure_type, severity,
+        reason, required_work, status, maintenance_order_id, created_at, resolved_at
+      FROM locality_water_incidents
+      WHERE province_id = ? AND locality_id = ?
+      ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, created_at DESC LIMIT 30`)
+      .all(provinceId, row.locality_id);
     return {
       ...base,
       sectors: sectors.map((sector) =>
         getWaterSectorSnapshot(provinceId, row.locality_id, sector.neighborhood, base)
-      )
+      ),
+      incidents
     };
   });
   return {
