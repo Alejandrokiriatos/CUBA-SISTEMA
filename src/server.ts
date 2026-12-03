@@ -2472,7 +2472,8 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
   const units = db.prepare(`SELECT u.id, u.unit_code, u.name, u.generation_type, u.capacity_kw,
       u.available_percent, u.fuel_percent, u.condition_percent, u.status,
       fp.locality_id AS fuel_locality_id,
-      fp.tank_capacity_liters, fp.fuel_quantity_liters, fp.consumption_liters_per_hour
+      fp.tank_capacity_liters, fp.fuel_quantity_liters, fp.consumption_liters_per_hour,
+      fp.condition_wear_percent_per_hour
     FROM power_generation_units u
     LEFT JOIN power_generation_fuel_profiles fp ON fp.unit_id = u.id
     WHERE u.province_id = ? ORDER BY u.name COLLATE NOCASE`)
@@ -2482,6 +2483,7 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
       condition_percent: number; status: string; fuel_locality_id: string | null;
       tank_capacity_liters: number | null; fuel_quantity_liters: number | null;
       consumption_liters_per_hour: number | null;
+      condition_wear_percent_per_hour: number | null;
     }[];
 
   const generatorOutputKw = units.reduce((sum, unit) => sum + calculateGeneratorOutput({
@@ -2656,7 +2658,8 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
         capacityLiters: unit.tank_capacity_liters,
         fuelLiters: unit.fuel_quantity_liters,
         fuelPercent: unit.fuel_percent,
-        consumptionLitersPerHour: unit.consumption_liters_per_hour
+        consumptionLitersPerHour: unit.consumption_liters_per_hour,
+        conditionWearPercentPerHour: unit.condition_wear_percent_per_hour
       }
     })),
     updatedAt: infrastructure.updated_at
