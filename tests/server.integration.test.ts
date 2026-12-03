@@ -146,6 +146,17 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(transportFuelDepleted.statusCode, 200, transportFuelDepleted.body);
   assert.equal(transportFuelDepleted.json().operation.operatingPercent, 5);
   assert.equal(transportFuelDepleted.json().operation.status, "stopped");
+  const resourceAdminState = await app.inject({
+    method: "GET",
+    url: "/api/admin/power-grid/state?provinceId=la-habana",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  assert.equal(resourceAdminState.statusCode, 200, resourceAdminState.body);
+  const savedTransportResources = resourceAdminState.json().resourceControls.find(
+    (entry: { companyId: string; localityId: string }) =>
+      entry.companyId === "transporte-provincial" && entry.localityId === "centro-habana"
+  );
+  assert.equal(savedTransportResources.fuelReservePercent, 0);
 
   const citizenEnterpriseStatus = await request("GET", "/api/world/public-enterprises", alice.cookie);
   const citizenTransportStatus = citizenEnterpriseStatus.json().companies.find(
