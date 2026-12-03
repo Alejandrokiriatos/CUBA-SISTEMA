@@ -540,6 +540,39 @@ db.exec(`
 `);
 
 
+// Business cash registers keep each employee's float and cash reconciliation separate.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS business_cash_shifts (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    employee_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    opening_cash_cents INTEGER NOT NULL DEFAULT 0 CHECK (opening_cash_cents BETWEEN 0 AND 100000000),
+    cash_sales_cents INTEGER NOT NULL DEFAULT 0 CHECK (cash_sales_cents >= 0),
+    closing_cash_cents INTEGER CHECK (closing_cash_cents BETWEEN 0 AND 100000000),
+    expected_cash_cents INTEGER CHECK (expected_cash_cents >= 0),
+    difference_cents INTEGER,
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+    opened_at TEXT NOT NULL,
+    closed_at TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_business_cash_shift
+    ON business_cash_shifts(business_id, employee_character_id)
+    WHERE status = 'open';
+  CREATE INDEX IF NOT EXISTS idx_business_cash_shifts_employee
+    ON business_cash_shifts(employee_character_id, opened_at);
+`);
+
+const businessSalesColumns = db.pragma("table_info(business_sales)") as { name: string }[];
+if (!businessSalesColumns.some((column) => column.name === "seller_character_id")) {
+  db.exec("ALTER TABLE business_sales ADD COLUMN seller_character_id TEXT REFERENCES characters(id)");
+}
+if (!businessSalesColumns.some((column) => column.name === "cash_shift_id")) {
+  db.exec("ALTER TABLE business_sales ADD COLUMN cash_shift_id TEXT REFERENCES business_cash_shifts(id)");
+}
+db.exec("CREATE INDEX IF NOT EXISTS idx_business_sales_cash_shift ON business_sales(cash_shift_id, payment_method, created_at)");
+
+
 // Transport network and vehicle fleet persistence.
 db.exec(`
   CREATE TABLE IF NOT EXISTS transport_routes (
