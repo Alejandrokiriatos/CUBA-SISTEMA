@@ -335,14 +335,14 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 
 
 ## Centro de avisos persistentes
-- Nueva tabla `player_notifications`, vinculada al personaje y con marcas de lectura.
-- Los apagones y las interrupciones de red generan avisos para los ciudadanos de la localidad afectada.
-- La restauración manual o la reparación completada por trabajadores genera un segundo aviso.
-- API autenticada para consultar, marcar individualmente y marcar todos como leídos.
-- El HUD muestra el contador de no leídos; la bandeja está accesible desde el botón de campana y el menú Más.
-- Los avisos permanecen almacenados mientras el jugador está desconectado.
+- `player_notifications` conserva los avisos de apagones e interrupciones/restauraciones de red por personaje y localidad.
+- `player_device_notifications` añade avisos de comunicaciones y actividad comercial con una clave de origen para evitar duplicados.
+- La bandeja unificada reúne incidencias locales, SMS recibidos, llamadas perdidas, ventas para los integrantes del negocio y recibos de compra para el cliente.
+- Las dos alertas nuevas más recientes se muestran en la pantalla de bloqueo y el escritorio del CD OS; la campana del teléfono y el HUD reflejan el total de avisos sin leer.
+- La API autenticada permite consultar, marcar avisos individualmente y marcar todas las categorías como leídas.
+- Los avisos persisten aunque el personaje se desconecte; la vista previa se actualiza cuando el cliente vuelve a conectarse.
 
-**Pendiente:** push del navegador/dispositivo, preferencias por categoría y notificaciones de viajes, economía, mensajes y eventos generales.
+**Pendiente:** push del navegador/sistema operativo cuando el juego está cerrado; preferencias para silenciar categorías; avisos de llegadas de viaje, transferencias/nóminas, nuevas ofertas o invitaciones, y mensajes nuevos de TropiChat; boletín provincial/nacional y eventos comunitarios/económicos.
 
 
 ## Electricidad, Internet y empresas estatales — bloque de prioridad nacional
