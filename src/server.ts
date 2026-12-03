@@ -1493,6 +1493,13 @@ app.post<{ Body: {
     } | undefined;
   if (existing && existing.locality_id !== localityId)
     return reply.code(409).send({ error: "La ubicación del tanque ya está asignada y no se puede trasladar automáticamente." });
+  const deliveryReservations = db.prepare(`SELECT COALESCE(SUM(quantity_liters), 0) AS total
+    FROM power_fuel_delivery_orders
+    WHERE generator_unit_id = ? AND status IN ('pending','in_transit','arrived')`)
+    .get(unit.id) as { total: number };
+  const currentTankLiters = existing?.fuel_quantity_liters ?? 0;
+  if (Number(tankCapacityLiters) < currentTankLiters + deliveryReservations.total + Number(fuelLiters))
+    return reply.code(409).send({ error: "La capacidad nueva no cubre el combustible actual y las entregas ya reservadas." });
   const refuelEventKey = "refuel:" + unit.id + ":" + idempotencyKey;
   if (Number(fuelLiters) > 0) {
     const replay = db.prepare("SELECT id FROM power_generation_fuel_events WHERE idempotency_key = ?")
@@ -1731,8 +1738,12 @@ app.post<{ Body: {
     return reply.code(409).send({ error: "El tanque no tiene capacidad libre suficiente para reservar esa entrega." });
 
   const warehouse = getPublicEnterpriseStockState("empresa-electrica", originProvinceId, originLocalityId).fuel;
-  if (warehouse.quantityUnits < Number(quantityLiters))
-    return reply.code(409).send({ error: "El almacén de origen no tiene combustible suficiente para preparar la entrega." });
+  const reservedAtOrigin = db.prepare(`SELECT COALESCE(SUM(quantity_liters), 0) AS total
+    FROM power_fuel_delivery_orders
+    WHERE origin_province_id = ? AND origin_locality_id = ? AND status = 'pending'`)
+    .get(originProvinceId, originLocalityId) as { total: number };
+  if (warehouse.quantityUnits - reservedAtOrigin.total < Number(quantityLiters))
+    return reply.code(409).send({ error: "El almacén no tiene combustible libre después de reservar las órdenes pendientes." });
 
   const id = randomUUID();
   const timestamp = now();
