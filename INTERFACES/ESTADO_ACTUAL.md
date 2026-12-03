@@ -61,12 +61,17 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - El repostaje transfiere combustible del almacén de la Empresa Eléctrica al tanque; el inventario se descuenta con control idempotente y se registra el movimiento.
 - Un trabajador del servidor liquida combustible cada 30 segundos aunque no haya jugadores conectados; los eventos se registran en SQLite.
 - El porcentaje de combustible de cada unidad se calcula desde el contenido del tanque y afecta su capacidad de generación.
+- Cada tanque puede configurar desgaste técnico por hora de funcionamiento. Al caer la condición a 45% o menos, el servidor genera una avería preventiva y pone la unidad en mantenimiento.
+- Administración puede registrar averías mecánicas, eléctricas, de combustible o sobrecalentamiento; se reduce la condición y se crea una orden de reparación para operarios eléctricos.
+- Las órdenes aparecen en el sistema de empleo y requieren turno activo, materiales del almacén estatal y aportaciones de trabajo.
+- Al completar la reparación se recupera la condición anterior a la avería, se restablece el estado operativo anterior y se recalcula la electricidad local.
+- Las averías, el estado y la orden asociada quedan guardados en SQLite y se consultan desde el panel administrativo.
 - Los cambios de disponibilidad se reflejan en `locality_infrastructure`, crean eventos/incidencias y afectan cargadores y empresas públicas.
 - API protegida para consultar los servicios de la localidad actual y API ciudadana para consultar el estado eléctrico provincial/local.
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** depósitos intermedios, planificación automática de flota y rutas de retorno; mantenimientos/averías temporizadas de centrales; almacenamiento compartido; respaldo doméstico; medición por contador; mapa de cobertura por antena/barrio; y efectos detallados sobre agua, refrigeración y transporte. El abastecimiento directo almacén-generador ya cuenta con cisternas, órdenes y descarga persistente. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
+**Pendiente:** depósitos intermedios, planificación automática de flota y rutas de retorno; contratos de mantenimiento preventivo, catálogo de piezas específicas y cuadrillas; almacenamiento compartido; respaldo doméstico; medición por contador; mapa de cobertura por antena/barrio; y efectos detallados sobre agua, refrigeración y transporte. El desgaste técnico automático, las averías y las reparaciones laborales ya tienen una primera integración. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
