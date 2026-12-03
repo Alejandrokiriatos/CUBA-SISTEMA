@@ -1556,11 +1556,20 @@ function renderMarket() {
   $("#market-location").textContent = label || "Localidad actual";
   const networkOk = Boolean(marketData.mobileNetworkAvailable);
   const phoneOk = Boolean(phoneState?.poweredOn && phoneState?.batteryPercent > 0);
+  const commerce = marketData.publicService || null;
+  const commercePercent = commerce ? Number(commerce.operatingPercent) : 100;
+  const commerceCritical = commercePercent < 50;
+  const commerceStopped = commercePercent < 25;
+  const serviceText = commerce
+    ? " · Comercio estatal " + commerce.statusLabel + " (" + commercePercent + "%)"
+    : "";
   $("#market-network-status").textContent = !networkOk
-    ? "Red móvil interrumpida · No se pueden realizar pagos"
+    ? "Red móvil interrumpida · No se pueden realizar pagos" + serviceText
     : !phoneOk
-      ? "Necesitas el teléfono encendido para pagar"
-      : "Red móvil disponible · Teléfono operativo";
+      ? "Necesitas el teléfono encendido para pagar" + serviceText
+      : "Red móvil disponible · Teléfono operativo" + serviceText;
+  $("#market-network-status").classList.toggle("service-degraded", Boolean(commerce && commercePercent < 75));
+  $("#market-network-status").classList.toggle("service-stopped", commerceStopped);
   $("#market-wallet-balance").textContent = marketWallet
     ? "Efectivo " + formatCUP(marketWallet.cashCents) + " · Banco " + formatCUP(marketWallet.bankCents)
     : "Saldos no disponibles";
@@ -1626,7 +1635,9 @@ function renderMarket() {
       const quantity = document.createElement("input");
       quantity.type = "number";
       quantity.min = "1";
-      quantity.max = String(Math.max(1, Math.min(product.stackLimit, product.stock)));
+      quantity.max = String(Math.max(1, Math.min(
+        product.stackLimit, product.stock, commerceCritical ? 1 : product.stackLimit
+      )));
       quantity.value = "1";
       quantity.step = "1";
       quantity.inputMode = "numeric";
@@ -1637,7 +1648,7 @@ function renderMarket() {
       buy.type = "button";
       buy.className = "market-buy-button";
       buy.textContent = product.stock > 0 ? "Comprar" : "Sin stock";
-      buy.disabled = product.stock < 1 || !networkOk || !phoneOk;
+      buy.disabled = product.stock < 1 || !networkOk || !phoneOk || commerceStopped;
       buy.addEventListener("click", () => purchaseMarketProduct(product, quantity, buy));
       controls.append(quantity, buy);
 
@@ -1884,7 +1895,12 @@ async function loadMarket() {
 
 async function purchaseMarketProduct(product, quantityInput, button) {
   const quantity = Number(quantityInput.value);
-  const maximum = Math.min(product.stackLimit, product.stock);
+  const commercePercent = Number(marketData?.publicService?.operatingPercent ?? 100);
+  const maximum = Math.min(product.stackLimit, product.stock, commercePercent < 50 ? 1 : product.stackLimit);
+  if (commercePercent < 25) {
+    $("#market-feedback").textContent = "El comercio estatal de esta localidad está paralizado por las condiciones de los servicios públicos.";
+    return;
+  }
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > maximum) {
     $("#market-feedback").textContent = "La cantidad debe estar entre 1 y " + maximum + ".";
     return;
