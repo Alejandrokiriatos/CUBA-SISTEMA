@@ -1490,9 +1490,10 @@ app.post<{ Body: {
     } | undefined;
   if (existing && existing.locality_id !== localityId)
     return reply.code(409).send({ error: "La ubicación del tanque ya está asignada y no se puede trasladar automáticamente." });
+  const refuelEventKey = "refuel:" + unit.id + ":" + idempotencyKey;
   if (Number(fuelLiters) > 0) {
     const replay = db.prepare("SELECT id FROM power_generation_fuel_events WHERE idempotency_key = ?")
-      .get(idempotencyKey) as { id: string } | undefined;
+      .get(refuelEventKey) as { id: string } | undefined;
     if (replay) {
       settlePowerGenerationFuel(provinceId);
       const current = db.prepare("SELECT tank_capacity_liters, fuel_quantity_liters, consumption_liters_per_hour FROM power_generation_fuel_profiles WHERE unit_id = ?")
@@ -1546,7 +1547,7 @@ app.post<{ Body: {
           (id, idempotency_key, unit_id, province_id, locality_id, event_type,
            quantity_liters, remaining_liters, reason, created_at)
           VALUES (?, ?, ?, ?, ?, 'refuel', ?, ?, ?, ?)`)
-          .run(randomUUID(), idempotencyKey, unit.id, provinceId, localityId,
+          .run(randomUUID(), refuelEventKey, unit.id, provinceId, localityId,
             Number(fuelLiters), nextFuelLiters,
             "Repostaje desde el inventario de la Empresa Eléctrica.", timestamp);
       }
