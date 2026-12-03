@@ -5258,6 +5258,28 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
         .run(completedWork, completed ? "completed" : "in_progress", completed ? timestamp : null, order.id);
 
       let equipmentConditionPercent: number | null = null;
+      let generatorRestored = false;
+      let generatorConditionPercent: number | null = null;
+      if (completed && order.generator_unit_id && order.power_generation_incident_id) {
+        const incident = db.prepare(`SELECT condition_before_percent, previous_status
+          FROM power_generation_incidents
+          WHERE id = ? AND generator_unit_id = ? AND status = 'open'`)
+          .get(order.power_generation_incident_id, order.generator_unit_id) as {
+            condition_before_percent: number; previous_status: string;
+          } | undefined;
+        if (incident) {
+          db.prepare(`UPDATE power_generation_units
+            SET condition_percent = ?, status = ?, updated_at = ?
+            WHERE id = ?`)
+            .run(incident.condition_before_percent, incident.previous_status, timestamp, order.generator_unit_id);
+          db.prepare(`UPDATE power_generation_incidents
+            SET status = 'resolved', resolved_at = ?
+            WHERE id = ? AND status = 'open'`)
+            .run(timestamp, order.power_generation_incident_id);
+          generatorRestored = true;
+          generatorConditionPercent = incident.condition_before_percent;
+        }
+      }
       if (completed) {
         const resources = getPublicEnterpriseResourceState(order.company_id, order.province_id, order.locality_id);
         equipmentConditionPercent = Math.min(100, resources.equipmentConditionPercent + 5);
@@ -5278,9 +5300,13 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
             "Mantenimiento completado: " + order.title, timestamp
           );
       }
-      return { completedWork, requiredWork: current.required_work, completed, equipmentConditionPercent };
+      return {
+        completedWork, requiredWork: current.required_work, completed,
+        equipmentConditionPercent, generatorRestored, generatorConditionPercent
+      };
     })();
     syncPublicEnterpriseOperations(order.province_id, order.locality_id);
+    if (order.generator_unit_id) syncLocalityPowerState(order.province_id, order.locality_id);
     audit(session.account.id, "public_enterprise.maintenance_contributed", {
       orderId: order.id, contributionId, completedWork: result.completedWork, completed: result.completed
     });
