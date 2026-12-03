@@ -1324,7 +1324,27 @@ async function loadHousing() {
       : "Sin mediciones provinciales";
     $("#housing-charger").textContent = data.charger?.isCharging ? "Cargando" : data.charger?.canCharge ? "Disponible" : "Desconectado";
     $("#housing-charger-note").textContent = data.charger?.reason || "Estado del cargador doméstico";
-    $("#housing-water").textContent = home.waterConnected ? "Conectada" : "Sin conexión";
+    const water = services.water || {};
+    const waterMeter = water.householdMeter || {};
+    const waterStatusLabels = {
+      stable: "Disponible",
+      low_pressure: "Baja presión",
+      restricted: "Suministro limitado",
+      outage: "Sin agua",
+      unconfigured: "Sin red configurada"
+    };
+    $("#housing-water").textContent = !home.waterConnected
+      ? "Sin acometida"
+      : water.status === "unconfigured"
+        ? "Sin red configurada"
+        : water.available
+          ? (waterStatusLabels[water.status] || "Servicio activo")
+          : "Sin suministro";
+    $("#housing-water-note").textContent = water.status === "unconfigured"
+      ? "El acueducto de esta localidad todavía no está configurado"
+      : "Presión " + (water.pressurePercent ?? 0) + "% · Consumo " +
+        Number(waterMeter.periodConsumptionM3 || 0).toFixed(3) + " m³ en el último período · Total " +
+        Number(waterMeter.cumulativeConsumptionM3 || 0).toFixed(3) + " m³";
 
     $("#housing-neighborhood-input").value = home.neighborhood || "";
     $("#housing-street-input").value = home.streetName || "";
