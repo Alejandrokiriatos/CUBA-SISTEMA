@@ -1148,11 +1148,53 @@ test("two accounts share server-managed presence, travel and phone charging rule
   db.prepare("UPDATE business_inventory SET quantity = 0 WHERE business_id = ? AND item_id = 'kit-herramientas'")
     .run(businessId);
 
+  // A bank POS charge is credited immediately; only physical cash waits for till closing.
+  db.prepare("UPDATE business_inventory SET quantity = 1 WHERE business_id = ? AND item_id = 'kit-herramientas'")
+    .run(businessId);
+  const openBankPosShift = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/cash-shifts/open",
+    bob.cookie,
+    { openingCashCents: 0, idempotencyKey: "bob-business-bank-shift-0001" }
+  );
+  assert.equal(openBankPosShift.statusCode, 201, openBankPosShift.body);
+  const bankPosSale = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/pos-sale",
+    bob.cookie,
+    {
+      buyerCharacterId: carolId,
+      itemId: "kit-herramientas",
+      quantity: 1,
+      paymentMethod: "bank",
+      idempotencyKey: "bob-pos-bank-ledger-sale-0001"
+    }
+  );
+  assert.equal(bankPosSale.statusCode, 201, bankPosSale.body);
+  assert.equal(bankPosSale.json().buyerBankCents, 2000);
+  const businessAfterBankPosSale = await request("GET", "/api/businesses", alice.cookie);
+  assert.equal(businessAfterBankPosSale.json().businesses[0].balanceCents, 21200);
+  const bobBankShiftState = await request("GET", "/api/businesses", bob.cookie);
+  assert.equal(bobBankShiftState.json().businesses[0].cashRegister.bankSalesCents, 5000);
+  assert.equal(bobBankShiftState.json().businesses[0].cashRegister.cashSalesCents, 0);
+  const closeBankPosShift = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/cash-shifts/" + openBankPosShift.json().shiftId + "/close",
+    bob.cookie,
+    { closingCashCents: 0 }
+  );
+  assert.equal(closeBankPosShift.statusCode, 200, closeBankPosShift.body);
+  assert.equal(closeBankPosShift.json().expectedCashCents, 0);
+  assert.equal(closeBankPosShift.json().differenceCents, 0);
+  assert.equal(closeBankPosShift.json().balanceCents, 21200);
+  db.prepare("UPDATE business_inventory SET quantity = 0 WHERE business_id = ? AND item_id = 'kit-herramientas'")
+    .run(businessId);
+
   const carolInventoryAfterPurchase = await request("GET", "/api/inventory", carol.cookie);
-  assert.equal(carolInventoryAfterPurchase.json().items.find((item: { id: string }) => item.id === "kit-herramientas").quantity, 3);
+  assert.equal(carolInventoryAfterPurchase.json().items.find((item: { id: string }) => item.id === "kit-herramientas").quantity, 4);
   const aliceBusinessAfterSales = await request("GET", "/api/businesses", alice.cookie);
-  assert.equal(aliceBusinessAfterSales.json().businesses[0].balanceCents, 16200);
-  assert.equal(aliceBusinessAfterSales.json().businesses[0].transactions.filter((item: { kind: string }) => item.kind === "sale").length, 3);
+  assert.equal(aliceBusinessAfterSales.json().businesses[0].balanceCents, 21200);
+  assert.equal(aliceBusinessAfterSales.json().businesses[0].transactions.filter((item: { kind: string }) => item.kind === "sale").length, 4);
   assert.equal(aliceBusinessAfterSales.json().businesses[0].inventory.find((item: { itemId: string }) => item.itemId === "kit-herramientas").quantity, 0);
 
   const unlistProduct = await app.inject({
