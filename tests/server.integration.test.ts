@@ -175,6 +175,13 @@ test("two accounts share server-managed presence, travel and phone charging rule
     }
   });
   assert.equal(mobileOutage.statusCode, 200, mobileOutage.body);
+  const bulletinDuringOutage = await request("GET", "/api/world/events", alice.cookie);
+  assert.equal(bulletinDuringOutage.statusCode, 200, bulletinDuringOutage.body);
+  assert.equal(bulletinDuringOutage.json().services.mobileNetworkAvailable, false);
+  assert.equal(bulletinDuringOutage.json().activeCount, 1);
+  assert.equal(bulletinDuringOutage.json().events[0].category, "mobile_network");
+  assert.equal(bulletinDuringOutage.json().events[0].status, "open");
+
   const blockedMessage = await request("POST", "/api/messages", alice.cookie, {
     recipientId: bob.session.character.id,
     text: "Este mensaje debe esperar a que vuelva la red."
@@ -194,6 +201,11 @@ test("two accounts share server-managed presence, travel and phone charging rule
     }
   });
   assert.equal(restoreMobileNetwork.statusCode, 200, restoreMobileNetwork.body);
+  const bulletinAfterRestore = await request("GET", "/api/world/events", alice.cookie);
+  assert.equal(bulletinAfterRestore.json().services.mobileNetworkAvailable, true);
+  assert.equal(bulletinAfterRestore.json().activeCount, 0);
+  assert.equal(bulletinAfterRestore.json().events[0].status, "resolved");
+  assert.equal(bulletinAfterRestore.json().events[0].title, "Red móvil restablecida");
 
   const report = await request("POST", "/api/reports", alice.cookie, {
     reportedCharacterId: bob.session.character.id,
