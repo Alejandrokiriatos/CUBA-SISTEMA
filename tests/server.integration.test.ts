@@ -1051,6 +1051,16 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(closeCashShiftAgain.json().replayed, true);
   assert.equal(closeCashShiftAgain.json().balanceCents, 6200);
 
+  const closeCashShiftWithDifferentCount = await request(
+    "POST",
+    "/api/businesses/" + businessId + "/cash-shifts/" + openCashShift.json().shiftId + "/close",
+    bob.cookie,
+    { closingCashCents: 5400 }
+  );
+  assert.equal(closeCashShiftWithDifferentCount.statusCode, 409);
+  const walletAfterRejectedReconciliation = await request("GET", "/api/businesses", alice.cookie);
+  assert.equal(walletAfterRejectedReconciliation.json().businesses[0].balanceCents, 6200);
+
   const bobClosedShiftHistory = await request("GET", "/api/businesses", bob.cookie);
   assert.equal(bobClosedShiftHistory.json().businesses[0].cashRegister, null);
   assert.equal(bobClosedShiftHistory.json().businesses[0].cashShiftHistory[0].status, "closed");
