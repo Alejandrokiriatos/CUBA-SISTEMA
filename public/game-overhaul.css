@@ -744,3 +744,19 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
 @media(max-width:620px){
   .business-cash-shift-form{grid-template-columns:minmax(0,1fr)}
 }
+
+
+.business-cash-history{display:grid;gap:9px;padding-top:9px;border-top:1px solid var(--line)}
+.business-cash-history .business-panel-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.business-cash-history h4{margin:0;color:#f0dfb8;font-size:12px}
+.business-cash-history-list{display:grid;gap:7px}
+.business-cash-history-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:9px 10px;border:1px solid var(--line);border-radius:11px;background:#0b2024
+}
+.business-cash-history-copy{display:grid;gap:4px;min-width:0}
+.business-cash-history-copy strong{color:#f0e6cf;font-size:10px}
+.business-cash-history-copy small{color:#a8bdb1;font-size:8px;line-height:1.5}
+@media(max-width:620px){
+  .business-cash-history-row{align-items:flex-start;flex-direction:column}
+}
