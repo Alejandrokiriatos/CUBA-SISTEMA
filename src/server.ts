@@ -5918,6 +5918,27 @@ app.setNotFoundHandler((request, reply) => {
 });
 
 if (process.env.NODE_ENV !== "test") {
+  // Public source data refreshes even when nobody has the Services screen open.
+  // Each importer owns its own cache window and retains the last valid sample
+  // when an external source is unavailable.
+  const refreshPublicReferenceFeeds = async () => {
+    const results = await Promise.allSettled([
+      refreshNationalPowerFeed(),
+      refreshProvincialPowerFeed(),
+      refreshProvinceTelecomObservations(),
+      getLiveTelecomIndex()
+    ]);
+    for (const result of results) {
+      if (result.status === "rejected")
+        app.log.warn({ error: result.reason }, "No se pudo refrescar una fuente pública del país");
+    }
+  };
+
+  const publicReferenceScheduler = setInterval(() => {
+    void refreshPublicReferenceFeeds();
+  }, 5 * 60 * 1000);
+  publicReferenceScheduler.unref();
+
   // Grid schedules run independently of citizen requests. The latest phase is
   // also recalculated on login/heartbeat after a server restart.
   const powerGridScheduler = setInterval(() => {
@@ -5945,6 +5966,7 @@ if (process.env.NODE_ENV !== "test") {
 
   try {
     await app.listen({ port: PORT, host: "0.0.0.0" });
+    void refreshPublicReferenceFeeds();
   } catch (error) {
     app.log.error(error);
     process.exit(1);
