@@ -208,6 +208,37 @@ for (const observation of NATIONAL_POWER_OBSERVATIONS) {
   );
 }
 
+// The provincial feed preserves each electric company's own daily report.
+// Rows are never combined into a national total or ranked across provinces.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS province_power_observations (
+    date TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    province_name TEXT NOT NULL,
+    source_name TEXT NOT NULL,
+    max_outage_mw REAL,
+    max_outage_time TEXT,
+    share_of_national_pct REAL,
+    latest_outage_mw REAL,
+    latest_outage_time TEXT,
+    latest_served_mw REAL,
+    latest_served_time TEXT,
+    service_hours_min REAL,
+    service_hours_max REAL,
+    circuits_affected INTEGER,
+    average_outage TEXT,
+    longest_outage_circuit TEXT,
+    longest_outage_duration TEXT,
+    highlights_json TEXT NOT NULL DEFAULT '[]',
+    source_posts_json TEXT NOT NULL DEFAULT '[]',
+    feed_updated_at TEXT NOT NULL,
+    imported_at TEXT NOT NULL,
+    PRIMARY KEY (date, province_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_province_power_observations_history
+    ON province_power_observations(province_id, date DESC);
+`);
+
 // Provincial electric generation, dispatch and locality feeder circuits.
 // Values are gameplay grid inputs unless explicitly sourced later; they must not
 // be presented as current real-world MW telemetry.
