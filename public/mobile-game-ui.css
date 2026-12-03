@@ -137,7 +137,7 @@
  .employment-status-panel,.job-task-card,.business-card,.economy-card,.market-panel,
  .market-location-panel,.market-toolbar,.market-shop-list,.market-purchase-history,
  .business-applications-panel,.business-dashboard,.business-balance-card,.business-tool-card,
- .business-invitations-section,.business-owner-tools,.business-pos-tool,.business-application-history,
+ .business-invitations-section,.business-owner-tools,.business-pos-tool,.business-cash-shift-panel,.business-application-history,
  .atm-panel,.ledger-panel,.economy-panel,.inventory-object-panel,.item-transfer-panel,
  .transaction-list,.inventory-grid,.inventory-tools,.fleet-panel,.fleet-route-card,
  .fleet-vehicle-card,.fleet-maintenance-card{
@@ -146,7 +146,7 @@
  }
  .map-card,.travel-card,.detail-card,.chat-sidebar,.chat-room,.market-location-panel,.market-toolbar,
  .market-shop-list,.market-purchase-history,.business-applications-panel,.business-dashboard,
- .business-tool-card,.business-pos-tool,.atm-panel,.economy-panel,.inventory-object-panel,
+ .business-tool-card,.business-pos-tool,.business-cash-shift-panel,.atm-panel,.economy-panel,.inventory-object-panel,
  .item-transfer-panel,.fleet-panel,.fleet-route-card,.fleet-vehicle-card,.fleet-maintenance-card{padding:12px}
  .screen-area h3,.screen-area h4,.screen-area .map-card-header h3,.screen-area .travel-card h3{color:#193449}
  .screen-area .muted,.screen-area small{color:#60798a}
