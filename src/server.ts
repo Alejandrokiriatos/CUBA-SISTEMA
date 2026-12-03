@@ -9,6 +9,7 @@ import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
+import { registerFleetRoutes } from "./fleet.js";
 
 const app = Fastify({ logger: true, bodyLimit: 16_384 });
 const PORT = Number(process.env.PORT ?? 3000);
@@ -3634,6 +3635,8 @@ app.post<{ Body: { reportedCharacterId?: string; reason?: string; description?: 
 
   return reply.code(201).send({ ok: true, reportId, status: "pending" });
 });
+
+registerFleetRoutes({ app, db, getSession, cookieName: COOKIE_NAME, now, audit, isWorldAdmin, getTravelDurationSeconds });
 
 app.setNotFoundHandler((request, reply) => {
   if (request.url.startsWith("/api/")) return reply.code(404).send({ error: "Ruta API inexistente." });
