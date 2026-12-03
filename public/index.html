@@ -76,6 +76,7 @@
         <div class="world-status">
           <span class="status-chip"><i></i><span id="connection-label">Conectado</span></span>
           <span class="status-chip" id="top-battery">Batería —</span>
+          <span class="status-chip status-chip-money">💰 <span id="top-cash">—</span></span>
         </div>
       </div>
 
@@ -798,6 +799,24 @@
           <p class="system-note"><span class="note-dot"></span> Cada transferencia se registra en un historial permanente. El saldo no puede modificarse desde el navegador.</p>
         </section>
 
+        <section class="game-screen hidden" id="screen-more">
+          <div class="more-hero">
+            <span class="more-hero-icon" aria-hidden="true">🎮</span>
+            <div><p class="eyebrow">CENTRO DE ACTIVIDADES</p><h2>Todo tu mundo</h2><p>Abre cualquier sistema del juego desde aquí.</p></div>
+          </div>
+          <div class="more-section-title"><div><p class="eyebrow">VIDA DIARIA</p><h3>Ciudad y comunidad</h3></div></div>
+          <div class="more-grid">
+            <button class="more-tile tile-chat" type="button" data-open-screen="chat"><span>💬</span><strong>TropiChat</strong><small>Mensajes y contactos</small><b>↗</b></button>
+            <button class="more-tile tile-market" type="button" data-open-screen="market"><span>🛒</span><strong>Mercado</strong><small>Tiendas de tu localidad</small><b>↗</b></button>
+            <button class="more-tile tile-jobs" type="button" data-open-screen="jobs"><span>🧰</span><strong>Empleo</strong><small>Trabajos y turnos</small><b>↗</b></button>
+            <button class="more-tile tile-transport" type="button" data-open-screen="transport"><span>🚌</span><strong>Transporte</strong><small>Rutas y vehículos</small><b>↗</b></button>
+            <button class="more-tile tile-business" type="button" data-open-screen="businesses"><span>🏢</span><strong>Empresas</strong><small>Tu negocio y tu equipo</small><b>↗</b></button>
+            <button class="more-tile tile-money" type="button" data-open-screen="inventory"><span>💰</span><strong>Economía</strong><small>Banco y pertenencias</small><b>↗</b></button>
+          </div>
+          <div class="more-section-title"><div><p class="eyebrow">CUENTA</p><h3>Tu ciudadano</h3></div></div>
+          <button class="more-profile-card" type="button" data-open-screen="profile"><span>👤</span><span><strong>Mi perfil</strong><small>Identidad y sesión</small></span><b>→</b></button>
+        </section>
+
         <section class="game-screen hidden" id="screen-profile">
           <div class="section-heading screen-title"><div><p class="eyebrow">IDENTIDAD PERSISTENTE</p><h2>Mi ciudadano</h2><p class="muted">Tu cuenta y tu personaje se guardan en el servidor.</p></div><span class="stage-tag">ETAPA 1 · BASE ACTIVA</span></div>
           <div class="profile-card">
@@ -809,6 +828,14 @@
           </div>
         </section>
       </div>
+
+      <nav class="mobile-game-nav" aria-label="Navegación móvil del juego">
+        <button class="nav-button mobile-nav-button active" type="button" data-screen="home" aria-current="page"><span class="nav-icon">🏠</span><span>Inicio</span></button>
+        <button class="nav-button mobile-nav-button" type="button" data-screen="map"><span class="nav-icon">🗺️</span><span>Mapa</span></button>
+        <button class="nav-button mobile-nav-button" type="button" data-screen="phone"><span class="nav-icon">📱</span><span>Teléfono</span></button>
+        <button class="nav-button mobile-nav-button" type="button" data-screen="chat"><span class="nav-icon">💬</span><span>Chat</span><span class="nav-badge hidden" id="mobile-chat-unread-badge">0</span></button>
+        <button class="nav-button mobile-nav-button" type="button" data-screen="more"><span class="nav-icon">☰</span><span>Más</span></button>
+      </nav>
     </section>
 
     <footer class="site-footer"><span>PROTOTIPO EN DESARROLLO</span><span>EL MUNDO SIGUE VIVO.</span></footer>
