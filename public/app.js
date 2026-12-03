@@ -1110,6 +1110,17 @@ async function loadFleetPanel() {
     const location = data.location || {};
     const travel = await api("/api/travel").catch(() => ({ status: "unknown" }));
     const inTransit = travel.status === "in_transit";
+    const publicService = data.publicService || null;
+    const publicCapacity = publicService ? Number(publicService.operatingPercent) : 100;
+    const serviceStopped = publicCapacity < 25;
+    $("#fleet-public-service-title").textContent = publicService
+      ? "Transporte provincial · " + publicService.statusLabel + " · " + publicCapacity + "%"
+      : "Estado del transporte público";
+    $("#fleet-public-service-note").textContent = publicService?.activeRestrictions?.length
+      ? publicService.activeRestrictions.join(" ")
+      : publicService?.impactSummary || "Servicio público disponible en condiciones normales.";
+    $("#fleet-public-service-status").classList.toggle("degraded", publicCapacity < 75);
+    $("#fleet-public-service-status").classList.toggle("stopped", serviceStopped);
 
     if (!data.routes?.length) {
       const empty = document.createElement("p");
@@ -1134,9 +1145,12 @@ async function loadFleetPanel() {
       number.textContent = route.vehicle_code ? route.vehicle_code : "Línea sin vehículo asignado";
       copy.append(title, number);
       const badge = document.createElement("span");
-      const operational = route.vehicle_id && route.vehicle_status === "active" && Number(route.fuel_percent) > 0 && Number(route.condition_percent) > 0;
-      badge.className = "fleet-status " + (operational ? "good" : "warning");
-      badge.textContent = operational ? "EN SERVICIO" : "FUERA DE SERVICIO";
+      const vehicleOperational = route.vehicle_id && route.vehicle_status === "active" && Number(route.fuel_percent) > 0 && Number(route.condition_percent) > 0;
+      const operational = Boolean(vehicleOperational) && !serviceStopped;
+      badge.className = "fleet-status " + (operational ? (publicCapacity < 50 ? "warning" : "good") : "warning");
+      badge.textContent = !vehicleOperational ? "VEHÍCULO FUERA DE SERVICIO"
+        : serviceStopped ? "SERVICIO PÚBLICO PARALIZADO"
+          : publicCapacity < 50 ? "SERVICIO LIMITADO" : "EN SERVICIO";
       head.append(icon, copy, badge);
 
       const path = document.createElement("div");
@@ -1161,7 +1175,10 @@ async function loadFleetPanel() {
       action.type = "button";
       action.className = "primary-button fleet-board-button";
       const atOrigin = location.province_id === route.origin_province_id && location.locality_id === route.origin_locality_id;
-      action.textContent = inTransit ? "Ya estás viajando" : atOrigin ? "Subir al vehículo →" : "Viaja primero a la terminal";
+      action.textContent = inTransit ? "Ya estás viajando"
+        : serviceStopped ? "Transporte paralizado"
+          : atOrigin ? publicCapacity < 50 ? "Abordar · servicio lento →" : "Subir al vehículo →"
+            : "Viaja primero a la terminal";
       action.disabled = !operational || !atOrigin || inTransit;
       action.addEventListener("click", async () => {
         action.disabled = true;
