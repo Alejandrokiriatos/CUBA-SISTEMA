@@ -188,13 +188,68 @@ app.get("/api/world/services", async (request, reply) => {
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+  const outbox = processMessageOutbox(session.character.id);
   return {
     provinceId: services.province_id,
     localityId: services.locality_id,
     electricityAvailable: Boolean(services.electricity_available),
     mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    networkQuality: getTelecomQualitySnapshot(character.province_id, character.locality_id),
+    pendingMessages: outbox,
     outageReason: services.outage_reason,
     updatedAt: services.updated_at
+  };
+});
+
+app.get("/api/world/telecom", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar las telecomunicaciones." });
+
+  refreshTravel(session.character.id);
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const { PROVINCES } = await import("./world-data.js");
+  const provinces = PROVINCES.map((province) => {
+    const observation = getProvinceTelecomObservation(province.id);
+    if (!observation) return {
+      provinceId: province.id, provinceName: province.name,
+      downloadMbps: null, uploadMbps: null, latencyMs: null, qualityScore: null, sampleCount: 0
+    };
+    return {
+      provinceId: province.id,
+      provinceName: province.name,
+      downloadMbps: observation.download_mbps,
+      uploadMbps: observation.upload_mbps,
+      latencyMs: observation.latency_ms,
+      qualityScore: calculateTelecomQualityScore({
+        provinceId: province.id,
+        downloadMbps: observation.download_mbps,
+        uploadMbps: observation.upload_mbps,
+        latencyMs: observation.latency_ms,
+        sampleCount: observation.sample_count
+      }),
+      sampleCount: observation.sample_count
+    };
+  });
+
+  const services = getLocalityInfrastructure(character.province_id, character.locality_id);
+  const currentProvince = PROVINCES.find((province) => province.id === character.province_id);
+  return {
+    current: {
+      provinceId: character.province_id,
+      provinceName: currentProvince?.name ?? character.province_id,
+      localityId: character.locality_id,
+      electricityAvailable: Boolean(services.electricity_available),
+      mobileNetworkAvailable: Boolean(services.mobile_network_available),
+      networkQuality: getTelecomQualitySnapshot(character.province_id, character.locality_id),
+      outageReason: services.outage_reason,
+      updatedAt: services.updated_at
+    },
+    provinces,
+    source: TELECOM_OBSERVATION_SOURCE,
+    publishedAt: now()
   };
 });
 
@@ -415,6 +470,13 @@ app.post<{ Body: {
   }
 
   if (current.mobile_network_available && !mobileNetworkAvailable) {
+    // Messages still in the radio send window return to the handset's outbox.
+    db.prepare(`UPDATE player_messages SET send_status = 'queued', send_after = NULL
+      WHERE sender_character_id IN (
+        SELECT id FROM characters WHERE province_id = ? AND locality_id = ?
+      ) AND send_status = 'sending'`)
+      .run(provinceId, localityId);
+
     db.prepare(`INSERT OR IGNORE INTO locality_service_incidents
       (id, province_id, locality_id, service_type, title, description, required_work, completed_work, status, created_at)
       VALUES (?, ?, ?, 'mobile_network', ?, ?, 3, 0, 'open', ?)`)
@@ -425,6 +487,9 @@ app.post<{ Body: {
     db.prepare("UPDATE locality_service_incidents SET status = 'resolved', resolved_at = ? WHERE province_id = ? AND locality_id = ? AND service_type = 'mobile_network' AND status = 'open'")
       .run(timestamp, provinceId, localityId);
     notifyLocalityCharacters(provinceId, localityId, "mobile_network", "restored", "", timestamp);
+    const localCharacters = db.prepare("SELECT id FROM characters WHERE province_id = ? AND locality_id = ?")
+      .all(provinceId, localityId) as { id: string }[];
+    for (const character of localCharacters) processMessageOutbox(character.id);
   }
 
   audit(null, "locality.infrastructure_changed", {
