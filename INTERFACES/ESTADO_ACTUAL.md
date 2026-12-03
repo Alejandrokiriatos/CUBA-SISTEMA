@@ -69,6 +69,8 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - El agua se simula por localidad con depósitos, fuente, demanda diaria, bombas y respaldo eléctrico.
 - Los barrios/repartos pueden tener válvula y condición de tubería propias. El estado del sector se calcula sobre la presión y cobertura del acueducto local.
 - Una válvula cerrada aísla solo ese sector; una tubería deteriorada reduce su presión sin inventar que el acueducto local completo está caído.
+- Administración puede registrar roturas de tuberías, fallos de válvulas, bombas y fuentes. Cada incidencia abre una orden para operarios de la Empresa de Acueductos.
+- La reparación consume recursos del almacén estatal y, al completarse, restaura la configuración previa y cierra la incidencia.
 - Las transiciones de presión y válvula quedan guardadas en SQLite y las consultas administrativas muestran los sectores configurados de cada localidad.
 - Los apagones detienen el bombeo principal; el respaldo puede mantener una producción parcial y la reserva se consume mientras la localidad demanda agua.
 - Las transiciones de presión y disponibilidad quedan registradas en SQLite y se consultan en `GET /api/world/water`.
@@ -81,7 +83,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** modelar tramos físicos de tuberías, bombas y depósitos secundarios por sector, averías localizadas y reparación laboral; registrar consumo detallado por aparato en cada vivienda; ampliar mantenimiento con catálogos de piezas y cuadrillas; añadir almacenamiento eléctrico compartido y respaldo doméstico; mejorar la cobertura por antena/barrio; e incorporar depósitos intermedios y planificación automática de cisternas. El desgaste de centrales, averías, reparación laboral, bombeo, contadores de agua y efectos del acueducto sobre las empresas públicas ya tienen una primera integración. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
+**Pendiente:** modelar tramos físicos de tuberías, bombas y depósitos secundarios por sector, ampliar los catálogos de averías y repuestos, y añadir cuadrillas/tiempos de reparación más detallados; registrar consumo detallado por aparato en cada vivienda; ampliar mantenimiento con catálogos de piezas y cuadrillas; añadir almacenamiento eléctrico compartido y respaldo doméstico; mejorar la cobertura por antena/barrio; e incorporar depósitos intermedios y planificación automática de cisternas. El desgaste de centrales, averías, reparación laboral, bombeo, contadores de agua y efectos del acueducto sobre las empresas públicas ya tienen una primera integración. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
