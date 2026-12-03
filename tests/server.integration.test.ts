@@ -2368,6 +2368,86 @@ test("two accounts share server-managed presence, travel and phone charging rule
       sector.sectorNeighborhood === "Cayo Hueso" && sector.valveOpen
   ));
 
+  // A localized pipe break creates a public aqueduct maintenance order. A
+  // worker from that utility repairs it using the same employment/shift system.
+  const waterRepairer = await register("aqueduct-repairer@example.test");
+  const waterRepairerId = waterRepairer.session.character.id;
+  db.prepare("UPDATE characters SET province_id = 'matanzas', locality_id = 'matanzas-ciudad' WHERE id = ?")
+    .run(waterRepairerId);
+  db.prepare(`INSERT INTO player_employments (character_id, company_id, job_id, status, hired_at)
+    VALUES (?, 'empresa-acueducto', 'operario-acueducto', 'active', ?)`)
+    .run(waterRepairerId, new Date().toISOString());
+  const waterRepairShiftId = "water-repair-shift-0001";
+  db.prepare(`INSERT INTO player_work_shifts
+    (id, character_id, company_id, job_id, started_at, status)
+    VALUES (?, ?, 'empresa-acueducto', 'operario-acueducto', ?, 'active')`)
+    .run(waterRepairShiftId, waterRepairerId, new Date(Date.now() - 120_000).toISOString());
+
+  const waterPipeFailure = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/failure",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      neighborhood: "Cayo Hueso",
+      failureType: "pipe_break",
+      severity: "major",
+      reason: "Rotura de tubería principal del reparto.",
+      requiredWork: 1,
+      fuelUnitsPerWork: 0,
+      sparePartsUnitsPerWork: 1
+    }
+  });
+  assert.equal(waterPipeFailure.statusCode, 201, waterPipeFailure.body);
+  assert.equal(waterPipeFailure.json().water.waterAvailable, false);
+  const secondOpenPipeFailure = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/failure",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      neighborhood: "Cayo Hueso",
+      failureType: "pipe_break",
+      severity: "major",
+      reason: "Segundo reporte de la misma rotura.",
+      requiredWork: 1,
+      fuelUnitsPerWork: 0,
+      sparePartsUnitsPerWork: 1
+    }
+  });
+  assert.equal(secondOpenPipeFailure.statusCode, 409);
+
+  const waterRepairTasks = await request("GET", "/api/jobs/tasks", waterRepairer.cookie);
+  assert.equal(waterRepairTasks.statusCode, 200, waterRepairTasks.body);
+  const waterRepairOrder = waterRepairTasks.json().maintenanceOrders.find(
+    (order: { id: string }) => order.id === waterPipeFailure.json().orderId
+  );
+  assert.ok(waterRepairOrder);
+  assert.equal(waterRepairOrder.companyId, "empresa-acueducto");
+  assert.equal(waterRepairOrder.jobId, "operario-acueducto");
+  assert.equal(waterRepairOrder.waterIncidentId, waterPipeFailure.json().incidentId);
+  assert.equal(waterRepairOrder.canContribute, true);
+
+  const repairWaterPipe = await request(
+    "POST",
+    "/api/jobs/maintenance-orders/" + waterPipeFailure.json().orderId + "/work",
+    waterRepairer.cookie
+  );
+  assert.equal(repairWaterPipe.statusCode, 200, repairWaterPipe.body);
+  assert.equal(repairWaterPipe.json().completed, true);
+  assert.equal(repairWaterPipe.json().waterRestored, true);
+  assert.equal(repairWaterPipe.json().waterNeighborhood, "Cayo Hueso");
+  const waterAfterPipeRepair = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(waterAfterPipeRepair.json().network.waterAvailable, true);
+  assert.equal(waterAfterPipeRepair.json().network.status, "stable");
+  assert.equal(waterAfterPipeRepair.json().network.pipeConditionPercent, 100);
+  assert.equal(waterAfterPipeRepair.json().network.valveOpen, true);
+  const resolvedWaterIncident = db.prepare("SELECT status FROM locality_water_incidents WHERE id = ?")
+    .get(waterPipeFailure.json().incidentId) as { status: string };
+  assert.equal(resolvedWaterIncident.status, "resolved");
+
   const housingWaterBeforeFailure = await request("GET", "/api/housing", generatorTechnician.cookie);
   assert.equal(housingWaterBeforeFailure.statusCode, 200, housingWaterBeforeFailure.body);
   assert.equal(housingWaterBeforeFailure.json().services.water.connected, true);
