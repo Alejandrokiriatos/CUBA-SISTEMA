@@ -11,6 +11,9 @@ let inventoryLoaded = false;
 let jobState = null;
 let jobTaskState = null;
 let selectedContactId = null;
+let pendingChatMessage = null;
+let telecomState = null;
+let currentNetworkQuality = null;
 let lastPresenceData = null;
 let marketData = null;
 let marketWallet = null;
@@ -186,7 +189,7 @@ $("#notifications-read-all")?.addEventListener("click", async () => {
 });
 
 function setScreen(name) {
-  const available = ["home", "phone", "map", "transport", "jobs", "chat", "market", "businesses", "inventory", "profile", "more", "notifications"];
+  const available = ["home", "phone", "map", "transport", "jobs", "chat", "market", "businesses", "inventory", "profile", "more", "services", "notifications"];
   if (!available.includes(name)) return;
   $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
 $$(".nav-button[data-screen]").forEach((button) => {
@@ -196,6 +199,7 @@ $$(".nav-button[data-screen]").forEach((button) => {
     else button.removeAttribute("aria-current");
   });
   if (name === "transport") loadFleetPanel();
+  if (name === "services") loadTelecom();
   if (name === "chat") loadContacts();
   if (name === "notifications") loadNotifications();
   if (name === "market") loadMarket();
@@ -288,19 +292,25 @@ async function loadServices() {
     const services = await api("/api/world/services");
     const electricity = Boolean(services.electricityAvailable);
     mobileNetworkAvailable = Boolean(services.mobileNetworkAvailable);
+    currentNetworkQuality = services.networkQuality || null;
 
     $("#home-electricity").textContent = electricity ? "Disponible" : "Apagón";
     $("#home-electricity-note").textContent = electricity
       ? "Suministro activo en esta localidad"
       : (services.outageReason || "Interrupción del suministro");
-    $("#home-network").textContent = mobileNetworkAvailable ? "Disponible" : "Interrumpida";
-    $("#home-network-note").textContent = mobileNetworkAvailable
-      ? "Red móvil operativa"
-      : (services.outageReason || "Sin conexión móvil en esta localidad");
+    $("#home-network").textContent = !mobileNetworkAvailable
+      ? "Sin señal"
+      : currentNetworkQuality?.status || "Disponible";
+    $("#home-network-note").textContent = !mobileNetworkAvailable
+      ? (services.outageReason || "Sin conexión móvil en esta localidad")
+      : currentNetworkQuality?.downloadMbps !== null && currentNetworkQuality?.downloadMbps !== undefined
+        ? "Descarga observada " + Number(currentNetworkQuality.downloadMbps).toFixed(1) + " Mbps · latencia " + currentNetworkQuality.latencyMs + " ms"
+        : "Mediciones provinciales no disponibles";
     updatePhoneSignal();
     return services;
   } catch (error) {
     mobileNetworkAvailable = null;
+    currentNetworkQuality = null;
     $("#home-electricity").textContent = "Sin datos";
     $("#home-network").textContent = "Sin datos";
     $("#home-electricity-note").textContent = error.message;
@@ -309,6 +319,84 @@ async function loadServices() {
     return null;
   }
 }
+
+function telecomQualityLabel(score) {
+  if (score === null || score === undefined) return "Sin mediciones";
+  return score < 30 ? "Muy lenta" : score < 55 ? "Lenta" : score < 75 ? "Regular" : "Estable";
+}
+
+async function loadTelecom() {
+  const list = $("#telecom-province-list");
+  if (!list) return;
+  $("#telecom-feedback").textContent = "";
+  try {
+    const data = await api("/api/world/telecom");
+    telecomState = data;
+    const current = data.current;
+    $("#telecom-current-location").textContent =
+      current.localityId + " · " + current.provinceName;
+    $("#telecom-electricity-state").textContent = current.electricityAvailable ? "Disponible" : "Apagón";
+    $("#telecom-electricity-note").textContent = current.electricityAvailable
+      ? "Suministro local activo"
+      : (current.outageReason || "El suministro eléctrico está interrumpido");
+    const quality = current.networkQuality || {};
+    $("#telecom-network-state").textContent = current.mobileNetworkAvailable
+      ? (quality.status || "Disponible")
+      : "Sin señal";
+    $("#telecom-network-note").textContent = quality.qualityScore === null || quality.qualityScore === undefined
+      ? "No hay mediciones provinciales"
+      : "Índice de calibración " + quality.qualityScore + "/100 · no es un porcentaje de cobertura";
+    $("#telecom-download").textContent = quality.downloadMbps === null || quality.downloadMbps === undefined
+      ? "—" : Number(quality.downloadMbps).toFixed(1) + " Mbps";
+    $("#telecom-latency").textContent = quality.latencyMs === null || quality.latencyMs === undefined
+      ? "—" : quality.latencyMs + " ms";
+    $("#telecom-current-source").textContent = quality.source
+      ? quality.source + " · " + quality.sampleCount + " pruebas · ventana " + quality.measurementWindowHours
+        + " h. " + quality.measurementTimeNote
+      : "La fuente de medición aún no tiene datos para esta provincia.";
+
+    list.replaceChildren();
+    for (const province of data.provinces || []) {
+      const card = document.createElement("article");
+      card.className = "telecom-province-card" + (province.provinceId === current.provinceId ? " is-current" : "");
+      const top = document.createElement("div");
+      top.className = "telecom-province-top";
+      const name = document.createElement("strong");
+      name.textContent = province.provinceName;
+      const speed = document.createElement("b");
+      speed.textContent = province.downloadMbps === null ? "Sin datos" : Number(province.downloadMbps).toFixed(1) + " Mbps";
+      top.append(name, speed);
+      const detail = document.createElement("small");
+      detail.textContent = province.downloadMbps === null
+        ? "No hay observaciones cargadas"
+        : "Subida " + Number(province.uploadMbps).toFixed(1) + " Mbps · "
+          + "Latencia " + province.latencyMs + " ms · " + province.sampleCount + " pruebas";
+      const bar = document.createElement("div");
+      bar.className = "telecom-quality-track";
+      const fill = document.createElement("span");
+      fill.style.width = Math.max(0, Math.min(100, Number(province.qualityScore || 0))) + "%";
+      bar.append(fill);
+      const label = document.createElement("small");
+      label.className = "telecom-quality-label";
+      label.textContent = telecomQualityLabel(province.qualityScore)
+        + (province.provinceId === current.provinceId ? " · Tu provincia" : "");
+      card.append(top, detail, bar, label);
+      list.append(card);
+    }
+    $("#telecom-province-count").textContent = (data.provinces || []).length + " territorios";
+    return data;
+  } catch (error) {
+    list.replaceChildren();
+    const failed = document.createElement("p");
+    failed.className = "presence-empty";
+    failed.textContent = error.message || "No se pudo consultar el estado de Internet.";
+    list.append(failed);
+    $("#telecom-feedback").textContent = failed.textContent;
+    return null;
+  }
+}
+
+$("#refresh-telecom")?.addEventListener("click", loadTelecom);
 
 function formatWorldEventDate(value) {
   const date = new Date(value);
@@ -913,6 +1001,13 @@ async function loadConversation() {
   if (!selectedContactId || $("#screen-chat").classList.contains("hidden")) return;
   try {
     const data = await api("/api/messages/" + encodeURIComponent(selectedContactId));
+    if (data.network) {
+      const connection = data.network.available
+        ? "Tu Internet: " + data.network.status + " · " + Number(data.network.downloadMbps || 0).toFixed(1) + " Mbps"
+        : "Tu Internet está sin señal; los mensajes quedan en cola.";
+      $("#chat-contact-status").textContent = connection;
+      $("#chat-contact-status").title = data.network.latencyMs ? "Latencia observada " + data.network.latencyMs + " ms" : connection;
+    }
     const area = $("#chat-messages");
     const previousScrollTop = area.scrollTop;
     const wasNearBottom = area.scrollHeight - area.scrollTop - area.clientHeight < 60;
@@ -934,9 +1029,15 @@ async function loadConversation() {
         const time = Number.isNaN(sentDate.getTime())
           ? ""
           : sentDate.toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-        const state = message.outgoing
-          ? (message.readAt ? "Leído" : message.deliveredAt ? "Entregado" : "Enviado")
-          : "Recibido";
+        const state = !message.outgoing
+          ? "Recibido"
+          : message.readAt ? "✓✓ Leído"
+            : message.deliveredAt ? "✓✓ Entregado"
+              : message.sendStatus === "queued" ? "◷ En cola · sin señal"
+                : message.sendStatus === "sending"
+                  ? "◌ Enviando" + (message.remainingMs > 0 ? " · " + Math.ceil(message.remainingMs / 1000) + " s" : "…")
+                  : "✓ Enviado";
+        meta.className = "message-meta " + (message.sendStatus || "sent");
         meta.textContent = time + (time ? " · " : "") + state;
         bubble.append(body, meta);
         area.append(bubble);
@@ -1011,19 +1112,40 @@ $("#chat-form").addEventListener("submit", async (event) => {
   const input = $("#chat-input");
   const button = $("#chat-send");
   const text = input.value.trim();
-  if (!selectedContactId || !text) return;
+  const recipientId = selectedContactId;
+  if (!recipientId || !text) return;
+
+  const pendingIdentity = recipientId + ":" + text;
+  if (!pendingChatMessage || pendingChatMessage.identity !== pendingIdentity) {
+    pendingChatMessage = {
+      identity: pendingIdentity,
+      clientMessageId: crypto.randomUUID?.()
+        || ("chat-" + Date.now() + "-" + Math.random().toString(36).slice(2))
+    };
+  }
 
   button.disabled = true;
   $("#chat-feedback").textContent = "";
   try {
-    await api("/api/messages", {
+    const result = await api("/api/messages", {
       method: "POST",
-      body: JSON.stringify({ recipientId: selectedContactId, text })
+      body: JSON.stringify({
+        recipientId,
+        text,
+        clientMessageId: pendingChatMessage.clientMessageId
+      })
     });
+    pendingChatMessage = null;
     input.value = "";
     await loadConversation();
+    if (result.message?.status === "queued") {
+      $("#chat-feedback").textContent = "Sin señal. El mensaje quedó guardado y se enviará cuando regrese la conexión.";
+    } else if (result.message?.status === "sending") {
+      $("#chat-feedback").textContent = "Enviando por la red móvil...";
+    }
   } catch (error) {
-    $("#chat-feedback").textContent = error.message;
+    $("#chat-feedback").textContent = error.message || "El mensaje no pudo confirmarse. Se conservará el intento para evitar duplicarlo.";
+    if (!(error instanceof TypeError)) pendingChatMessage = null;
   } finally {
     button.disabled = false;
   }
@@ -3784,6 +3906,7 @@ setInterval(() => {
   if (!gamePanel.classList.contains("hidden")) {
     loadPhone();
     loadTravel();
+    loadServices();
     checkServer();
     if (!$("#screen-inventory").classList.contains("hidden")) {
       loadInventory();
