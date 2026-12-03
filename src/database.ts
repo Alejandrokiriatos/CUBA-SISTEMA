@@ -139,6 +139,23 @@ db.exec(`
 `);
 
 
+// Friend connections for the in-game text-only social network MiBarrio.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS player_social_friendships (
+    requester_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    target_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','accepted','declined')),
+    created_at TEXT NOT NULL,
+    responded_at TEXT,
+    PRIMARY KEY (requester_character_id, target_character_id),
+    CHECK (requester_character_id <> target_character_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_social_friendships_inbox
+    ON player_social_friendships(target_character_id, status, created_at);
+  CREATE INDEX IF NOT EXISTS idx_social_friendships_outbox
+    ON player_social_friendships(requester_character_id, status, created_at);
+`);
+
 // Privacy, anti-abuse and moderation foundations for player-to-player communication.
 db.exec(`
   CREATE TABLE IF NOT EXISTS player_blocks (
