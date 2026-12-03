@@ -78,7 +78,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** depósitos intermedios, planificación automática de flota y rutas de retorno; contratos de mantenimiento preventivo, catálogo de piezas específicas y cuadrillas; almacenamiento compartido; respaldo doméstico; medición por contador; mapa de cobertura por antena/barrio; y efectos detallados sobre agua, refrigeración y transporte. El desgaste técnico automático, las averías y las reparaciones laborales ya tienen una primera integración. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
+**Pendiente:** segmentar el acueducto por barrios/repartos, sectores de presión, tuberías, válvulas, depósitos y averías localizadas; registrar consumo detallado por aparato en cada vivienda; ampliar mantenimiento con catálogos de piezas y cuadrillas; añadir almacenamiento eléctrico compartido y respaldo doméstico; mejorar la cobertura por antena/barrio; e incorporar depósitos intermedios y planificación automática de cisternas. El desgaste de centrales, averías, reparación laboral, bombeo, contadores de agua y efectos del acueducto sobre las empresas públicas ya tienen una primera integración. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
