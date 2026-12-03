@@ -1442,6 +1442,102 @@ app.post<{ Body: {
 
 app.post<{ Body: {
   provinceId?: string;
+  localityId?: string;
+  unitCode?: string;
+  failureType?: string;
+  severity?: string;
+  reason?: string;
+  conditionLossPercent?: number;
+  requiredWork?: number;
+  fuelUnitsPerWork?: number;
+  sparePartsUnitsPerWork?: number;
+} }>("/api/admin/power-grid/generation-unit/failure", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de averías de centrales no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const unitCode = String(request.body?.unitCode ?? "").trim().toUpperCase();
+  const failureType = String(request.body?.failureType ?? "mechanical");
+  const severity = String(request.body?.severity ?? "major");
+  const reason = String(request.body?.reason ?? "").trim().slice(0, 240);
+  const severityDefaults = severity === "critical"
+    ? { loss: 45, work: 8, priority: "emergency" }
+    : severity === "major"
+      ? { loss: 25, work: 5, priority: "high" }
+      : { loss: 10, work: 2, priority: "normal" };
+  const conditionLossPercent = request.body?.conditionLossPercent ?? severityDefaults.loss;
+  const requiredWork = request.body?.requiredWork ?? severityDefaults.work;
+  const fuelUnitsPerWork = request.body?.fuelUnitsPerWork ?? 4;
+  const sparePartsUnitsPerWork = request.body?.sparePartsUnitsPerWork ?? 2;
+  const { findLocality } = await import("./world-data.js");
+
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad de la avería no existe." });
+  if (!/^[A-Z0-9-]{2,24}$/.test(unitCode))
+    return reply.code(400).send({ error: "El código de la unidad generadora no es válido." });
+  if (!["manual", "overheat", "fuel_system", "mechanical", "electrical"].includes(failureType))
+    return reply.code(400).send({ error: "El tipo de avería no es válido." });
+  if (!["minor", "major", "critical"].includes(severity))
+    return reply.code(400).send({ error: "La severidad de la avería no es válida." });
+  if (reason.length < 8)
+    return reply.code(400).send({ error: "Describe brevemente qué avería sufrió la central." });
+  if (!Number.isFinite(conditionLossPercent) || Number(conditionLossPercent) < 0
+    || Number(conditionLossPercent) > 100)
+    return reply.code(400).send({ error: "La pérdida de condición debe estar entre 0 y 100." });
+  if (!Number.isSafeInteger(requiredWork) || Number(requiredWork) < 1 || Number(requiredWork) > 100
+    || !Number.isSafeInteger(fuelUnitsPerWork) || Number(fuelUnitsPerWork) < 0 || Number(fuelUnitsPerWork) > 1000
+    || !Number.isSafeInteger(sparePartsUnitsPerWork) || Number(sparePartsUnitsPerWork) < 0 || Number(sparePartsUnitsPerWork) > 100)
+    return reply.code(400).send({ error: "Los puntos de reparación o los materiales requeridos no son válidos." });
+
+  settlePowerGenerationFuel(provinceId);
+  const unit = db.prepare(`SELECT id, status FROM power_generation_units
+    WHERE province_id = ? AND unit_code = ?`)
+    .get(provinceId, unitCode) as { id: string; status: string } | undefined;
+  if (!unit) return reply.code(404).send({ error: "No existe esa unidad generadora." });
+  const activeIncident = db.prepare(`SELECT id FROM power_generation_incidents
+    WHERE generator_unit_id = ? AND status = 'open'`)
+    .get(unit.id) as { id: string } | undefined;
+  if (activeIncident)
+    return reply.code(409).send({ error: "La unidad ya tiene una avería pendiente de reparación.", incidentId: activeIncident.id });
+
+  const failure = db.transaction(() => createPowerGenerationIncident({
+    generatorUnitId: unit.id,
+    provinceId,
+    localityId,
+    failureType: failureType as PowerGenerationFailureInput["failureType"],
+    severity: severity as PowerGenerationFailureInput["severity"],
+    reason,
+    conditionLossPercent: Number(conditionLossPercent),
+    requiredWork: Number(requiredWork),
+    fuelUnitsPerWork: Number(fuelUnitsPerWork),
+    sparePartsUnitsPerWork: Number(sparePartsUnitsPerWork)
+  }))();
+  const circuits = db.prepare("SELECT locality_id FROM locality_power_circuits WHERE province_id = ?")
+    .all(provinceId) as { locality_id: string }[];
+  const affectedCircuits = circuits.map((circuit) =>
+    syncLocalityPowerState(provinceId, circuit.locality_id)
+  );
+  audit(null, "power_grid.generator_failure_reported", {
+    unitCode, provinceId, localityId, failureType, severity, incidentId: failure.incidentId
+  });
+  return reply.code(201).send({
+    ok: true,
+    incidentId: failure.incidentId,
+    orderId: failure.orderId,
+    unitCode, provinceId, localityId, failureType, severity,
+    conditionBefore: failure.conditionBefore,
+    conditionAfter: failure.conditionAfter,
+    status: failure.status,
+    affectedCircuits: affectedCircuits.length,
+    createdAt: now()
+  });
+});
+
+app.post<{ Body: {
+  provinceId?: string;
   unitCode?: string;
   localityId?: string;
   tankCapacityLiters?: number;
