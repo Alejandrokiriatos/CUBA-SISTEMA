@@ -701,6 +701,23 @@ function powerAdminHeaders() {
   return { "x-world-admin-token": adminPowerToken };
 }
 
+function loadPowerAdminResourceControls() {
+  if (!powerAdminState) return;
+  const localityId = $("#power-admin-circuit-locality").value;
+  const companyId = $("#power-admin-resource-company").value;
+  const circuit = (powerAdminState.circuits || []).find((entry) => entry.localityId === localityId);
+  const company = circuit?.publicEnterprises?.find((entry) => entry.id === companyId);
+  const resources = company?.resources || {};
+  $("#power-admin-resource-staffing").value = resources.staffingCoveragePercent ?? 100;
+  $("#power-admin-resource-fuel").value = resources.fuelReservePercent ?? 100;
+  $("#power-admin-resource-spares").value = resources.sparePartsPercent ?? 100;
+  $("#power-admin-resource-equipment").value = resources.equipmentConditionPercent ?? 100;
+  $("#power-admin-resource-notes").value = resources.notes || "";
+  $("#power-admin-resource-feedback").textContent = company
+    ? "Recursos de " + company.name + " · " + (circuit.localityName || localityId)
+    : "Configura primero un circuito para esta localidad.";
+}
+
 async function loadPowerAdminState() {
   if (!adminPowerToken) return null;
   const provinceId = $("#power-admin-province").value;
