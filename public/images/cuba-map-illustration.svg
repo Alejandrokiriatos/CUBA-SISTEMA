@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 650" role="img" aria-labelledby="t d">
+<title id="t">Mapa ilustrado de Cuba</title><desc id="d">Mapa de estilo videojuego del archipiélago cubano, con relieve, carreteras y zonas verdes.</desc>
+<defs>
+ <linearGradient id="water" x2="0" y2="1"><stop stop-color="#7dc5be"/><stop offset="1" stop-color="#3d918e"/></linearGradient>
+ <linearGradient id="land" x2="0" y2="1"><stop stop-color="#d5c98d"/><stop offset=".45" stop-color="#c1bb79"/><stop offset="1" stop-color="#91a96d"/></linearGradient>
+ <pattern id="waves" width="90" height="54" patternUnits="userSpaceOnUse"><path d="M0 24q22-12 45 0t45 0" fill="none" stroke="#d6f1dc" stroke-width="2" opacity=".35"/><circle cx="14" cy="9" r="2" fill="#e8f4dc" opacity=".4"/></pattern>
+ <pattern id="field" width="45" height="35" patternUnits="userSpaceOnUse"><path d="M0 30 45 5" stroke="#718f61" stroke-width="3" opacity=".22"/></pattern>
+ <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="10" stdDeviation="10" flood-color="#174d4b" flood-opacity=".28"/></filter>
+</defs>
+<rect width="1200" height="650" rx="28" fill="url(#water)"/><rect width="1200" height="650" rx="28" fill="url(#waves)"/>
+<!-- Cuba main island silhouette -->
+<path d="M54 335 C84 304 120 284 174 278 C228 270 264 280 311 293 C354 305 389 304 432 316 C480 329 515 330 560 333 C612 337 646 350 691 355 C744 362 784 375 831 388 C878 400 924 408 966 423 C1004 437 1032 455 1055 475 C1030 481 1008 472 982 466 C946 457 918 447 879 440 C830 431 788 418 742 413 C695 408 655 401 614 393 C569 385 530 379 488 370 C442 360 399 349 358 340 C316 330 281 323 239 320 C198 317 164 323 130 340 C100 355 77 363 54 335Z" fill="url(#land)" stroke="#f5e6b5" stroke-width="8" filter="url(#shadow)"/>
+<path d="M54 335 C84 304 120 284 174 278 C228 270 264 280 311 293 C354 305 389 304 432 316 C480 329 515 330 560 333 C612 337 646 350 691 355 C744 362 784 375 831 388 C878 400 924 408 966 423 C1004 437 1032 455 1055 475 C1030 481 1008 472 982 466 C946 457 918 447 879 440 C830 431 788 418 742 413 C695 408 655 401 614 393 C569 385 530 379 488 370 C442 360 399 349 358 340 C316 330 281 323 239 320 C198 317 164 323 130 340 C100 355 77 363 54 335Z" fill="url(#field)" opacity=".8"/>
+<!-- mountains / vegetation -->
+<g fill="#789766" opacity=".78"><path d="M162 295q26-45 54 2q30-52 60 2q31-38 58 4l-18 17-149-8Z"/><path d="M510 340q24-49 47-3q30-56 59 6q28-34 51 9l-20 18-134-17Z"/><path d="M795 388q30-57 60-7q33-45 61 14l-25 19-93-18Z"/></g>
+<!-- road route -->
+<path d="M103 329 C180 294 239 306 313 318 S445 341 520 350 S650 372 731 385 S880 420 1020 461" fill="none" stroke="#fff1cd" stroke-width="13" stroke-linecap="round" opacity=".95"/>
+<path d="M103 329 C180 294 239 306 313 318 S445 341 520 350 S650 372 731 385 S880 420 1020 461" fill="none" stroke="#b76d4b" stroke-width="5" stroke-dasharray="17 14" stroke-linecap="round"/>
+<!-- smaller archipelago -->
+<path d="M300 480q28-26 60-10l20 18-35 16-44-5Z" fill="#b7ba7c" stroke="#eee1b2" stroke-width="5"/>
+<path d="M460 500q22-18 47-5l18 13-27 12-36-5Z" fill="#b7ba7c" stroke="#eee1b2" stroke-width="4"/>
+<path d="M820 530q28-20 60-4l22 16-45 14-37-12Z" fill="#b7ba7c" stroke="#eee1b2" stroke-width="4"/>
+<!-- island of youth -->
+<path d="M193 472q21-24 50-17l24 22-18 43-38 13-28-25Z" fill="#a8b879" stroke="#eee1b2" stroke-width="6" filter="url(#shadow)"/>
+<path d="M205 484q25 4 47 29" fill="none" stroke="#e7d796" stroke-width="5"/>
+<!-- compass + map labels -->
+<g font-family="system-ui,sans-serif" font-weight="800" fill="#eff9e4"><text x="1092" y="82" font-size="17" letter-spacing="3">N</text><path d="M1100 96l-15 47 15-10 15 10Z" fill="#fff2cb"/><text x="72" y="92" font-size="18" letter-spacing="3">ARCHIPIÉLAGO CUBANO</text><text x="72" y="119" font-size="12" letter-spacing="2" opacity=".8">CARTA DE EXPLORACIÓN · C:S</text></g>
+<!-- little clouds and birds -->
+<g fill="#eff8e7" opacity=".7"><path d="M390 140q4-18 24-18 14 0 21 12 21-4 26 14H386q-14-2-10-14 3-10 14-10Z"/><path d="M800 180q5-17 22-17 14 0 20 12 20-4 24 13H796q-13-2-9-13 3-10 13-10Z"/></g>
+</svg>
