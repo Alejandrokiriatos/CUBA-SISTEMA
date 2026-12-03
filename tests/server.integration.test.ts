@@ -1723,6 +1723,22 @@ test("two accounts share server-managed presence, travel and phone charging rule
     .get() as { electricity_available: number };
   assert.equal(matanzasPowerState.electricity_available, 1);
 
+  const unauthorizedPowerGridState = await app.inject({
+    method: "GET",
+    url: "/api/admin/power-grid/state?provinceId=matanzas",
+    headers: { "x-world-admin-token": "invalid-power-token" }
+  });
+  assert.equal(unauthorizedPowerGridState.statusCode, 401);
+
+  const authorizedPowerGridState = await app.inject({
+    method: "GET",
+    url: "/api/admin/power-grid/state?provinceId=matanzas",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  assert.equal(authorizedPowerGridState.statusCode, 200, authorizedPowerGridState.body);
+  assert.equal(authorizedPowerGridState.json().circuits[0].circuitCode, "MTZ-01");
+  assert.equal(authorizedPowerGridState.json().generationUnits[0].code, "MTZ-G1");
+
   const enableMatanzasRotation = await app.inject({
     method: "POST",
     url: "/api/admin/power-grid/province",
