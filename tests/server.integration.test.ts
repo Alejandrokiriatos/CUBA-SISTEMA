@@ -2296,6 +2296,66 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(reconnectedHouseholdWater.json().residenceConnected, true);
   assert.equal(reconnectedHouseholdWater.json().waterAvailable, true);
 
+  const publicOperationsWithWater = await request(
+    "GET", "/api/world/public-enterprises", generatorTechnician.cookie
+  );
+  const commerceWithWater = publicOperationsWithWater.json().companies.find(
+    (company: { id: string }) => company.id === "comercio-abastecimiento"
+  );
+  const waterOutageConfiguration = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/locality",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      sourceName: "Acueducto sin bombeo",
+      sourceCapacityM3PerDay: 0,
+      dailyDemandM3: 100,
+      storageCapacityM3: 50,
+      initialStoredVolumeM3: 0,
+      pumpPowerKw: 0,
+      backupPowerKw: 0,
+      energyKwhPerM3: 2,
+      networkConditionPercent: 100
+    }
+  });
+  assert.equal(waterOutageConfiguration.statusCode, 200, waterOutageConfiguration.body);
+  const waterOutageState = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(waterOutageState.json().waterAvailable, false);
+  const publicOperationsWithoutWater = await request(
+    "GET", "/api/world/public-enterprises", generatorTechnician.cookie
+  );
+  const commerceWithoutWater = publicOperationsWithoutWater.json().companies.find(
+    (company: { id: string }) => company.id === "comercio-abastecimiento"
+  );
+  assert.ok(commerceWithoutWater.operation.operatingPercent < commerceWithWater.operation.operatingPercent);
+  assert.ok(commerceWithoutWater.operation.activeRestrictions.some(
+    (restriction: string) => /Sin suministro de agua/.test(restriction)
+  ));
+
+  const restoreMatanzasWater = await app.inject({
+    method: "POST",
+    url: "/api/admin/water/locality",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      sourceName: "Acueducto de prueba",
+      sourceCapacityM3PerDay: 200,
+      dailyDemandM3: 100,
+      storageCapacityM3: 50,
+      initialStoredVolumeM3: 20,
+      pumpPowerKw: 20,
+      backupPowerKw: 0,
+      energyKwhPerM3: 2,
+      networkConditionPercent: 100
+    }
+  });
+  assert.equal(restoreMatanzasWater.statusCode, 200, restoreMatanzasWater.body);
+  const waterRestoredBeforeFailure = await request("GET", "/api/world/water", generatorTechnician.cookie);
+  assert.equal(waterRestoredBeforeFailure.json().waterAvailable, true);
+
   const generatorFailure = await app.inject({
     method: "POST",
     url: "/api/admin/power-grid/generation-unit/failure",
