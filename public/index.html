@@ -856,6 +856,7 @@
           <div class="more-section-title"><div><p class="eyebrow">VIDA DIARIA</p><h3>Ciudad y comunidad</h3></div></div>
           <div class="more-grid">
             <button class="more-tile tile-notifications" type="button" data-open-screen="notifications"><span>🔔</span><strong>Avisos del país <span class="more-notification-badge hidden" id="more-notification-badge">0</span></strong><small>Apagones y servicios</small><b>↗</b></button>
+            <button class="more-tile tile-network" type="button" data-open-screen="services"><span>⚡</span><strong>Servicios públicos</strong><small>Electricidad e Internet provincial</small><b>↗</b></button>
             <button class="more-tile tile-chat" type="button" data-open-screen="chat"><span>💬</span><strong>TropiChat</strong><small>Mensajes y contactos</small><b>↗</b></button>
             <button class="more-tile tile-market" type="button" data-open-screen="market"><span>🛒</span><strong>Mercado</strong><small>Tiendas de tu localidad</small><b>↗</b></button>
             <button class="more-tile tile-jobs" type="button" data-open-screen="jobs"><span>🧰</span><strong>Empleo</strong><small>Trabajos y turnos</small><b>↗</b></button>
@@ -865,6 +866,35 @@
           </div>
           <div class="more-section-title"><div><p class="eyebrow">CUENTA</p><h3>Tu ciudadano</h3></div></div>
           <button class="more-profile-card" type="button" data-open-screen="profile"><span>👤</span><span><strong>Mi perfil</strong><small>Identidad y sesión</small></span><b>→</b></button>
+        </section>
+
+        <section class="game-screen hidden" id="screen-services">
+          <div class="section-heading screen-title">
+            <div><p class="eyebrow">INFRAESTRUCTURA COMPARTIDA · ETAPA 4</p><h2>Servicios del país</h2><p class="muted">Consulta la electricidad local y las mediciones provinciales de la red móvil.</p></div>
+            <span class="stage-tag">REDES PÚBLICAS</span>
+          </div>
+          <section class="telecom-current-panel">
+            <div class="telecom-current-heading">
+              <div><p class="eyebrow">TU LOCALIDAD</p><h3 id="telecom-current-location">Consultando ubicación...</h3></div>
+              <button class="chat-refresh" id="refresh-telecom" type="button" aria-label="Actualizar servicios">↻</button>
+            </div>
+            <div class="telecom-current-grid">
+              <article class="telecom-metric-card"><span>⚡ Electricidad</span><strong id="telecom-electricity-state">Consultando...</strong><small id="telecom-electricity-note">Estado del suministro local</small></article>
+              <article class="telecom-metric-card"><span>📡 Calidad de Internet</span><strong id="telecom-network-state">Consultando...</strong><small id="telecom-network-note">Calibración provincial</small></article>
+              <article class="telecom-metric-card"><span>⬇ Descarga observada</span><strong id="telecom-download">—</strong><small>Mbps · muestra agregada</small></article>
+              <article class="telecom-metric-card"><span>◷ Latencia observada</span><strong id="telecom-latency">—</strong><small>Milisegundos · ping</small></article>
+            </div>
+            <p class="telecom-source-note" id="telecom-current-source">Cargando procedencia de las mediciones...</p>
+          </section>
+          <div class="section-heading">
+            <div><p class="eyebrow">COMPARACIÓN TERRITORIAL</p><h3>Internet por provincia</h3><p class="muted">Velocidades y latencias observadas en pruebas agregadas de usuarios.</p></div>
+            <span class="muted" id="telecom-province-count">16 territorios</span>
+          </div>
+          <div class="telecom-province-list" id="telecom-province-list">
+            <p class="presence-empty">Consultando mediciones provinciales...</p>
+          </div>
+          <p class="system-note"><span class="note-dot"></span> Las velocidades son una referencia observada de una ventana móvil de siete días, no una garantía de velocidad actual en cada barrio. La electricidad y los cortes locales del juego se gestionan por separado en el servidor.</p>
+          <p class="feedback" id="telecom-feedback" role="status" aria-live="polite"></p>
         </section>
 
         <section class="game-screen hidden" id="screen-notifications">
