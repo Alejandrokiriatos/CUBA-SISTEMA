@@ -335,9 +335,11 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Los modos disponibles son manual, rotativo y despacho por disponibilidad de generación.
 - Una unidad generadora calcula su aportación con capacidad, disponibilidad, combustible y condición.
 - En despacho administrado, el servidor distribuye generación simulada por prioridad de circuito y toma en cuenta respaldo local.
+- En modo rotativo, el horario define cuándo puede energizarse el circuito, pero el tramo activo sigue limitado por generación disponible, demanda y respaldo; el corte programado no convierte una red sin generación en suministro disponible.
 - Los horarios rotativos se evalúan en servidor cada 30 segundos, incluso sin jugadores conectados, y también al iniciar actividad o consultar servicios.
 - Los cambios de suministro actualizan infraestructura local, paran cargadores, notifican ciudadanos, abren o resuelven incidencias y recalculan las empresas públicas.
 - Existe una pantalla de estado de circuito y un bloque administrativo para configurar provincias, circuitos y unidades generadoras, protegido por `WORLD_ADMIN_TOKEN`.
+- La consulta administrativa muestra disponibilidad calculada, porcentaje de suministro, siguiente cambio de rotación y capacidad operativa de las cuatro empresas públicas en cada localidad configurada.
 
 ### Datos publicados de electricidad
 - Se conserva un histórico nacional de partes de la Unión Eléctrica con MW disponibles, demanda máxima, déficit y afectación prevista.
@@ -349,8 +351,9 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 
 ### Internet y mensajería
 - Las velocidades de referencia provinciales usan observaciones agregadas de siete días, con número de pruebas, descarga, subida y latencia.
-- La tabla provincial se refresca desde la página de Cuba Internet Monitor/CubaPK cada seis horas; el índice nacional se consulta cada cinco minutos. La hora de importación se guarda separada de la ventana de medición y no se presenta como hora exacta de las pruebas.
-- El servidor vuelve a consultar la página provincial de Cuba Internet Monitor/CubaPK cada seis horas, interpreta las 16 provincias y actualiza las mediciones guardadas. Requiere al menos 12 filas válidas y solo actualiza provincias que coinciden con el catálogo; una descarga fallida o una página incompleta conserva los últimos datos válidos.
+- El servidor actualiza desde la página de Cuba Internet Monitor/CubaPK el ranking provincial cada seis horas. Requiere al menos 12 filas válidas de las 16 provincias del juego y solo actualiza los registros que coinciden con el catálogo; si falla la descarga o cambia la página, conserva los últimos datos válidos.
+- El índice nacional se consulta cada cinco minutos y su último valor válido se guarda en SQLite, por lo que se recupera tras reiniciar el servidor.
+- La hora de importación se guarda separada de la ventana móvil de 168 horas; la fuente no publica un timestamp exacto por prueba y el juego no inventa uno.
 - La fuente publica una ventana móvil de 168 horas, sin timestamp exacto por medición. El juego conserva la cantidad de pruebas y no presenta la hora de descarga como hora de medición.
 - La capacidad de la empresa estatal de telecomunicaciones añade congestión a la calidad calculada. Los mensajes sufren retrasos y las incidencias de red requieren 3–5 puntos de trabajo según la capacidad de la empresa pública.
 - El estado nacional se actualiza desde CubaPK cuando el monitor está disponible; el último valor válido queda guardado en SQLite y se recupera después de reiniciar el servidor.
@@ -369,4 +372,4 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Una mudanza requiere que el personaje llegue primero a la nueva localidad y confirme el cambio; queda guardada en el historial y se traslada la asociación del cargador doméstico.
 - El estado eléctrico, el Internet provincial y el cargador del hogar se muestran en la ficha de residencia.
 
-**Pendiente antes de ampliar otros sistemas:** completar el panel de administración y seguimiento operativo de cada empresa pública, añadir agua y saneamiento, detallar brigadas de mantenimiento eléctrico y telecom, añadir facturación/consumo por vivienda y conectar los partes públicos con un balance de recursos por provincia. Los datos reales nacionales/provinciales deben seguir separados de los parámetros simulados de cada circuito y barrio.
+**Pendiente antes de ampliar otros sistemas:** incorporar recursos administrativos por empresa (personal/NPC, combustible, repuestos, mantenimiento e inventario); añadir agua y saneamiento; detallar brigadas y asignación de zonas de trabajo; añadir facturación y consumo por vivienda; y conectar los partes públicos con un balance provincial de recursos. Los datos reales nacionales/provinciales deben seguir separados de los parámetros simulados de cada circuito y barrio.
