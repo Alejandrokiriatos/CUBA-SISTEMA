@@ -94,6 +94,20 @@ export function calculatePhoneAppDownloadMs(
   return Math.min(180_000, Math.max(3_000, Math.round(milliseconds)));
 }
 
+/** A powered handset with battery, coverage and no active trip can exchange SMS. */
+export function canPhoneExchangeSms(input: {
+  inTransit: boolean;
+  phonePoweredOn: boolean;
+  batteryPercent: number;
+  mobileNetworkAvailable: boolean;
+}): boolean {
+  return !input.inTransit
+    && input.phonePoweredOn
+    && Number.isFinite(input.batteryPercent)
+    && input.batteryPercent > 0
+    && input.mobileNetworkAvailable;
+}
+
 /** SMS delivery waits longer as the provincial mobile network degrades. */
 export function calculatePhoneSmsDelayMs(
   qualityScore: number | null,

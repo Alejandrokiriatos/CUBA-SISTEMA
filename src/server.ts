@@ -8,6 +8,7 @@ import { db, audit } from "./database.js";
 import {
   calculatePhoneAppDownloadMs,
   calculatePhoneSmsDelayMs,
+  canPhoneExchangeSms,
   findPhoneApplication,
   findPhoneModel,
   getPhoneCallQualityLabel,
@@ -2503,9 +2504,18 @@ function hasInstalledPhoneApplication(characterId: string, appId: string): boole
 
 function processPhoneSmsOutbox(characterId: string) {
   const connection = getPhoneConnectivity(characterId);
-  if (!connection || connection.travel.status === "in_transit"
-      || !connection.phone.is_powered_on || connection.phone.battery_percent <= 0
-      || !connection.infrastructure.mobile_network_available) {
+  const canTransmit = Boolean(connection && canPhoneExchangeSms({
+    inTransit: connection.travel.status === "in_transit",
+    phonePoweredOn: Boolean(connection.phone.is_powered_on),
+    batteryPercent: connection.phone.battery_percent,
+    mobileNetworkAvailable: Boolean(connection.infrastructure.mobile_network_available)
+  }));
+  if (!canTransmit) {
+    // Keep in-flight SMS in the carrier queue while the sender has no signal,
+    // is travelling, or has a phone without power.
+    db.prepare(`UPDATE player_phone_sms
+      SET send_status = 'queued', send_after = NULL
+      WHERE sender_character_id = ? AND send_status = 'sending'`).run(characterId);
     return { queued: 0, sending: 0, sent: 0 };
   }
 
@@ -2539,9 +2549,15 @@ function processPhoneSmsOutbox(characterId: string) {
 
 function deliverPhoneSms(recipientCharacterId: string) {
   const connection = getPhoneConnectivity(recipientCharacterId);
-  if (!connection || connection.travel.status === "in_transit"
-      || !connection.phone.is_powered_on || connection.phone.battery_percent <= 0
-      || !connection.infrastructure.mobile_network_available) return 0;
+  const canReceive = Boolean(connection && canPhoneExchangeSms({
+    inTransit: connection.travel.status === "in_transit",
+    phonePoweredOn: Boolean(connection.phone.is_powered_on),
+    batteryPercent: connection.phone.battery_percent,
+    mobileNetworkAvailable: Boolean(connection.infrastructure.mobile_network_available)
+  }));
+  if (!canReceive) return 0;
+  // Carrier delivery does not require the player to be online in the game.
+  // The recipient only needs a powered phone, battery and local mobile coverage.
   return db.prepare(`UPDATE player_phone_sms
     SET delivered_at = COALESCE(delivered_at, ?)
     WHERE recipient_character_id = ? AND send_status = 'sent' AND delivered_at IS NULL`)
@@ -2554,6 +2570,78 @@ function settlePhoneCallTimeouts() {
     SET status = 'missed', ended_at = ?, end_reason = 'Sin respuesta'
     WHERE status = 'ringing' AND ring_expires_at <= ?`)
     .run(timestamp, timestamp);
+}
+
+function settleActivePhoneCalls(characterId?: string) {
+  const activeRows = characterId
+    ? db.prepare(`SELECT id, caller_character_id, recipient_character_id
+        FROM player_phone_calls
+        WHERE status = 'active' AND (caller_character_id = ? OR recipient_character_id = ?)`)
+        .all(characterId, characterId) as { id: string; caller_character_id: string; recipient_character_id: string }[]
+    : db.prepare(`SELECT id, caller_character_id, recipient_character_id
+        FROM player_phone_calls WHERE status = 'active'`)
+        .all() as { id: string; caller_character_id: string; recipient_character_id: string }[];
+
+  let ended = 0;
+  for (const call of activeRows) {
+    const caller = getPhoneConnectivity(call.caller_character_id);
+    const recipient = getPhoneConnectivity(call.recipient_character_id);
+    const communicationBlocked = getCommunicationBlock(
+      call.caller_character_id, call.recipient_character_id
+    ).blocked;
+    const bothReady = Boolean(caller && recipient && !communicationBlocked
+      && caller.travel.status !== "in_transit"
+      && recipient.travel.status !== "in_transit"
+      && caller.phone.is_powered_on && caller.phone.battery_percent > 0
+      && caller.infrastructure.mobile_network_available && caller.online
+      && recipient.phone.is_powered_on && recipient.phone.battery_percent > 0
+      && recipient.infrastructure.mobile_network_available && recipient.online);
+
+    if (!bothReady) {
+      const result = db.prepare(`UPDATE player_phone_calls
+        SET status = 'ended', ended_at = ?, end_reason = ?
+        WHERE id = ? AND status = 'active'`)
+        .run(now(), communicationBlocked ? "Comunicación bloqueada" : "Conexión perdida", call.id);
+      ended += result.changes;
+    } else {
+      db.prepare("UPDATE player_phone_calls SET last_activity_at = ? WHERE id = ? AND status = 'active'")
+        .run(now(), call.id);
+    }
+  }
+  return ended;
+}
+
+function runPhoneCommunicationCycle() {
+  const pendingSenders = db.prepare(`SELECT sender_character_id AS character_id
+    FROM player_phone_sms
+    WHERE send_status IN ('queued','sending')
+    GROUP BY sender_character_id
+    ORDER BY MIN(sent_at) ASC LIMIT 250`)
+    .all() as { character_id: string }[];
+  for (const sender of pendingSenders) {
+    try {
+      processPhoneSmsOutbox(sender.character_id);
+    } catch (error) {
+      app.log.error({ error, characterId: sender.character_id }, "No se pudo procesar la cola SMS saliente");
+    }
+  }
+
+  const pendingRecipients = db.prepare(`SELECT recipient_character_id AS character_id
+    FROM player_phone_sms
+    WHERE send_status = 'sent' AND delivered_at IS NULL
+    GROUP BY recipient_character_id
+    ORDER BY MIN(sent_at) ASC LIMIT 250`)
+    .all() as { character_id: string }[];
+  for (const recipient of pendingRecipients) {
+    try {
+      deliverPhoneSms(recipient.character_id);
+    } catch (error) {
+      app.log.error({ error, characterId: recipient.character_id }, "No se pudo entregar el buzón SMS");
+    }
+  }
+
+  settlePhoneCallTimeouts();
+  settleActivePhoneCalls();
 }
 
 app.get("/api/phone", async (request, reply) => {
@@ -2861,34 +2949,7 @@ app.get("/api/phone/communications", async (request, reply) => {
   processPhoneSmsOutbox(characterId);
   deliverPhoneSms(characterId);
   settlePhoneCallTimeouts();
-  const activeRows = db.prepare(`SELECT * FROM player_phone_calls
-    WHERE status = 'active' AND (caller_character_id = ? OR recipient_character_id = ?)`)
-    .all(characterId, characterId) as {
-      id: string; caller_character_id: string; recipient_character_id: string;
-      status: string; answered_at: string | null; last_activity_at: string
-    }[];
-  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
-  for (const call of activeRows) {
-    const caller = getPhoneConnectivity(call.caller_character_id);
-    const recipient = getPhoneConnectivity(call.recipient_character_id);
-    const callerPresent = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
-      .get(call.caller_character_id, cutoff));
-    const recipientPresent = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
-      .get(call.recipient_character_id, cutoff));
-    const communicationBlocked = getCommunicationBlock(call.caller_character_id, call.recipient_character_id).blocked;
-    const bothReady = Boolean(caller && recipient && !communicationBlocked
-      && caller.phone.is_powered_on && caller.phone.battery_percent > 0 && caller.infrastructure.mobile_network_available
-      && recipient.phone.is_powered_on && recipient.phone.battery_percent > 0 && recipient.infrastructure.mobile_network_available
-      && callerPresent && recipientPresent);
-    if (!bothReady) {
-      db.prepare(`UPDATE player_phone_calls SET status = 'ended', ended_at = ?, end_reason = ?
-        WHERE id = ? AND status = 'active'`)
-        .run(now(), communicationBlocked ? "Comunicación bloqueada" : "Conexión perdida", call.id);
-    } else {
-      db.prepare("UPDATE player_phone_calls SET last_activity_at = ? WHERE id = ? AND status = 'active'")
-        .run(now(), call.id);
-    }
-  }
+  settleActivePhoneCalls(characterId);
 
   const calls = db.prepare(`SELECT pc.id, pc.caller_character_id, pc.recipient_character_id,
       pc.status, pc.started_at, pc.answered_at, pc.ended_at, pc.quality_score, pc.end_reason,
@@ -3101,7 +3162,12 @@ app.get<{ Params: { contactId: string } }>("/api/phone/sms/:contactId", async (r
   deliverPhoneSms(characterId);
   deliverPhoneSms(contactId);
   const connection = getPhoneConnectivity(characterId);
-  if (connection?.infrastructure.mobile_network_available && connection.phone.is_powered_on) {
+  if (connection && canPhoneExchangeSms({
+    inTransit: connection.travel.status === "in_transit",
+    phonePoweredOn: Boolean(connection.phone.is_powered_on),
+    batteryPercent: connection.phone.battery_percent,
+    mobileNetworkAvailable: Boolean(connection.infrastructure.mobile_network_available)
+  })) {
     db.prepare(`UPDATE player_phone_sms SET read_at = COALESCE(read_at, ?)
       WHERE sender_character_id = ? AND recipient_character_id = ? AND delivered_at IS NOT NULL AND read_at IS NULL`)
       .run(now(), contactId, characterId);
@@ -7124,6 +7190,17 @@ if (process.env.NODE_ENV !== "test") {
     }
   }, 30_000);
   powerGridScheduler.unref();
+
+  // SMS carrier queues and call timeouts advance even when phone screens are closed
+  // or the recipient is not connected to the game client.
+  const phoneCommunicationsScheduler = setInterval(() => {
+    try {
+      runPhoneCommunicationCycle();
+    } catch (error) {
+      app.log.error(error, "Falló el ciclo de comunicaciones telefónicas");
+    }
+  }, 3_000);
+  phoneCommunicationsScheduler.unref();
 
   try {
     await app.listen({ port: PORT, host: "0.0.0.0" });

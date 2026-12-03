@@ -41,6 +41,7 @@ import {
   PHONE_APPLICATIONS,
   calculatePhoneAppDownloadMs,
   calculatePhoneSmsDelayMs,
+  canPhoneExchangeSms,
   getPhoneCallQualityLabel,
   MAX_PHONE_USED_PRICE_CENTS,
   findPhoneApplication
@@ -67,6 +68,20 @@ test("SMS delivery delay increases as network quality falls", () => {
   const weak = calculatePhoneSmsDelayMs(15, 650, 13);
   assert.ok(good < weak);
   assert.ok(weak <= 60000);
+});
+
+test("SMS exchange requires coverage, battery, powered phone and no active trip", () => {
+  const ready = {
+    inTransit: false,
+    phonePoweredOn: true,
+    batteryPercent: 12,
+    mobileNetworkAvailable: true
+  };
+  assert.equal(canPhoneExchangeSms(ready), true);
+  assert.equal(canPhoneExchangeSms({ ...ready, inTransit: true }), false);
+  assert.equal(canPhoneExchangeSms({ ...ready, phonePoweredOn: false }), false);
+  assert.equal(canPhoneExchangeSms({ ...ready, batteryPercent: 0 }), false);
+  assert.equal(canPhoneExchangeSms({ ...ready, mobileNetworkAvailable: false }), false);
 });
 
 test("call quality labels describe measured provincial connectivity", () => {

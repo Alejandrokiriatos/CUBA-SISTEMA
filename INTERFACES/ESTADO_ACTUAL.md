@@ -106,13 +106,17 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Si el destinatario no está conectado o no tiene red, el mensaje se conserva como enviado y puede recuperarse cuando vuelva a conectarse.
 - Los iconos Contactos y Mensajes dentro del teléfono abren el módulo de comunicaciones.
 
-**Límites actuales:** TropiChat continúa utilizando solicitudes HTTP periódicas y no tiene WebSocket ni notificaciones push. Las llamadas del teléfono usan sondeo del servidor y requieren que ambos ciudadanos mantengan presencia activa. Los SMS tienen su propio buzón persistente, separado de TropiChat; su entrega se procesa cuando se consulta la conectividad de los dispositivos.
+**Límites actuales:** TropiChat continúa utilizando solicitudes HTTP periódicas y no tiene WebSocket ni notificaciones push. Las llamadas del teléfono usan sondeo del servidor y requieren que ambos ciudadanos mantengan presencia activa. Los SMS tienen su propio buzón persistente, separado de TropiChat. Un ciclo de servidor procesa el envío y la entrega en segundo plano sin depender de consultas de la interfaz. No hay audio real ni WebRTC para las llamadas, tampoco notificaciones push del sistema operativo.
 
 ### Comunicaciones telefónicas — primera versión conectada
 - Llamadas y SMS tienen tablas persistentes independientes de player_messages.
 - Las llamadas registran dirección, estado de timbrado, aceptación, duración, motivo de finalización e indicador de calidad provincial.
-- Las llamadas entrantes expiran si nadie responde; los intentos sin cobertura o con el teléfono no disponible quedan registrados como perdidos.
+- Las llamadas entrantes expiran si nadie responde; el ciclo del servidor registra la llamada perdida sin esperar a que el destinatario abra la aplicación.
+- Las llamadas activas se cierran desde el ciclo del servidor si uno de los participantes pierde presencia, cobertura, batería, teléfono encendido o deja de estar disponible por viaje.
 - Los SMS guardan identificador idempotente, cola, tiempo estimado de envío, entrega y lectura.
+- Un trabajador del servidor recorre las colas salientes y los buzones pendientes cada tres segundos, aunque no haya pantallas de teléfono abiertas.
+- Si el emisor pierde cobertura, batería o energía, el SMS vuelve a la cola y reanuda el envío cuando recupera las condiciones.
+- La entrega al destinatario se realiza aunque su jugador esté desconectado, siempre que el teléfono permanezca encendido, tenga batería y disponga de red móvil; abrir la conversación marca el SMS como leído.
 - La calidad provincial y la latencia modifican el tiempo de entrega de SMS; la velocidad de descarga provincial modifica el tiempo de instalación de aplicaciones.
 - Las aplicaciones muestran contadores de llamadas perdidas/entrantes y SMS no leídos cuando se abre el teléfono.
 
