@@ -353,7 +353,7 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - El servidor vuelve a consultar la página provincial de Cuba Internet Monitor/CubaPK cada seis horas, interpreta las 16 provincias y actualiza las mediciones guardadas. Requiere al menos 12 filas válidas y solo actualiza provincias que coinciden con el catálogo; una descarga fallida o una página incompleta conserva los últimos datos válidos.
 - La fuente publica una ventana móvil de 168 horas, sin timestamp exacto por medición. El juego conserva la cantidad de pruebas y no presenta la hora de descarga como hora de medición.
 - La capacidad de la empresa estatal de telecomunicaciones añade congestión a la calidad calculada. Los mensajes sufren retrasos y las incidencias de red requieren 3–5 puntos de trabajo según la capacidad de la empresa pública.
-- El estado nacional se actualiza desde CubaPK cuando el monitor está disponible; conserva el último valor válido y controla la frecuencia de consultas.
+- El estado nacional se actualiza desde CubaPK cuando el monitor está disponible; el último valor válido queda guardado en SQLite y se recupera después de reiniciar el servidor.
 - TropiChat aplica un retardo simulado a los mensajes según la calidad provincial, latencia, apagón y lectura nacional. Los mensajes permanecen en cola cuando no hay señal, batería o conexión válida y reanudan el envío al recuperar el servicio.
 - Se conservan los estados de cola, envío, enviado, entregado y leído, además de idempotencia para no duplicar mensajes al reintentar.
 
