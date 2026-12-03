@@ -462,7 +462,6 @@ app.get("/api/world/telecom", async (request, reply) => {
 app.get("/api/world/public-enterprises", async (request, reply) => {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar las empresas estatales." });
-  await getLiveTelecomIndex();
   const travel = refreshTravel(session.character.id);
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
@@ -2541,7 +2540,6 @@ app.get("/api/jobs", async (request, reply) => {
   const position = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (position) syncLocalityPowerState(position.province_id, position.locality_id);
-  await getLiveTelecomIndex();
   const activeShift = db.prepare("SELECT id, started_at, job_id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
     .get(session.character.id) as { id: string; started_at: string; job_id: string } | undefined;
   const enterpriseOperations = position
@@ -3302,7 +3300,6 @@ app.get("/api/market", async (request, reply) => {
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
 
   syncLocalityPowerState(character.province_id, character.locality_id);
-  await getLiveTelecomIndex();
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
   const commerceOperation = getPublicEnterpriseOperation(
     "comercio-abastecimiento", character.province_id, character.locality_id
@@ -3418,7 +3415,6 @@ app.post<{ Body: {
 
   syncLocalityPowerState(character.province_id, character.locality_id);
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
-  await getLiveTelecomIndex();
   if (!services.mobile_network_available)
     return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el cobro." });
 
@@ -5754,7 +5750,6 @@ app.get<{ Params: { contactId: string } }>("/api/messages/:contactId", async (re
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
 
-  await getLiveTelecomIndex();
   const travelStatus = refreshTravel(session.character.id);
   if (travelStatus.status === "in_transit")
     return reply.code(409).send({ error: "No puedes consultar mensajes mientras estás viajando." });
@@ -5844,7 +5839,6 @@ app.post<{ Body: {
   const session = getSession(request.cookies[COOKIE_NAME]);
   if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para continuar." });
 
-  await getLiveTelecomIndex();
   const recipientId = String(request.body?.recipientId ?? "").trim();
   const body = typeof request.body?.text === "string" ? request.body.text.trim() : "";
   const clientMessageId = String(request.body?.clientMessageId ?? randomUUID()).trim();
