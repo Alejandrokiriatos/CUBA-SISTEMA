@@ -1819,6 +1819,52 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(matanzasScheduledRestoration.statusCode, 200, matanzasScheduledRestoration.body);
   assert.equal(matanzasScheduledRestoration.json().circuit.scheduledOutage, false);
   assert.equal(matanzasScheduledRestoration.json().circuit.electricityAvailable, true);
+
+  // The on-window of a rotational circuit still depends on available generation.
+  const matanzasRotationalLowGeneration = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/generation-unit",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      unitCode: "MTZ-G1",
+      name: "Unidad generadora de prueba",
+      generationType: "diesel",
+      capacityKw: 400,
+      availablePercent: 100,
+      fuelPercent: 100,
+      conditionPercent: 100,
+      status: "online"
+    }
+  });
+  assert.equal(matanzasRotationalLowGeneration.statusCode, 200, matanzasRotationalLowGeneration.body);
+  assert.equal(matanzasRotationalLowGeneration.json().affectedCircuits, 1);
+  const matanzasRotationalPartial = await app.inject({
+    method: "GET",
+    url: "/api/admin/power-grid/state?provinceId=matanzas",
+    headers: { "x-world-admin-token": "test-world-admin-secret" }
+  });
+  assert.equal(matanzasRotationalPartial.statusCode, 200, matanzasRotationalPartial.body);
+  assert.equal(matanzasRotationalPartial.json().circuits[0].supplyPercent, 40);
+  assert.equal(matanzasRotationalPartial.json().circuits[0].electricityAvailable, false);
+
+  const matanzasRotationalGenerationRestored = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/generation-unit",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      unitCode: "MTZ-G1",
+      name: "Unidad generadora de prueba",
+      generationType: "diesel",
+      capacityKw: 1200,
+      availablePercent: 100,
+      fuelPercent: 100,
+      conditionPercent: 100,
+      status: "online"
+    }
+  });
+  assert.equal(matanzasRotationalGenerationRestored.statusCode, 200, matanzasRotationalGenerationRestored.body);
   const matanzasGridEvents = db.prepare("SELECT COUNT(*) AS count FROM power_grid_events WHERE province_id = 'matanzas' AND locality_id = 'matanzas-ciudad'")
     .get() as { count: number };
   assert.ok(matanzasGridEvents.count >= 3);
