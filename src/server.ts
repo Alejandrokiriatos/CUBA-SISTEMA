@@ -2852,11 +2852,13 @@ function notifyWaterIncidentCharacters(
         id: string; from_node: string; to_node: string; capacity_m3_hour: number;
         condition_percent: number; leakage_percent: number; valve_open: number; active: number;
       }[];
+    // Reconstruct the outage topology even when this function runs after repair.
+    // The incident's saved pre-failure state defines the counterfactual restored route.
     const disabledSegments = pipeRows.map(pipe => ({
       id: pipe.id, fromNode: pipe.from_node, toNode: pipe.to_node,
       capacityM3PerHour: pipe.capacity_m3_hour, conditionPercent: pipe.condition_percent,
       leakagePercent: pipe.leakage_percent, valveOpen: Boolean(pipe.valve_open),
-      active: Boolean(pipe.active)
+      active: pipe.id === incident.pipe_segment_id ? false : Boolean(pipe.active)
     }));
     const restoredSegments = disabledSegments.map(segment => segment.id === incident.pipe_segment_id
       ? {
