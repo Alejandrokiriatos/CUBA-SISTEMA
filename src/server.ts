@@ -1233,6 +1233,124 @@ app.get<{ Querystring: { companyId?: string; provinceId?: string; localityId?: s
   }
 );
 
+// Monetary valuation is explicit: administrators set unit prices; operational
+// stock consumption then creates unpaid obligations without fabricating cash.
+app.put<{ Body: { companyId?: string; resourceType?: string; unitCostCents?: number } }>(
+  "/api/admin/public-enterprises/resource-prices", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Valoración de recursos no habilitada." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const companyId = String(request.body?.companyId ?? "").trim();
+    const resourceType = String(request.body?.resourceType ?? "");
+    const unitCostCents = request.body?.unitCostCents;
+    if (!PUBLIC_COMPANIES.some((company) => company.id === companyId)
+      || !["fuel", "spare_parts"].includes(resourceType)
+      || !Number.isSafeInteger(unitCostCents) || Number(unitCostCents) < 1
+      || Number(unitCostCents) > 100_000_000)
+      return reply.code(400).send({ error: "Empresa, recurso o coste unitario inválido." });
+    const timestamp = now();
+    db.prepare(`INSERT INTO public_enterprise_resource_prices
+      (company_id, resource_type, unit_cost_cents, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(company_id, resource_type) DO UPDATE SET
+        unit_cost_cents = excluded.unit_cost_cents, updated_at = excluded.updated_at`)
+      .run(companyId, resourceType, Number(unitCostCents), timestamp);
+    audit(null, "public_enterprise.resource_price_set", { companyId, resourceType, unitCostCents });
+    return { ok: true, companyId, resourceType, unitCostCents, updatedAt: timestamp };
+  }
+);
+
+app.get<{ Querystring: { companyId?: string; provinceId?: string; localityId?: string; status?: string } }>(
+  "/api/admin/public-enterprises/cost-obligations", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Obligaciones operativas no habilitadas." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const companyId = String(request.query.companyId ?? "").trim();
+    const provinceId = String(request.query.provinceId ?? "").trim();
+    const localityId = String(request.query.localityId ?? "").trim();
+    const status = String(request.query.status ?? "").trim();
+    if (companyId && !PUBLIC_COMPANIES.some((company) => company.id === companyId))
+      return reply.code(400).send({ error: "Empresa estatal no válida." });
+    if (Boolean(provinceId) !== Boolean(localityId) || (status && !["unpaid", "paid"].includes(status)))
+      return reply.code(400).send({ error: "Filtros de obligaciones inválidos." });
+    const clauses: string[] = [], values: (string | number)[] = [];
+    if (companyId) { clauses.push("company_id = ?"); values.push(companyId); }
+    if (provinceId) { clauses.push("province_id = ? AND locality_id = ?"); values.push(provinceId, localityId); }
+    if (status) { clauses.push("status = ?"); values.push(status); }
+    const where = clauses.length ? "WHERE " + clauses.join(" AND ") : "";
+    const obligations = db.prepare(`SELECT * FROM public_enterprise_cost_obligations ${where}
+      ORDER BY created_at DESC LIMIT 300`).all(...values);
+    const totals = db.prepare(`SELECT status, COUNT(*) AS count, COALESCE(SUM(amount_cents),0) AS amount_cents
+      FROM public_enterprise_cost_obligations ${where} GROUP BY status`).all(...values);
+    return { ok: true, obligations, totals, updatedAt: now() };
+  }
+);
+
+app.post<{ Body: { obligationId?: string; idempotencyKey?: string } }>(
+  "/api/admin/public-enterprises/cost-obligations/pay", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Pago de obligaciones no habilitado." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const obligationId = String(request.body?.obligationId ?? "").trim();
+    const suppliedKey = String(request.body?.idempotencyKey ?? "").trim().slice(0, 100);
+    if (!obligationId || !suppliedKey)
+      return reply.code(400).send({ error: "Faltan la obligación y la clave idempotente." });
+    const key = "public-cost-payment:" + suppliedKey;
+    try {
+      const result = db.transaction(() => {
+        const obligation = db.prepare("SELECT * FROM public_enterprise_cost_obligations WHERE id = ?")
+          .get(obligationId) as { id: string; company_id: string; province_id: string; locality_id: string;
+            amount_cents: number; status: string; paid_movement_id: string | null } | undefined;
+        if (!obligation) throw new Error("PUBLIC_COST_NOT_FOUND");
+        const prior = db.prepare("SELECT id FROM public_enterprise_financial_movements WHERE idempotency_key = ?")
+          .get(key) as { id: string } | undefined;
+        if (prior) {
+          if (obligation.paid_movement_id !== prior.id && obligation.status !== "paid")
+            throw new Error("PUBLIC_COST_IDEMPOTENCY_CONFLICT");
+          return { replayed: true, movementId: prior.id };
+        }
+        if (obligation.status === "paid") throw new Error("PUBLIC_COST_ALREADY_PAID");
+        db.prepare(`INSERT OR IGNORE INTO public_enterprise_financial_accounts
+          (company_id, province_id, locality_id, balance_cents, updated_at) VALUES (?, ?, ?, 0, ?)`)
+          .run(obligation.company_id, obligation.province_id, obligation.locality_id, now());
+        const account = db.prepare(`SELECT balance_cents FROM public_enterprise_financial_accounts
+          WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+          .get(obligation.company_id, obligation.province_id, obligation.locality_id) as { balance_cents: number };
+        const next = calculatePublicEnterpriseBalance(account.balance_cents, "expense", obligation.amount_cents);
+        if (next === null) throw new Error("PUBLIC_ENTERPRISE_INSUFFICIENT_FUNDS");
+        const timestamp = now(), movementId = randomUUID();
+        db.prepare(`UPDATE public_enterprise_financial_accounts SET balance_cents = ?, updated_at = ?
+          WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+          .run(next, timestamp, obligation.company_id, obligation.province_id, obligation.locality_id);
+        db.prepare(`INSERT INTO public_enterprise_financial_movements
+          (id, idempotency_key, company_id, province_id, locality_id, movement_type, category,
+           amount_cents, balance_after_cents, description, reference_id, created_at)
+          VALUES (?, ?, ?, ?, ?, 'expense', ?, ?, ?, ?, ?, ?)`)
+          .run(movementId, key, obligation.company_id, obligation.province_id, obligation.locality_id,
+            obligation.resource_type === "fuel" ? "fuel" : "spare_parts", obligation.amount_cents,
+            next, "Pago de consumo operativo: " + obligation.reason, obligation.id, timestamp);
+        db.prepare("UPDATE public_enterprise_cost_obligations SET status = 'paid', paid_movement_id = ?, paid_at = ? WHERE id = ? AND status = 'unpaid'")
+          .run(movementId, timestamp, obligation.id);
+        return { replayed: false, movementId, balanceCents: next };
+      })();
+      audit(null, "public_enterprise.cost_obligation_paid", { obligationId, ...result });
+      return { ok: true, obligationId, ...result };
+    } catch (error) {
+      if (error instanceof Error && error.message === "PUBLIC_ENTERPRISE_INSUFFICIENT_FUNDS")
+        return reply.code(409).send({ error: "La empresa no tiene saldo suficiente para pagar esta obligación." });
+      if (error instanceof Error && error.message === "PUBLIC_COST_NOT_FOUND")
+        return reply.code(404).send({ error: "Obligación no encontrada." });
+      if (error instanceof Error && error.message === "PUBLIC_COST_ALREADY_PAID")
+        return reply.code(409).send({ error: "La obligación ya está pagada." });
+      if (String(error).includes("UNIQUE constraint failed"))
+        return reply.code(409).send({ error: "La clave idempotente ya fue utilizada." });
+      throw error;
+    }
+  }
+);
+
 app.get<{ Querystring: { companyId?: string; provinceId?: string; localityId?: string } }>(
   "/api/admin/public-enterprises/stock", async (request, reply) => {
     if (!process.env.WORLD_ADMIN_TOKEN)
@@ -6017,8 +6135,29 @@ function consumePublicEnterpriseStock(companyId: string, provinceId: string, loc
   actorCharacterId: string | null = null, referenceId: string | null = null) {
   const quantity = Math.max(0, Math.floor(amount));
   if (quantity === 0) return { replayed: false, quantityUnits: ensurePublicEnterpriseStock(companyId, provinceId, localityId, resourceType).quantity_units };
-  return changePublicEnterpriseStock(companyId, provinceId, localityId, resourceType, -quantity,
+  const result = changePublicEnterpriseStock(companyId, provinceId, localityId, resourceType, -quantity,
     "operational_consumption", reason, key, actorCharacterId, referenceId);
+  if (!result.replayed) {
+    const movement = db.prepare("SELECT id FROM public_enterprise_stock_movements WHERE idempotency_key = ?")
+      .get(key) as { id: string } | undefined;
+    const price = db.prepare("SELECT unit_cost_cents FROM public_enterprise_resource_prices WHERE company_id = ? AND resource_type = ?")
+      .get(companyId, resourceType) as { unit_cost_cents: number } | undefined;
+    // Without an administrator-defined unit cost, keep the physical consumption
+    // recorded but do not invent a monetary valuation.
+    if (movement && price && Number.isSafeInteger(price.unit_cost_cents) && price.unit_cost_cents > 0) {
+      const total = price.unit_cost_cents * quantity;
+      if (Number.isSafeInteger(total) && total > 0) {
+        db.prepare(`INSERT OR IGNORE INTO public_enterprise_cost_obligations
+          (id, idempotency_key, stock_movement_id, company_id, province_id, locality_id,
+           resource_type, quantity_units, unit_cost_cents, amount_cents, status, reason, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ?, ?)`)
+          .run(randomUUID(), "public-stock-cost:" + movement.id, movement.id, companyId,
+            provinceId, localityId, resourceType, quantity, price.unit_cost_cents, total,
+            reason.slice(0, 240), now());
+      }
+    }
+  }
+  return result;
 }
 
 const PUBLIC_SUPPLY_REORDER_TRIGGER_PERCENT = 55;
