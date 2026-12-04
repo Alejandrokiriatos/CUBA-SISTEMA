@@ -17,6 +17,7 @@ import {
   PHONE_MODELS
 } from "./phone-data.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
+import { normalizeNearbyPlayerLimit } from "./world-presence.js";
 import { settlePowerFuelTank } from "./power-grid-fuel.js";
 import { limitPowerStorageFlow, settlePowerStorage } from "./power-grid-storage.js";
 import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.js";
@@ -194,6 +195,45 @@ app.get("/api/world/summary", async (request, reply) => {
   };
 });
 
+
+app.get<{ Querystring: { limit?: string } }>("/api/world/nearby", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar ciudadanos cercanos." });
+
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return { scope: "travel", onlineCount: 0, players: [] };
+
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+
+  const limit = normalizeNearbyPlayerLimit(request.query?.limit);
+  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+  const players = db.prepare(`SELECT c.id AS characterId, c.display_name AS displayName, p.last_seen AS lastSeen
+    FROM player_presence p
+    JOIN characters c ON c.id = p.character_id
+    WHERE p.province_id = ? AND p.locality_id = ? AND p.character_id <> ? AND p.last_seen >= ?
+    ORDER BY p.last_seen DESC, c.display_name COLLATE NOCASE
+    LIMIT ?`)
+    .all(character.province_id, character.locality_id, session.character.id, cutoff, limit) as {
+      characterId: string; displayName: string; lastSeen: string;
+    }[];
+  const count = db.prepare(`SELECT COUNT(*) AS count
+    FROM player_presence
+    WHERE province_id = ? AND locality_id = ? AND character_id <> ? AND last_seen >= ?`)
+    .get(character.province_id, character.locality_id, session.character.id, cutoff) as { count: number };
+
+  return {
+    scope: "locality",
+    provinceId: character.province_id,
+    localityId: character.locality_id,
+    onlineCount: count.count,
+    returnedCount: players.length,
+    limit,
+    players
+  };
+});
 
 app.get("/api/world/provinces", async (request, reply) => {
   if (!getSession(request.cookies[COOKIE_NAME]))
