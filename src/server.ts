@@ -29,6 +29,7 @@ import { dispatchPublicMaintenanceOrders } from "./public-maintenance-dispatch.j
 import { allocateWaterAcrossNetwork, settleMainReservoirAfterSectorAllocation } from "./water-network-allocation.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
+import { calculateProductionPlan, PRODUCTION_RECIPES } from "./business-production.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { registerFleetRoutes } from "./fleet.js";
@@ -11259,6 +11260,71 @@ app.post<{ Params: { businessId: string }; Body: {
   }
 });
 
+app.get("/api/businesses/production/recipes", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar las recetas." });
+  return { recipes: PRODUCTION_RECIPES };
+});
+
+app.post<{ Params: { businessId: string }; Body: { recipeId?: string; batchCount?: number; idempotencyKey?: string } }>("/api/businesses/:businessId/production", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para producir." });
+  const businessId = request.params.businessId;
+  const recipeId = String(request.body?.recipeId ?? "").trim();
+  const batchCount = request.body?.batchCount;
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+  if (suppliedKey.length < 8 || suppliedKey.length > 100) return reply.code(400).send({ error: "La clave de producción no es válida." });
+  const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'").get(businessId, session.character.id) as { role: string } | undefined;
+  if (!membership || !["owner", "manager"].includes(membership.role)) return reply.code(403).send({ error: "Solo el propietario o encargado puede iniciar producción." });
+  const business = db.prepare("SELECT province_id, locality_id, business_type, sector, status FROM player_businesses WHERE id = ?").get(businessId) as { province_id: string; locality_id: string; business_type: string; sector: string; status: string } | undefined;
+  if (!business || business.status !== "active") return reply.code(404).send({ error: "El negocio no está disponible." });
+  if (business.business_type !== "local" || business.sector !== "production") return reply.code(409).send({ error: "La producción física requiere un negocio local del sector productivo." });
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit") return reply.code(409).send({ error: "No puedes operar la fábrica mientras viajas." });
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?").get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character || character.province_id !== business.province_id || character.locality_id !== business.locality_id) return reply.code(409).send({ error: "Debes estar en la localidad del negocio para iniciar producción." });
+  const recipe = PRODUCTION_RECIPES.find((item) => item.id === recipeId);
+  const outputItem = recipe ? findInventoryItem(recipe.output.itemId) : null;
+  if (!recipe || !outputItem || outputItem.category === "documento") return reply.code(400).send({ error: "La receta seleccionada no existe." });
+  const idempotencyKey = "business-production:" + businessId + ":" + session.character.id + ":" + suppliedKey;
+  const previous = db.prepare("SELECT id, recipe_id, batch_count FROM business_production_batches WHERE idempotency_key = ?").get(idempotencyKey) as { id: string; recipe_id: string; batch_count: number } | undefined;
+  if (previous) {
+    if (previous.recipe_id !== recipeId || previous.batch_count !== batchCount) return reply.code(409).send({ error: "La clave ya se utilizó con otra orden de producción." });
+    return { ok: true, replayed: true, batchId: previous.id, recipeId, batchCount };
+  }
+  const currentOutput = db.prepare("SELECT quantity FROM business_inventory WHERE business_id = ? AND item_id = ?").get(businessId, outputItem.id) as { quantity: number } | undefined;
+  const plan = calculateProductionPlan(recipe, Number(batchCount), currentOutput?.quantity ?? 0, outputItem.stackLimit);
+  if (!plan) return reply.code(400).send({ error: "La cantidad no es válida o el almacén no tiene espacio para el producto." });
+  const batchId = randomUUID();
+  const timestamp = now();
+  try {
+    const commitProduction = db.transaction(() => {
+      const duplicate = db.prepare("SELECT id, recipe_id, batch_count FROM business_production_batches WHERE idempotency_key = ?").get(idempotencyKey) as { id: string; recipe_id: string; batch_count: number } | undefined;
+      if (duplicate) {
+        if (duplicate.recipe_id !== recipeId || duplicate.batch_count !== batchCount) throw new Error("PRODUCTION_IDEMPOTENCY_CONFLICT");
+        return duplicate.id;
+      }
+      for (const input of plan.inputs) {
+        const debit = db.prepare("UPDATE business_inventory SET quantity = quantity - ?, updated_at = ? WHERE business_id = ? AND item_id = ? AND quantity >= ?").run(input.quantity, timestamp, businessId, input.itemId, input.quantity);
+        if (debit.changes !== 1) throw new Error("PRODUCTION_INPUT_MISSING");
+      }
+      const credit = db.prepare("INSERT INTO business_inventory (business_id, item_id, quantity, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(business_id, item_id) DO UPDATE SET quantity = business_inventory.quantity + excluded.quantity, updated_at = excluded.updated_at WHERE business_inventory.quantity + excluded.quantity <= ?").run(businessId, plan.output.itemId, plan.output.quantity, timestamp, outputItem.stackLimit);
+      if (credit.changes !== 1) throw new Error("PRODUCTION_OUTPUT_FULL");
+      db.prepare("INSERT INTO business_production_batches (id, idempotency_key, business_id, character_id, recipe_id, batch_count, inputs_json, output_item_id, output_quantity, duration_seconds, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(batchId, idempotencyKey, businessId, session.character!.id, recipeId, plan.batchCount, JSON.stringify(plan.inputs), plan.output.itemId, plan.output.quantity, plan.durationSeconds, timestamp);
+      return batchId;
+    });
+    const committedId = commitProduction();
+    const stock = db.prepare("SELECT quantity FROM business_inventory WHERE business_id = ? AND item_id = ?").get(businessId, plan.output.itemId) as { quantity: number };
+    audit(session.account.id, "business.production_completed", { businessId, batchId: committedId, recipeId, batchCount: plan.batchCount });
+    return reply.code(201).send({ ok: true, replayed: false, batchId: committedId, recipeId, inputsConsumed: plan.inputs, output: plan.output, durationSeconds: plan.durationSeconds, outputStock: stock.quantity });
+  } catch (error) {
+    if (error instanceof Error && error.message === "PRODUCTION_INPUT_MISSING") return reply.code(409).send({ error: "Faltan materias primas en el almacén del negocio. No se consumió ningún material." });
+    if (error instanceof Error && error.message === "PRODUCTION_OUTPUT_FULL") return reply.code(409).send({ error: "No hay espacio para almacenar el producto terminado." });
+    if (error instanceof Error && error.message === "PRODUCTION_IDEMPOTENCY_CONFLICT") return reply.code(409).send({ error: "La clave de producción ya se utilizó con otros datos." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo completar la producción." });
+  }
+});
 app.post<{ Params: { businessId: string }; Body: {
   itemId?: string;
   unitPriceCents?: number;
