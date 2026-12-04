@@ -233,37 +233,72 @@ $("#notifications-read-all")?.addEventListener("click", async () => {
   }
 });
 
-function setScreen(name) {
-  const available = ["home", "phone", "map", "transport", "jobs", "chat", "market", "businesses", "inventory", "profile", "more", "services", "housing", "notifications"];
-  if (!available.includes(name)) return;
-  $$(".game-screen").forEach((screen) => screen.classList.toggle("hidden", screen.id !== "screen-" + name));
-$$(".nav-button[data-screen]").forEach((button) => {
-    const active = button.dataset.screen === name;
-    button.classList.toggle("active", active);
-    if (active) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
-  });
+let activePhoneSection = null;
+const PHONE_SECTION_APPS = {
+  map: { app: "maps", title: "Mapas", symbol: "🗺️", description: "Explora provincias, localidades y destinos." },
+  transport: { app: "transport", title: "Transporte", symbol: "🚌", description: "Rutas, vehículos y viajes del país." },
+  jobs: { app: "jobs", title: "Empleo", symbol: "🧰", description: "Encuentra trabajo y gestiona tus turnos." },
+  chat: { app: "messages", title: "TropiChat", symbol: "💬", description: "Conversaciones con otros ciudadanos." },
+  market: { app: "market", title: "Mercado", symbol: "🛒", description: "Tiendas, productos y abastecimiento." },
+  businesses: { app: "business", title: "Empresa", symbol: "🏢", description: "Gestiona tu negocio y actividad económica." },
+  inventory: { app: "bank", title: "Banco y economía", symbol: "💳", description: "Saldos, movimientos e inventario." },
+  profile: { app: "profile", title: "Mi perfil", symbol: "👤", description: "Tu identidad y datos de ciudadano." },
+  services: { app: "services", title: "Servicios", symbol: "⚡", description: "Estado de electricidad, agua y telecomunicaciones." },
+  housing: { app: "housing", title: "Vivienda", symbol: "🏠", description: "Tu hogar y situación residencial." },
+  notifications: { app: "notifications", title: "Notificaciones", symbol: "🔔", description: "Avisos importantes del país y tus aplicaciones." },
+  more: { app: "browser", title: "Portal Cuba Drak", symbol: "🌐", description: "Información y servicios del mundo." }
+};
+const phoneScreenHome = $("#screen-phone");
+const phoneScreenArea = $(".screen-area");
+const phoneAppInfoHost = $("#phone-app-info");
+
+function restorePhoneSection() {
+  if (!activePhoneSection) return;
+  phoneScreenArea.append(activePhoneSection);
+  activePhoneSection.classList.add("hidden");
+  activePhoneSection = null;
+}
+
+function openPhoneSection(name) {
+  const config = PHONE_SECTION_APPS[name];
+  const target = $("#screen-" + name);
+  if (!config || !target) return;
+  restorePhoneSection();
+  activePhoneApp = config.app;
+  activePhoneSection = target;
+  phoneAppInfoHost.replaceChildren();
+  phoneAppInfoHost.className = "app-view-info phone-system-screen-host";
+  phoneAppInfoHost.append(target);
+  target.classList.remove("hidden");
+  $("#phone-app-symbol").textContent = config.symbol;
+  $("#phone-app-title").textContent = config.title;
+  $("#phone-app-description").textContent = config.description;
+  $("#phone-app-launch-chat").classList.add("hidden");
+  $("#phone-app-power").classList.add("hidden");
+  phoneUnlocked = true;
+  renderPhone();
   if (name === "transport") loadFleetPanel();
-  if (name === "services") {
-    loadTelecom();
-    loadPowerGrid();
-    loadPublicEnterprises();
-  }
+  if (name === "services") { loadTelecom(); loadPowerGrid(); loadPublicEnterprises(); }
   if (name === "housing") loadHousing();
   if (name === "chat") loadContacts();
   if (name === "notifications") loadNotifications();
   if (name === "market") loadMarket();
   if (name === "jobs") loadJobs();
-  if (name === "businesses") {
-    loadContacts();
-    loadBusinesses();
+  if (name === "businesses") { loadContacts(); loadBusinesses(); }
+  if (name === "inventory") { loadContacts(); loadEconomy(); loadInventory(); loadAtm(); }
+}
+
+function setScreen(name) {
+  const available = ["home", "phone", ...Object.keys(PHONE_SECTION_APPS)];
+  if (!available.includes(name)) return;
+  if (name === "home" || name === "phone") {
+    restorePhoneSection();
+    activePhoneApp = null;
+    phoneUnlocked = name === "home" ? true : phoneUnlocked;
+    renderPhone();
+    return;
   }
-  if (name === "inventory") {
-    loadContacts();
-    loadEconomy();
-    loadInventory();
-    loadAtm();
-  }
+  openPhoneSection(name);
 }
 
 function updateCitizen(session) {
@@ -286,7 +321,7 @@ async function enterGame(session) {
   landing.classList.add("hidden");
   gamePanel.classList.remove("hidden");
   const requestedScreen = new URLSearchParams(window.location.search).get("screen");
-  setScreen(requestedScreen || "home");
+  setScreen(requestedScreen && requestedScreen !== "home" && requestedScreen !== "phone" ? requestedScreen : "phone");
   updateCitizen(session);
   await Promise.allSettled([loadWorld(), loadPhone(), loadTravel(), checkServer(), syncPresence(), loadServices(), loadWorldEvents(), loadNotifications(), loadContacts(), loadEconomy(), loadInventory(), loadJobs(), loadBusinesses()]);
   if (requestedScreen === "transport") await loadFleetPanel();
@@ -6182,9 +6217,21 @@ function renderPhoneApp(name) {
   $("#phone-app-screen").classList.remove("hidden");
 }
 
-$$("[data-phone-app]").forEach((button) => {
+const PHONE_APP_SCREENS = {
+  maps: "map", transport: "transport", jobs: "jobs", messages: "chat",
+  bank: "inventory", market: "market", business: "businesses",
+  profile: "profile", housing: "housing", services: "services",
+  notifications: "notifications", browser: "more"
+};
+$("[data-phone-app]").forEach((button) => {
   button.addEventListener("click", () => {
-    activePhoneApp = button.dataset.phoneApp;
+    const appId = button.dataset.phoneApp;
+    const target = PHONE_APP_SCREENS[appId];
+    if (target) {
+      openPhoneSection(target);
+      return;
+    }
+    activePhoneApp = appId;
     renderPhone();
     renderPhoneApp(activePhoneApp);
   });
@@ -6201,6 +6248,7 @@ $("#phone-lock").addEventListener("click", () => {
   renderPhone();
 });
 $("#phone-app-back").addEventListener("click", () => {
+  restorePhoneSection();
   activePhoneApp = null;
   renderPhone();
 });
