@@ -1148,7 +1148,6 @@ if (!fuelProfileColumns.some((column) => column.name === "condition_wear_percent
  * SQLite cannot alter a CHECK constraint in place, so copy rows into a
  * replacement table. The inbox API and read-state workflow stay unchanged.
  */
-const playerNotificationColumns = db.pragma("table_info(player_notifications)") as { name: string }[];
 const notificationCategorySql = db.prepare(`SELECT sql FROM sqlite_master
   WHERE type = 'table' AND name = 'player_notifications'`).get() as { sql: string } | undefined;
 if (notificationCategorySql && !notificationCategorySql.sql.includes("'water'")) {
