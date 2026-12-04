@@ -304,6 +304,12 @@ La residencia determina dónde funciona el cargador doméstico. Todavía faltan 
 - Combustible y repuestos tienen existencias simuladas en litros y piezas, capacidades de almacén y libro idempotente de movimientos.
 - Los controles administrativos ajustan las cantidades; la salida de vehículos consume litros de la reserva.
 - La reposición explícita usa `POST /api/admin/public-enterprises/stock`, protegida por `WORLD_ADMIN_TOKEN`.
+- La distribución automática se activa al bajar un almacén al 55% de su capacidad; busca excedentes sin reducir el almacén proveedor por debajo de su reserva del 70% y repone hasta el 60%, con lotes máximos por recurso.
+- El servidor no inventa combustible ni piezas: descuenta el lote del almacén de origen al salir y lo acredita al destino cuando llega. Si el almacén de destino no tiene espacio, el camión queda en estado `arrived` hasta que pueda descargar.
+- Los envíos automáticos requieren un camión o furgón de la flota, un conductor NPC de turno y una asignación de almacén. Se registran posición actual, capacidad de carga, combustible y condición del vehículo.
+- `POST /api/admin/fleet/vehicles` permite registrar el vehículo; luego `POST /api/admin/public-enterprises/supply-vehicles` lo asigna a una provincia/localidad con su capacidad abstracta de carga.
+- `GET /api/admin/public-enterprises/supply-vehicles` consulta la flota y su disponibilidad; `GET /api/admin/public-enterprises/supply-deliveries` muestra origen, destino, conductor, vehículo, carga, estado y llegada.
+- El tiempo de ruta se modifica por la capacidad operativa de transporte y la condición del camión. Cada viaje consume combustible del vehículo y reduce gradualmente su condición; la estimación no representa tráfico ni GPS reales.
 
 
 El panel administrativo de servicios incluye reposición por cantidad para combustible y repuestos. Las fichas de empresas muestran cantidades/capacidades del almacén y los nombres/oficios de la guardia NPC actualmente activa.
