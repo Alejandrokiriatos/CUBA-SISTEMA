@@ -85,11 +85,16 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - El resultado de la liquidación se conserva en `locality_water_distribution_settlements`; las consultas ciudadanas y administrativas leen el mismo reparto. El ciclo autónomo lo actualiza cada 30 segundos aunque no haya jugadores conectados.
 - La disponibilidad y presión del agua afectan la capacidad operativa de las empresas públicas que dependen del acueducto y agregan restricciones cuando hay interrupciones.
 - Los cambios de electricidad se reflejan en `locality_infrastructure`, crean eventos/incidencias y afectan cargadores y empresas públicas.
+- La red móvil dispone de antenas locales persistentes por provincia/localidad, con capacidad Mbps, abonados, consumo eléctrico y batería de respaldo.
+- Cada antena se puede vincular a uno o varios barrios con intensidad de señal, usuarios y tráfico de fondo; varias antenas pueden cubrir una zona y su capacidad se comparte con la demanda local.
+- Las baterías de antenas se descargan durante apagones y se recargan cuando vuelve la electricidad; el ciclo autónomo liquida energía cada 30 segundos sin depender de jugadores conectados.
+- Cobertura y congestión por barrio modifican la calidad, velocidad y latencia de Internet; los SMS, llamadas, mensajes, descargas y Drak Market exigen cobertura cuando hay antenas configuradas.
+- Administración dispone de `POST /api/admin/mobile-network/site`, `POST /api/admin/mobile-network/coverage` y `GET /api/admin/mobile-network/sites` para configurar y consultar antenas y barrios cubiertos.
 - API protegida para consultar los servicios de la localidad actual y API ciudadana para consultar el estado eléctrico provincial/local.
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** unificar el presupuesto hidráulico del acueducto principal, los barrios equipados y las viviendas/sectores sin equipo secundario para conservar un único depósito lógico; completar la calibración de demanda y prioridades; ampliar catálogos de repuestos/cuadrillas y consumo por aparato; añadir respaldo doméstico, depósitos intermedios y planificación automática de cisternas; mejorar la cobertura de red móvil por antena y barrio; y terminar los paneles administrativos de infraestructura. El modelo sigue usando parámetros de simulación, no telemetría por circuito, barrio o vivienda.
+**Pendiente:** unificar el presupuesto hidráulico del acueducto principal, los barrios equipados y las viviendas/sectores sin equipo secundario en un único depósito lógico; calibrar demanda y prioridades; ampliar repuestos/cuadrillas, consumo por aparato, respaldo doméstico, depósitos intermedios y planificación automática de cisternas; descontar el consumo normal de antenas de la demanda del circuito; añadir averías y reparación por antena, propagación geográfica/interferencias y conmutación entre celdas; y terminar paneles administrativos visuales. El modelo usa parámetros configurables y observaciones agregadas, no telemetría por circuito, barrio o vivienda.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
