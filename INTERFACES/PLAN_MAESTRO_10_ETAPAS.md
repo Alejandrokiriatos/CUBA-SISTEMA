@@ -8,7 +8,7 @@
 
 ## Repriorización de desarrollo
 
-El agua y el acueducto siguen siendo sistemas secundarios dentro de la simulación nacional. Se mantienen funcionales y se ampliarán cuando corresponda, pero no deben absorber el desarrollo principal. La prioridad inmediata es cerrar los cimientos del mundo multijugador, la economía de ciudadanos y empresas, el empleo, el transporte y la gestión estatal. La siguiente ampliación económica debe extender las cadenas productivas, la compra de materias primas, los costes de operación y la nómina empresarial antes de dedicar otro bloque grande a los sistemas hidráulicos. La sincronización de jugadores y las transacciones económicas tienen prioridad sobre ampliar detalles hidráulicos.
+El agua y el acueducto siguen siendo sistemas secundarios dentro de la simulación nacional. Se mantienen funcionales y se ampliarán cuando corresponda, pero no deben absorber el desarrollo principal. La prioridad inmediata es cerrar los cimientos del mundo multijugador, la economía de ciudadanos y empresas, el empleo, el transporte y la gestión estatal. Ya se conectaron cadenas productivas iniciales (panadería, taller, ladrillera y carpintería), compra local de materias primas, costos operativos diarios con cobro autónomo y liquidación manual de nóminas privadas. El siguiente bloque económico debe completar contratos salariales y automatización de pagos, impagos/deudas, proveedores y pedidos mayoristas, precios dinámicos, impuestos y contabilidad de empresas estatales antes de dedicar otro bloque grande a los sistemas hidráulicos. La sincronización de jugadores y las transacciones económicas tienen prioridad sobre ampliar detalles hidráulicos.
 
 ## Principios de arquitectura
 
