@@ -903,6 +903,7 @@ db.exec(`
     quantity_units INTEGER NOT NULL CHECK (quantity_units > 0),
     transport_company_id TEXT NOT NULL DEFAULT 'transporte-provincial',
     transport_staff_id TEXT NOT NULL REFERENCES public_enterprise_npc_staff(id),
+    transport_vehicle_id TEXT REFERENCES fleet_vehicles(id) ON DELETE SET NULL,
     transport_fuel_units INTEGER NOT NULL DEFAULT 0 CHECK (transport_fuel_units >= 0),
     status TEXT NOT NULL DEFAULT 'in_transit'
       CHECK (status IN ('in_transit','arrived','delivered','cancelled')),
@@ -920,6 +921,19 @@ db.exec(`
   CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_public_supply_delivery
     ON public_enterprise_supply_deliveries(company_id, resource_type, destination_province_id, destination_locality_id)
     WHERE status IN ('in_transit','arrived');
+
+  -- General freight trucks/vans serving state-enterprise warehouses.
+  CREATE TABLE IF NOT EXISTS public_enterprise_supply_vehicles (
+    vehicle_id TEXT PRIMARY KEY REFERENCES fleet_vehicles(id) ON DELETE CASCADE,
+    capacity_units INTEGER NOT NULL CHECK (capacity_units BETWEEN 1 AND 100000),
+    current_province_id TEXT NOT NULL,
+    current_locality_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'available'
+      CHECK (status IN ('available','in_transit','arrived','maintenance')),
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_supply_vehicles_location
+    ON public_enterprise_supply_vehicles(current_province_id, current_locality_id, status);
 `);
 
 // Additive migration for deliveries created by earlier builds of the supply module.
@@ -927,6 +941,10 @@ const publicSupplyDeliveryColumns = db.pragma("table_info(public_enterprise_supp
 if (publicSupplyDeliveryColumns.length
   && !publicSupplyDeliveryColumns.some((column) => column.name === "origin_company_id")) {
   db.exec("ALTER TABLE public_enterprise_supply_deliveries ADD COLUMN origin_company_id TEXT NOT NULL DEFAULT 'empresa-electrica'");
+}
+if (publicSupplyDeliveryColumns.length
+  && !publicSupplyDeliveryColumns.some((column) => column.name === "transport_vehicle_id")) {
+  db.exec("ALTER TABLE public_enterprise_supply_deliveries ADD COLUMN transport_vehicle_id TEXT REFERENCES fleet_vehicles(id) ON DELETE SET NULL");
 }
 
 // Migrate the stock ledger so inter-locality transfers have explicit movement types.
