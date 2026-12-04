@@ -82,6 +82,7 @@ export type MobileNeighborhoodQuality = {
   effectiveUploadMbps: number;
   effectiveLatencyMs: number;
   qualityFactor: number;
+  qualityScore: number;
   status: "Sin cobertura" | "Saturada" | "Limitada" | "Disponible";
 };
 
@@ -96,9 +97,11 @@ export function calculateMobileNeighborhoodQuality(input: {
   coverages: MobileCellCoverage[];
   sites: MobileCellServiceSite[];
 }): MobileNeighborhoodQuality {
-  const configuredSites = Math.min(input.coverages.length, input.sites.length);
-  const usable = input.coverages.map((coverage, index) => ({ coverage, site: input.sites[index] }))
-    .filter(item => item.site.active && item.coverage.signalPercent > 0 && input.mobileNetworkAvailable);
+  const pairs = input.coverages.slice(0, Math.min(input.coverages.length, input.sites.length))
+    .map((coverage, index) => ({ coverage, site: input.sites[index] }));
+  const configuredSites = pairs.length;
+  const usable = pairs.filter(item => item.site.active
+    && item.coverage.signalPercent > 0 && input.mobileNetworkAvailable);
   let uncoveredFactor = 1;
   for (const item of usable) uncoveredFactor *= 1 - percent(item.coverage.signalPercent) / 100;
   const coveragePercent = Math.round((1 - uncoveredFactor) * 100);
@@ -137,6 +140,7 @@ export function calculateMobileNeighborhoodQuality(input: {
     effectiveUploadMbps,
     effectiveLatencyMs,
     qualityFactor: round(qualityFactor),
+    qualityScore: Math.round(Math.max(0, Math.min(100, input.provincialQualityScore)) * qualityFactor),
     status
   };
 }
