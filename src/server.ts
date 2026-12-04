@@ -9862,7 +9862,39 @@ app.post("/api/jobs/shift/end", async (request, reply) => {
         .get(shift.id, session.character!.id) as { status: string } | undefined;
       if (!current || current.status !== "active") throw new Error("SHIFT_ALREADY_COMPLETED");
 
-      const wallet = ensureWallet(session.character!.id);
+      const employeeLocation = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+        .get(session.character!.id) as { province_id: string; locality_id: string } | undefined;
+      if (!employeeLocation) throw new Error("EMPLOYEE_LOCATION_MISSING");
+
+      // State-company wages are paid from that company's real local cash account.
+      // The transaction remains open if the treasury cannot cover the wage, so
+      // the player can retry after the company receives funding.
+      const account = db.prepare(`SELECT balance_cents FROM public_enterprise_financial_accounts
+        WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+        .get(shift.company_id, employeeLocation.province_id, employeeLocation.locality_id) as
+          { balance_cents: number } | undefined;
+      if (!account || account.balance_cents < paidCents)
+        throw new Error("INSUFFICIENT_PUBLIC_ENTERPRISE_FUNDS");
+      const nextBalance = calculatePublicEnterpriseBalance(account.balance_cents, "expense", paidCents);
+      if (nextBalance === null) throw new Error("INVALID_PUBLIC_ENTERPRISE_BALANCE");
+
+      const debit = db.prepare(`UPDATE public_enterprise_financial_accounts
+        SET balance_cents = ?, updated_at = ?
+        WHERE company_id = ? AND province_id = ? AND locality_id = ? AND balance_cents = ?`)
+        .run(nextBalance, endedAt, shift.company_id, employeeLocation.province_id,
+          employeeLocation.locality_id, account.balance_cents);
+      if (debit.changes !== 1) throw new Error("PUBLIC_ENTERPRISE_BALANCE_CHANGED");
+
+      db.prepare(`INSERT INTO public_enterprise_financial_movements
+        (id, idempotency_key, company_id, province_id, locality_id, movement_type, category,
+         amount_cents, balance_after_cents, description, reference_id, actor_character_id, created_at)
+        VALUES (?, ?, ?, ?, ?, 'expense', 'salary', ?, ?, ?, ?, ?, ?)`)
+        .run(randomUUID(), "public-wage:" + shift.id, shift.company_id, employeeLocation.province_id,
+          employeeLocation.locality_id, paidCents, nextBalance,
+          "Nómina · " + offer.job.title + " · " + creditedHours + " hora(s)",
+          shift.id, session.character!.id, endedAt);
+
+      ensureWallet(session.character!.id);
       db.prepare("UPDATE player_wallets SET bank_cents = bank_cents + ?, updated_at = ? WHERE character_id = ?")
         .run(paidCents, endedAt, session.character!.id);
 
@@ -9881,6 +9913,8 @@ app.post("/api/jobs/shift/end", async (request, reply) => {
   } catch (error) {
     if (error instanceof Error && error.message === "SHIFT_ALREADY_COMPLETED")
       return reply.code(409).send({ error: "Este turno ya fue finalizado." });
+    if (error instanceof Error && error.message === "INSUFFICIENT_PUBLIC_ENTERPRISE_FUNDS")
+      return reply.code(409).send({ error: "La empresa estatal no tiene fondos suficientes en esta localidad. El turno sigue pendiente y podrás cobrar cuando reciba una asignación o ingresos." });
     request.log.error(error);
     return reply.code(409).send({ error: "No se pudo cerrar el turno ni registrar la nómina." });
   }
