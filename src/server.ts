@@ -3413,22 +3413,78 @@ function settleWaterLocalityDistribution(
   }).immediate();
 }
 
+
+function applyWaterDistributionSummaryToLocalitySnapshot(
+  provinceId: string,
+  localityId: string,
+  base: Record<string, any>
+) {
+  if (!base.configured) return base;
+  const settlement = db.prepare(`SELECT total_demand_m3, total_delivered_m3,
+      total_unmet_m3, interval_hours, last_settled_at
+    FROM locality_water_distribution_settlements
+    WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId) as {
+      total_demand_m3: number; total_delivered_m3: number;
+      total_unmet_m3: number; interval_hours: number; last_settled_at: string;
+    } | undefined;
+  if (!settlement) return base;
+  const tank = db.prepare(`SELECT stored_volume_m3
+    FROM locality_water_infrastructure WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId) as { stored_volume_m3: number } | undefined;
+  const storedVolumeM3 = Math.max(0, tank?.stored_volume_m3 ?? base.storedVolumeM3 ?? 0);
+  const dailyDemandM3 = Math.max(0, Number(base.dailyDemandM3 ?? 0));
+  const productionCoveragePercent = dailyDemandM3 > 0
+    ? Math.min(100, Number(base.dailyProductionCapacityM3 ?? 0) / dailyDemandM3 * 100)
+    : 100;
+  const storagePercent = Number(base.storageCapacityM3 ?? 0) > 0
+    ? storedVolumeM3 / Number(base.storageCapacityM3) * 100 : 0;
+  const waterPressurePercent = Math.round(Math.min(100,
+    productionCoveragePercent * 0.7 + storagePercent * 0.3));
+  const supplyCoveragePercent = settlement.total_demand_m3 > 0
+    ? Math.round(Math.min(100, settlement.total_delivered_m3 / settlement.total_demand_m3 * 100))
+    : Number(base.supplyCoveragePercent ?? 100);
+  const waterAvailable = Boolean(base.waterAvailable) || storedVolumeM3 > 0
+    || settlement.total_delivered_m3 > 0;
+  const status = !waterAvailable ? "outage"
+    : waterPressurePercent >= 65 && supplyCoveragePercent >= 90 ? "stable"
+      : waterPressurePercent >= 25 ? "low_pressure" : "restricted";
+  return {
+    ...base,
+    waterAvailable,
+    status,
+    storedVolumeM3,
+    waterPressurePercent,
+    supplyCoveragePercent,
+    deliveredM3SinceUpdate: settlement.total_delivered_m3,
+    unmetDemandM3SinceUpdate: settlement.total_unmet_m3,
+    totalDemandM3SinceUpdate: settlement.total_demand_m3,
+    totalDeliveredM3SinceUpdate: settlement.total_delivered_m3,
+    totalUnmetDemandM3SinceUpdate: settlement.total_unmet_m3,
+    waterDistributionIntervalHours: settlement.interval_hours,
+    waterDistributionUpdatedAt: settlement.last_settled_at
+  };
+}
+
 function getWaterSectorSnapshot(
   provinceId: string,
   localityId: string,
   neighborhood: string,
   base = getLocalityWaterSnapshot(provinceId, localityId)
 ) {
+  let localityBase = applyWaterDistributionSummaryToLocalitySnapshot(
+    provinceId, localityId, base as Record<string, any>
+  );
   const normalizedNeighborhood = neighborhood.trim().replace(/\s+/g, " ");
   const row = db.prepare(`SELECT * FROM locality_water_sectors
     WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
     .get(provinceId, localityId, normalizedNeighborhood) as LocalityWaterSectorRow | undefined;
-  if (!row || !base.configured) {
+  if (!row || !localityBase.configured) {
     return {
-      ...base,
-      localityWaterAvailable: base.waterAvailable,
-      localityWaterPressurePercent: base.waterPressurePercent,
-      localitySupplyCoveragePercent: base.supplyCoveragePercent,
+      ...localityBase,
+      localityWaterAvailable: localityBase.waterAvailable,
+      localityWaterPressurePercent: localityBase.waterPressurePercent,
+      localitySupplyCoveragePercent: localityBase.supplyCoveragePercent,
       sectorConfigured: false,
       sectorNeighborhood: normalizedNeighborhood,
       pipeConditionPercent: null,
@@ -3438,9 +3494,9 @@ function getWaterSectorSnapshot(
   }
 
   const state = calculateWaterSectorState({
-    localityWaterAvailable: Boolean(base.waterAvailable),
-    localityPressurePercent: base.waterPressurePercent ?? 0,
-    localityCoveragePercent: base.supplyCoveragePercent ?? 0,
+    localityWaterAvailable: Boolean(localityBase.waterAvailable),
+    localityPressurePercent: localityBase.waterPressurePercent ?? 0,
+    localityCoveragePercent: localityBase.supplyCoveragePercent ?? 0,
     pipeConditionPercent: row.pipe_condition_percent,
     valveOpen: Boolean(row.valve_open)
   });
@@ -3458,6 +3514,9 @@ function getWaterSectorSnapshot(
   const timestamp = now();
   if (equipment) {
     const allocations = settleWaterLocalityDistribution(provinceId, localityId, base);
+    localityBase = applyWaterDistributionSummaryToLocalitySnapshot(
+      provinceId, localityId, base as Record<string, any>
+    );
     equipment = db.prepare(`SELECT * FROM locality_water_sector_equipment
       WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
       .get(provinceId, localityId, normalizedNeighborhood) as typeof equipment;
@@ -3540,10 +3599,10 @@ function getWaterSectorSnapshot(
     }[];
 
   return {
-    ...base,
-    localityWaterAvailable: base.waterAvailable,
-    localityWaterPressurePercent: base.waterPressurePercent,
-    localitySupplyCoveragePercent: base.supplyCoveragePercent,
+    ...localityBase,
+    localityWaterAvailable: localityBase.waterAvailable,
+    localityWaterPressurePercent: localityBase.waterPressurePercent,
+    localitySupplyCoveragePercent: localityBase.supplyCoveragePercent,
     waterAvailable: effectiveState.waterAvailable,
     status: effectiveState.status,
     waterPressurePercent: effectiveState.waterPressurePercent,
