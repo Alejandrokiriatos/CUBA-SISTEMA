@@ -281,7 +281,7 @@ app.get("/api/housing", async (request, reply) => {
     services: {
       electricityAvailable: Boolean(power.electricity_available),
       mobileNetworkAvailable: Boolean(power.mobile_network_available),
-      networkQuality: getTelecomQualitySnapshot(home.province_id, home.locality_id),
+      networkQuality: getTelecomQualitySnapshot(home.province_id, home.locality_id, home.neighborhood),
       water: {
         connected: Boolean(home.water_connected),
         available: water.configured ? Boolean(water.waterAvailable) && Boolean(home.water_connected) : null,
@@ -437,7 +437,8 @@ app.get("/api/world/services", async (request, reply) => {
     localityId: services.locality_id,
     electricityAvailable: Boolean(services.electricity_available),
     mobileNetworkAvailable: Boolean(services.mobile_network_available),
-    networkQuality: getTelecomQualitySnapshot(character.province_id, character.locality_id),
+    networkQuality: getTelecomQualitySnapshot(character.province_id, character.locality_id,
+      getCharacterResidenceNeighborhood(session.character.id, character.province_id, character.locality_id)),
     pendingMessages: outbox,
     outageReason: services.outage_reason,
     updatedAt: services.updated_at
@@ -490,7 +491,8 @@ app.get("/api/world/telecom", async (request, reply) => {
       localityId: character.locality_id,
       electricityAvailable: Boolean(services.electricity_available),
       mobileNetworkAvailable: Boolean(services.mobile_network_available),
-      networkQuality: getTelecomQualitySnapshot(character.province_id, character.locality_id),
+      networkQuality: getTelecomQualitySnapshot(character.province_id, character.locality_id,
+        getCharacterResidenceNeighborhood(session.character.id, character.province_id, character.locality_id)),
       outageReason: services.outage_reason,
       updatedAt: services.updated_at
     },
@@ -3781,6 +3783,17 @@ function countNeighborhoodMobileUsers(provinceId: string, localityId: string, ne
   return result.count;
 }
 
+function getCharacterResidenceNeighborhood(
+  characterId: string,
+  provinceId: string,
+  localityId: string
+): string | undefined {
+  const row = db.prepare(`SELECT neighborhood FROM housing_residences
+    WHERE character_id = ? AND province_id = ? AND locality_id = ?`)
+    .get(characterId, provinceId, localityId) as { neighborhood: string } | undefined;
+  return row?.neighborhood;
+}
+
 function getMobileNeighborhoodQuality(
   provinceId: string,
   localityId: string,
@@ -5755,7 +5768,8 @@ function getPhoneConnectivity(characterId: string) {
   if (!character) return null;
   const phone = updatePhoneBattery(characterId);
   const infrastructure = getLocalityInfrastructure(character.province_id, character.locality_id);
-  const network = getTelecomQualitySnapshot(character.province_id, character.locality_id);
+  const network = getTelecomQualitySnapshot(character.province_id, character.locality_id,
+    getCharacterResidenceNeighborhood(characterId, character.province_id, character.locality_id));
   const online = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
     .get(characterId, new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString()));
   return { travel, character, phone, infrastructure, network, online };
