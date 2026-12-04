@@ -64,7 +64,7 @@ Se incorpora el primer modelo dirigido de tuberías entre nodos de infraestructu
 - `POST /api/admin/water/pipe-segments`: crea o actualiza un tramo con nodos, capacidad, condición, fugas, válvula y estado activo.
 - `GET /api/admin/water/pipe-segments?provinceId=...&localityId=...`: lista los tramos de la localidad.
 - Ambos endpoints exigen `WORLD_ADMIN_TOKEN` y `x-world-admin-token`.
-- Cuando una localidad tiene tramos configurados, el suministro principal dirigido a un sector equipado se calcula desde el nodo `source` hasta `neighborhood:<nombre-del-barrio-en-minúsculas>`. Si no hay tramos configurados se conserva el reparto anterior, evitando cortar redes que todavía no se han modelado.
+- Cuando una localidad tiene tramos configurados, el suministro principal dirigido a un sector equipado se calcula desde el nodo `source` hasta `neighborhood:<nombre-del-barrio-en-minúsculas>`. Si no hay tramos físicos configurados, se crean conexiones directas virtuales por barrio, pero la producción/depósito sigue compartida y no se duplica.
 
 Convención de nodos: el primer nodo de la red debe llamarse `source`; el nodo final de cada barrio equipado debe llamarse `neighborhood:<barrio>`. Los nodos intermedios son libres.
 
