@@ -7948,12 +7948,20 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
       /almacen|inventario|mercanc[ií]a|despach/i.test(npc.jobTitle)
     ) ?? warehouseStaffing.npcRoster[0];
     if (!warehouseStaff) continue;
+    const warehouseOperation = getPublicEnterpriseOperation(
+      MARKET_WAREHOUSE_COMPANY_ID, warehouse.province_id, warehouse.locality_id
+    );
+    if (warehouseOperation && warehouseOperation.operatingPercent < 25) continue;
 
     const transportStaffing = getPublicEnterpriseStaffingState(
       "transporte-provincial", warehouse.province_id, warehouse.locality_id
     );
     const driver = transportStaffing.npcRoster[0];
     if (!driver) continue;
+    const transportOperation = getPublicEnterpriseOperation(
+      "transporte-provincial", warehouse.province_id, warehouse.locality_id
+    );
+    if (transportOperation && transportOperation.operatingPercent < 25) continue;
     const transportFuelCost = warehouse.province_id === stock.province_id ? 3 : 8;
     const transportFuel = getPublicEnterpriseStockState(
       "transporte-provincial", warehouse.province_id, warehouse.locality_id
@@ -8004,8 +8012,9 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
       }).immediate();
       if (result) return result;
     } catch (error) {
-      if (error instanceof Error && error.message === "PUBLIC_STOCK_INSUFFICIENT"
-        || error instanceof Error && error.message === "MARKET_WAREHOUSE_INSUFFICIENT") continue;
+      if (error instanceof Error
+        && (error.message === "PUBLIC_STOCK_INSUFFICIENT"
+          || error.message === "MARKET_WAREHOUSE_INSUFFICIENT")) continue;
       app.log.error({ error, itemId: stock.item_id, provinceId: stock.province_id,
         localityId: stock.locality_id }, "No se pudo despachar mercancía al comercio");
     }
@@ -9400,6 +9409,16 @@ app.get("/api/market", async (request, reply) => {
     };
   });
 
+  const marketStockAvailability = {
+    availableProducts: items.filter((item) => item.stock > 0).length,
+    totalProducts: items.length,
+    outOfStockProducts: items.filter((item) => item.stock <= 0).length,
+    incomingUnits: items.reduce((sum, item) => sum + item.incomingStock, 0),
+    stockAvailabilityPercent: items.length
+      ? Math.round(items.filter((item) => item.stock > 0).length / items.length * 100)
+      : 100
+  };
+
   const purchases = db.prepare(`SELECT id, shop_id, item_id, quantity, unit_price_cents,
       total_price_cents, payment_method, created_at
     FROM market_transactions
@@ -9418,8 +9437,13 @@ app.get("/api/market", async (request, reply) => {
       operatingPercent: commerceOperation.operatingPercent,
       status: commerceOperation.status,
       statusLabel: commerceOperation.statusLabel,
-      activeRestrictions: commerceOperation.activeRestrictions
-    } : null,
+      activeRestrictions: commerceOperation.activeRestrictions,
+      ...marketStockAvailability
+    } : {
+      ...marketStockAvailability,
+      statusLabel: marketStockAvailability.outOfStockProducts > 0
+        ? "Existencias limitadas" : "Inventario disponible"
+    },
     shops: [...new Set(items.map((item) => item.shopId))].map((shopId) => ({
       id: shopId,
       name: items.find((item) => item.shopId === shopId)?.shopName ?? shopId,
