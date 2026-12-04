@@ -8351,12 +8351,30 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
     const transportStaffing = getPublicEnterpriseStaffingState(
       "transporte-provincial", warehouse.province_id, warehouse.locality_id
     );
-    const driver = transportStaffing.npcRoster[0];
+    const driver = transportStaffing.npcRoster.find((npc) =>
+      /conductor|chofer|camion/i.test(npc.jobTitle)
+    ) ?? transportStaffing.npcRoster[0];
     if (!driver) continue;
     const transportOperation = getPublicEnterpriseOperation(
       "transporte-provincial", warehouse.province_id, warehouse.locality_id
     );
     if (transportOperation && transportOperation.operatingPercent < 25) continue;
+    const transportVehicle = db.prepare(`SELECT v.id, v.code, v.capacity, v.fuel_percent,
+        v.condition_percent, sv.capacity_units
+      FROM fleet_vehicles v
+      JOIN public_enterprise_supply_vehicles sv ON sv.vehicle_id = v.id
+      WHERE v.company_id = 'transporte-provincial'
+        AND v.vehicle_type IN ('truck','van')
+        AND v.status = 'active' AND v.fuel_percent > 0 AND v.condition_percent > 0
+        AND sv.status = 'available'
+        AND sv.current_province_id = ? AND sv.current_locality_id = ?
+        AND MIN(v.capacity, sv.capacity_units) >= ?
+      ORDER BY v.condition_percent DESC, v.fuel_percent DESC, v.created_at ASC LIMIT 1`)
+      .get(warehouse.province_id, warehouse.locality_id, plan.deliveryUnits) as {
+        id: string; code: string; capacity: number; fuel_percent: number;
+        condition_percent: number; capacity_units: number;
+      } | undefined;
+    if (!transportVehicle) continue;
     const transportFuelCost = warehouse.province_id === stock.province_id ? 3 : 8;
     const transportFuel = getPublicEnterpriseStockState(
       "transporte-provincial", warehouse.province_id, warehouse.locality_id
@@ -8368,8 +8386,17 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
     const deliveryId = randomUUID();
     const idempotencyKey = "market-supply:" + deliveryId;
     const departureAt = now();
-    const arrivalAt = new Date(Date.now()
-      + getTravelDurationSeconds(warehouse.province_id, stock.province_id) * 1000).toISOString();
+    const originOperationPercent = transportOperation?.operatingPercent ?? 100;
+    const destinationTransportOperation = getPublicEnterpriseOperation(
+      "transporte-provincial", stock.province_id, stock.locality_id
+    );
+    const travelProfile = calculatePublicSupplyTravelProfile({
+      baseTravelSeconds: getTravelDurationSeconds(warehouse.province_id, stock.province_id),
+      originOperatingPercent: originOperationPercent,
+      destinationOperatingPercent: destinationTransportOperation?.operatingPercent ?? 100,
+      vehicleConditionPercent: transportVehicle.condition_percent
+    });
+    const arrivalAt = new Date(Date.now() + travelProfile.durationSeconds * 1000).toISOString();
     try {
       const result = db.transaction(() => {
         const alreadyActive = db.prepare("SELECT 1 FROM locality_market_supply_deliveries WHERE destination_province_id = ? AND destination_locality_id = ? AND shop_id = ? AND item_id = ? AND status IN ('in_transit','arrived')")
@@ -8389,13 +8416,13 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
         const quantity = livePlan?.deliveryUnits ?? 0;
         if (quantity < 1) return null;
 
-        db.prepare("INSERT INTO locality_market_supply_deliveries (id, idempotency_key, company_id, item_id, shop_id, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, quantity_units, warehouse_staff_id, receiving_staff_id, transport_staff_id, transport_fuel_units, status, departure_at, arrival_at, created_at, updated_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_transit', ?, ?, ?, ?, ?)")
+        db.prepare("INSERT INTO locality_market_supply_deliveries (id, idempotency_key, company_id, item_id, shop_id, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, quantity_units, warehouse_staff_id, receiving_staff_id, transport_staff_id, transport_vehicle_id, transport_fuel_units, status, departure_at, arrival_at, created_at, updated_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_transit', ?, ?, ?, ?, ?)")
           .run(deliveryId, idempotencyKey, MARKET_WAREHOUSE_COMPANY_ID, stock.item_id,
             stock.shop_id, warehouse.province_id, warehouse.locality_id,
             stock.province_id, stock.locality_id, quantity,
-            warehouseStaff.id, receivingStaff.id, driver.id, transportFuelCost,
+            warehouseStaff.id, receivingStaff.id, driver.id, transportVehicle.id, transportFuelCost,
             departureAt, arrivalAt, departureAt, departureAt,
-            "Reposición automática de tienda desde almacén estatal; mercancía descontada al despacho.");
+            "Reposición mayorista en camión " + transportVehicle.code + "; mercancía descontada al despacho.");
         changeMarketWarehouseStock(
           warehouse.province_id, warehouse.locality_id, stock.item_id, -quantity,
           "delivery_out", "Salida de mercancía hacia " + stock.shop_id + ".",
@@ -8406,6 +8433,12 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
           "fuel", transportFuelCost, "Combustible para reparto de mercancías estatales.",
           "market-delivery-transport:" + deliveryId, null, deliveryId
         );
+        db.prepare("UPDATE fleet_vehicles SET fuel_percent = MAX(0, fuel_percent - ?), mileage = mileage + ?, status = 'active' WHERE id = ? AND status = 'active'")
+          .run(travelProfile.vehicleFuelCostPercent,
+            Math.max(1, Math.ceil(travelProfile.durationSeconds / 60)), transportVehicle.id);
+        const vehicleReservation = db.prepare("UPDATE public_enterprise_supply_vehicles SET status = 'in_transit', updated_at = ? WHERE vehicle_id = ? AND status = 'available'")
+          .run(departureAt, transportVehicle.id);
+        if (vehicleReservation.changes !== 1) throw new Error("MARKET_TRUCK_UNAVAILABLE");
         return { id: deliveryId, quantityUnits: quantity, arrivalAt };
       }).immediate();
       if (result) return result;
@@ -8431,14 +8464,19 @@ function processMarketSupplyArrivals() {
     if (!product) continue;
     try {
       const result = db.transaction(() => {
-        const current = db.prepare("SELECT status, quantity_units, receiving_staff_id FROM locality_market_supply_deliveries WHERE id = ?")
+        const current = db.prepare("SELECT status, quantity_units, receiving_staff_id, transport_vehicle_id FROM locality_market_supply_deliveries WHERE id = ?")
           .get(delivery.id) as {
             status: string; quantity_units: number; receiving_staff_id: string | null;
+            transport_vehicle_id: string | null;
           } | undefined;
         if (!current || !["in_transit", "arrived"].includes(current.status)) return "skipped";
         if (current.status === "in_transit") {
           db.prepare("UPDATE locality_market_supply_deliveries SET status = 'arrived', updated_at = ? WHERE id = ? AND status = 'in_transit'")
             .run(timestamp, delivery.id);
+          if (current.transport_vehicle_id) {
+            db.prepare("UPDATE public_enterprise_supply_vehicles SET status = 'arrived', current_province_id = ?, current_locality_id = ?, updated_at = ? WHERE vehicle_id = ? AND status = 'in_transit'")
+              .run(delivery.destination_province_id, delivery.destination_locality_id, timestamp, current.transport_vehicle_id);
+          }
         }
         const receivingStaffing = getPublicEnterpriseStaffingState(
           MARKET_WAREHOUSE_COMPANY_ID,
@@ -8481,6 +8519,10 @@ function processMarketSupplyArrivals() {
           "Entrada de mercancía recibida desde almacén estatal.", timestamp);
         db.prepare("UPDATE locality_market_supply_deliveries SET status = 'delivered', delivered_at = ?, updated_at = ? WHERE id = ? AND status = 'arrived'")
           .run(timestamp, timestamp, delivery.id);
+        if (current.transport_vehicle_id) {
+          db.prepare("UPDATE public_enterprise_supply_vehicles SET status = 'available', updated_at = ? WHERE vehicle_id = ? AND status = 'arrived'")
+            .run(timestamp, current.transport_vehicle_id);
+        }
         return "delivered";
       }).immediate();
       if (result === "delivered") delivered += 1;
