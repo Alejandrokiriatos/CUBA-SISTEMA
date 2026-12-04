@@ -5567,6 +5567,10 @@ async function renderPhoneAppStore() {
     }
     info.append(card);
   });
+  const deviceMarket = $(".phone-market-card");
+  const usedMarket = $(".phone-used-market-card");
+  if (deviceMarket) info.append(deviceMarket);
+  if (usedMarket) info.append(usedMarket);
 }
 
 async function changePhoneAppInstallation(appId, action) {
@@ -6177,6 +6181,9 @@ function renderPhoneAgenda() {
 }
 
 function renderPhoneApp(name) {
+  // Detail cards are mounted only inside the relevant phone app, never beside the device.
+  const detailCards = $(".phone-details > .detail-card");
+  detailCards.forEach((card) => $(".phone-details").append(card));
   const app = phoneApps[name];
   if (!app) return;
   $("#phone-app-symbol").textContent = app.symbol;
@@ -6187,6 +6194,8 @@ function renderPhoneApp(name) {
   info.className = "app-view-info";
   if (name === "settings") {
     info.textContent = "Modelo: " + phoneState.model.name + "\nBatería: " + Math.round(phoneState.batteryPercent) + "%\nEstado: " + (phoneState.poweredOn ? "encendido" : "apagado") + "\nLa energía y la cobertura son sistemas independientes.";
+    const deviceStatus = $(".phone-details > .detail-card");
+    if (deviceStatus) info.append(deviceStatus);
   } else if (name === "mibarrio") {
     info.className = "app-view-info phone-app-info phone-social-content";
     info.textContent = "Cargando MiBarrio...";
