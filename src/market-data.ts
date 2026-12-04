@@ -53,6 +53,46 @@ export const MARKET_PRODUCTS: MarketProduct[] = [
     startingStock: 10
   },
   {
+    id: "harina",
+    shopId: "tienda-barrio",
+    shopName: "Tienda del Barrio",
+    name: "Harina",
+    category: "material",
+    description: "Materia prima para panaderías y pequeños productores.",
+    unitPriceCents: 3500,
+    startingStock: 80
+  },
+  {
+    id: "levadura",
+    shopId: "tienda-barrio",
+    shopName: "Tienda del Barrio",
+    name: "Levadura",
+    category: "material",
+    description: "Ingrediente para la elaboración de pan.",
+    unitPriceCents: 1200,
+    startingStock: 50
+  },
+  {
+    id: "madera",
+    shopId: "ferreteria",
+    shopName: "Ferretería Provincial",
+    name: "Madera",
+    category: "material",
+    description: "Materia prima para fabricación y reparación.",
+    unitPriceCents: 5000,
+    startingStock: 60
+  },
+  {
+    id: "acero",
+    shopId: "ferreteria",
+    shopName: "Ferretería Provincial",
+    name: "Acero",
+    category: "material",
+    description: "Material metálico para talleres y fabricación.",
+    unitPriceCents: 8000,
+    startingStock: 40
+  },
+  {
     id: "material-reparacion",
     shopId: "ferreteria",
     shopName: "Ferretería Provincial",
