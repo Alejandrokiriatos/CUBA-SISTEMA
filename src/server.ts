@@ -11531,7 +11531,41 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
         notes: row.notes
       };
     });
-    return { ok: true, provinceId, localityId, sectors: results, updatedAt: timestamp };
+    const distribution = db.prepare(`SELECT source_available_m3, source_used_m3,
+        delivered_m3, lost_m3, total_demand_m3, total_delivered_m3,
+        total_unmet_m3, interval_hours, last_settled_at
+      FROM locality_water_distribution_settlements
+      WHERE province_id = ? AND locality_id = ?`)
+      .get(provinceId, localityId) as {
+        source_available_m3: number; source_used_m3: number; delivered_m3: number;
+        lost_m3: number; total_demand_m3: number; total_delivered_m3: number;
+        total_unmet_m3: number; interval_hours: number; last_settled_at: string;
+      } | undefined;
+    const mainReservoir = db.prepare(`SELECT stored_volume_m3, storage_capacity_m3
+      FROM locality_water_infrastructure WHERE province_id = ? AND locality_id = ?`)
+      .get(provinceId, localityId) as {
+        stored_volume_m3: number; storage_capacity_m3: number;
+      } | undefined;
+    return {
+      ok: true, provinceId, localityId, sectors,
+      distribution: distribution ? {
+        sourceAvailableM3: distribution.source_available_m3,
+        sourceUsedM3: distribution.source_used_m3,
+        sourceRemainingM3: Math.max(0, distribution.source_available_m3 - distribution.source_used_m3),
+        pipeDeliveredM3: distribution.delivered_m3,
+        pipeLossM3: distribution.lost_m3,
+        totalDemandM3: distribution.total_demand_m3,
+        totalDeliveredM3: distribution.total_delivered_m3,
+        totalUnmetM3: distribution.total_unmet_m3,
+        intervalHours: distribution.interval_hours,
+        settledAt: distribution.last_settled_at
+      } : null,
+      mainReservoir: mainReservoir ? {
+        storedVolumeM3: mainReservoir.stored_volume_m3,
+        capacityM3: mainReservoir.storage_capacity_m3
+      } : null,
+      updatedAt: timestamp
+    };
   }
 );
 
