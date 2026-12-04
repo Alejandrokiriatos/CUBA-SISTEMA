@@ -589,6 +589,44 @@ db.exec(`
     ON power_generation_incidents(generator_unit_id) WHERE status = 'open';
   CREATE INDEX IF NOT EXISTS idx_power_generation_incidents_locality
     ON power_generation_incidents(province_id, locality_id, status, created_at DESC);
+
+  -- Shared provincial batteries store finite kWh and settle their last grid
+  -- flow over elapsed server time, so repeated API reads cannot multiply energy.
+  CREATE TABLE IF NOT EXISTS power_storage_units (
+    id TEXT PRIMARY KEY,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    unit_code TEXT NOT NULL,
+    name TEXT NOT NULL,
+    energy_capacity_kwh REAL NOT NULL CHECK (energy_capacity_kwh > 0),
+    energy_stored_kwh REAL NOT NULL DEFAULT 0 CHECK (energy_stored_kwh >= 0),
+    max_output_kw REAL NOT NULL CHECK (max_output_kw > 0),
+    max_charge_kw REAL NOT NULL DEFAULT 0 CHECK (max_charge_kw >= 0),
+    efficiency_percent REAL NOT NULL DEFAULT 90 CHECK (efficiency_percent BETWEEN 1 AND 100),
+    status TEXT NOT NULL DEFAULT 'online' CHECK (status IN ('online','maintenance','offline')),
+    last_flow_kw REAL NOT NULL DEFAULT 0,
+    last_settled_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (province_id, unit_code),
+    CHECK (energy_stored_kwh <= energy_capacity_kwh)
+  );
+  CREATE INDEX IF NOT EXISTS idx_power_storage_units_province
+    ON power_storage_units(province_id, status, unit_code);
+
+  CREATE TABLE IF NOT EXISTS power_storage_events (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    storage_unit_id TEXT NOT NULL REFERENCES power_storage_units(id) ON DELETE CASCADE,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    event_type TEXT NOT NULL CHECK (event_type IN ('grid_charge','grid_discharge','admin_adjustment')),
+    quantity_kwh REAL NOT NULL CHECK (quantity_kwh > 0),
+    energy_after_kwh REAL NOT NULL CHECK (energy_after_kwh >= 0),
+    reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_power_storage_events_unit
+    ON power_storage_events(storage_unit_id, created_at DESC);
 `);
 
 // Reference measurements calibrate the province-wide mobile network simulation.
