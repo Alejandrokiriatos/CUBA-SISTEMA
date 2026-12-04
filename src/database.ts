@@ -1377,6 +1377,23 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_market_stock_locality
     ON locality_market_stock(province_id, locality_id, shop_id);
 
+  CREATE TABLE IF NOT EXISTS locality_market_stock_movements (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    shop_id TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    movement_type TEXT NOT NULL CHECK (movement_type IN ('opening_balance','sale','delivery_in','admin_adjustment')),
+    quantity_delta INTEGER NOT NULL CHECK (quantity_delta <> 0),
+    quantity_after INTEGER NOT NULL CHECK (quantity_after >= 0),
+    reference_id TEXT,
+    reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_market_stock_movements_history
+    ON locality_market_stock_movements(province_id, locality_id, shop_id, item_id, created_at);
+
   CREATE TABLE IF NOT EXISTS public_enterprise_goods_stock (
     company_id TEXT NOT NULL,
     province_id TEXT NOT NULL,
