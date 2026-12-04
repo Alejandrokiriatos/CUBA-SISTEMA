@@ -7490,21 +7490,36 @@ app.get("/api/jobs/tasks", async (request, reply) => {
     ? Math.max(0, Math.floor((Date.now() - new Date(shift.started_at).getTime()) / 1000))
     : 0;
 
-  const rows = db.prepare(`SELECT id, province_id, locality_id, service_type, title, description,
-      required_work, completed_work, status, created_at
-    FROM locality_service_incidents
-    WHERE province_id = ? AND locality_id = ? AND status = 'open'
-    ORDER BY created_at ASC`)
+  const rows = db.prepare(`SELECT i.id, i.province_id, i.locality_id, i.service_type, i.title, i.description,
+      i.required_work, i.completed_work, i.status, i.created_at,
+      o.id AS maintenance_order_id, o.company_id AS maintenance_company_id,
+      o.fuel_units_per_work, o.spare_parts_units_per_work, o.last_npc_work_at,
+      (SELECT COUNT(*) FROM public_enterprise_npc_maintenance_contributions nc WHERE nc.order_id = o.id) AS npc_work_count,
+      (SELECT ns.display_name FROM public_enterprise_npc_maintenance_contributions nc
+        JOIN public_enterprise_npc_staff ns ON ns.id = nc.npc_staff_id
+        WHERE nc.order_id = o.id ORDER BY nc.created_at DESC LIMIT 1) AS npc_worker_name
+    FROM locality_service_incidents i
+    LEFT JOIN public_enterprise_maintenance_orders o ON o.source_incident_id = i.id
+    WHERE i.province_id = ? AND i.locality_id = ? AND i.status = 'open'
+    ORDER BY i.created_at ASC`)
     .all(character.province_id, character.locality_id) as {
       id: string; province_id: string; locality_id: string; service_type: string;
       title: string; description: string; required_work: number; completed_work: number;
-      status: string; created_at: string;
+      status: string; created_at: string; maintenance_order_id: string | null;
+      maintenance_company_id: string | null; fuel_units_per_work: number | null;
+      spare_parts_units_per_work: number | null; last_npc_work_at: string | null;
+      npc_work_count: number; npc_worker_name: string | null;
     }[];
 
   const maintenanceRows = db.prepare(`SELECT id, company_id, job_id, title, description, priority,
       required_work, completed_work, fuel_units_per_work, spare_parts_units_per_work, created_at,
-      generator_unit_id, power_generation_incident_id, water_incident_id, mobile_network_site_incident_id
-    FROM public_enterprise_maintenance_orders
+      generator_unit_id, power_generation_incident_id, water_incident_id, mobile_network_site_incident_id,
+      last_npc_work_at,
+      (SELECT COUNT(*) FROM public_enterprise_npc_maintenance_contributions nc WHERE nc.order_id = o.id) AS npc_work_count,
+      (SELECT ns.display_name FROM public_enterprise_npc_maintenance_contributions nc
+        JOIN public_enterprise_npc_staff ns ON ns.id = nc.npc_staff_id
+        WHERE nc.order_id = o.id ORDER BY nc.created_at DESC LIMIT 1) AS npc_worker_name
+    FROM public_enterprise_maintenance_orders o
     WHERE province_id = ? AND locality_id = ? AND source_incident_id IS NULL
       AND status IN ('open','in_progress')
     ORDER BY CASE priority WHEN 'emergency' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
@@ -7515,6 +7530,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       fuel_units_per_work: number; spare_parts_units_per_work: number; created_at: string;
       generator_unit_id: string | null; power_generation_incident_id: string | null;
       water_incident_id: string | null; mobile_network_site_incident_id: string | null;
+      last_npc_work_at: string | null; npc_work_count: number; npc_worker_name: string | null;
     }[];
   const maintenanceOrders = maintenanceRows.map((order) => {
     const usedByIncident = shift
@@ -7553,6 +7569,16 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       powerGenerationIncidentId: order.power_generation_incident_id,
       waterIncidentId: order.water_incident_id,
       mobileNetworkSiteIncidentId: order.mobile_network_site_incident_id,
+      npcWorkCount: order.npc_work_count,
+      npcWorkerName: order.npc_worker_name,
+      npcLastWorkedAt: order.last_npc_work_at,
+      npcWorking: Boolean(order.last_npc_work_at
+        && Date.now() - Date.parse(order.last_npc_work_at) <= 90_000),
+      brigadeMessage: !hasRepairMaterials
+        ? "La brigada está detenida: faltan combustible o repuestos."
+        : order.last_npc_work_at && Date.now() - Date.parse(order.last_npc_work_at) <= 90_000
+          ? "Brigada trabajando · reparación en curso."
+          : "Brigada asignada · esperando su siguiente avance.",
       canContribute, reason, createdAt: order.created_at
     };
   });
@@ -7597,6 +7623,16 @@ app.get("/api/jobs/tasks", async (request, reply) => {
         progressPercent: Math.min(100, Math.round(incident.completed_work / incident.required_work * 100)),
         status: incident.status,
         createdAt: incident.created_at,
+        npcWorkCount: incident.npc_work_count,
+        npcWorkerName: incident.npc_worker_name,
+        npcLastWorkedAt: incident.last_npc_work_at,
+        npcWorking: Boolean(incident.last_npc_work_at
+          && Date.now() - Date.parse(incident.last_npc_work_at) <= 90_000),
+        brigadeMessage: !incident.maintenance_order_id
+          ? "La brigada está preparando la orden."
+          : incident.last_npc_work_at && Date.now() - Date.parse(incident.last_npc_work_at) <= 90_000
+            ? "Brigada trabajando · reparación en curso."
+            : "Brigada asignada · esperando su siguiente avance.",
         canContribute,
         reason
       };
