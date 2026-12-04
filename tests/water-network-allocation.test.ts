@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { allocateWaterAcrossNetwork, type WaterAllocationSegment } from "../src/water-network-allocation.js";
+import { allocateWaterAcrossNetwork, settleMainReservoirAfterSectorAllocation, type WaterAllocationSegment } from "../src/water-network-allocation.js";
 
 const edge=(id:string,fromNode:string,toNode:string,capacityM3:number,conditionPercent=100,leakagePercent=0):WaterAllocationSegment =>
   ({id,fromNode,toNode,capacityM3,conditionPercent,leakagePercent,valveOpen:true,active:true});
@@ -46,6 +46,32 @@ test("demand beyond production is capped and priority is deterministic",()=>{
   assert.equal(result.neighborhoods.find(x=>x.neighborhoodId==="high")?.deliveredM3,30);
   assert.equal(result.neighborhoods.find(x=>x.neighborhoodId==="low")?.deliveredM3,0);
   assert.ok(result.totalDeliveredM3<=result.sourceAvailableM3);
+});
+
+test("overflow supplies sectors before drawing down the main reservoir",()=>{
+  const result=settleMainReservoirAfterSectorAllocation({
+    storedAfterMainDemandM3:20,grossRemainingAfterMainDemandM3:35,sectorSourceUsedM3:22
+  });
+  assert.equal(result.overflowM3,15);
+  assert.equal(result.drawFromStorageM3,7);
+  assert.equal(result.storedRemainingM3,13);
+});
+
+test("sector allocation cannot make the main reservoir negative",()=>{
+  const result=settleMainReservoirAfterSectorAllocation({
+    storedAfterMainDemandM3:20,grossRemainingAfterMainDemandM3:20,sectorSourceUsedM3:25
+  });
+  assert.equal(result.sourceUsedM3,20);
+  assert.equal(result.drawFromStorageM3,20);
+  assert.equal(result.storedRemainingM3,0);
+});
+
+test("unused production overflow does not falsely increase stored tank volume",()=>{
+  const result=settleMainReservoirAfterSectorAllocation({
+    storedAfterMainDemandM3:20,grossRemainingAfterMainDemandM3:35,sectorSourceUsedM3:5
+  });
+  assert.equal(result.drawFromStorageM3,0);
+  assert.equal(result.storedRemainingM3,20);
 });
 
 test("repeating the same pure settlement inputs produces identical allocation",()=>{
