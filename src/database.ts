@@ -1142,6 +1142,40 @@ if (!fuelProfileColumns.some((column) => column.name === "condition_wear_percent
 }
 
 
+
+/*
+ * Expand the existing service-notification category set with water.
+ * SQLite cannot alter a CHECK constraint in place, so copy rows into a
+ * replacement table. The inbox API and read-state workflow stay unchanged.
+ */
+const playerNotificationColumns = db.pragma("table_info(player_notifications)") as { name: string }[];
+const notificationCategorySql = db.prepare(`SELECT sql FROM sqlite_master
+  WHERE type = 'table' AND name = 'player_notifications'`).get() as { sql: string } | undefined;
+if (notificationCategorySql && !notificationCategorySql.sql.includes("'water'")) {
+  db.exec(`
+    BEGIN;
+    CREATE TABLE player_notifications_rebuild (
+      id TEXT PRIMARY KEY,
+      character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+      category TEXT NOT NULL CHECK (category IN ('electricity', 'mobile_network', 'water')),
+      type TEXT NOT NULL CHECK (type IN ('service_outage', 'service_restored')),
+      title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      read_at TEXT
+    );
+    INSERT INTO player_notifications_rebuild
+      (id, character_id, category, type, title, body, created_at, read_at)
+    SELECT id, character_id, category, type, title, body, created_at, read_at
+      FROM player_notifications;
+    DROP TABLE player_notifications;
+    ALTER TABLE player_notifications_rebuild RENAME TO player_notifications;
+    CREATE INDEX idx_player_notifications_inbox
+      ON player_notifications(character_id, read_at, created_at);
+    COMMIT;
+  `);
+}
+
 // Persistent CD OS notifications are additive to the older service-alert table.
 // Existing player_notification rows remain readable without rebuilding saved data.
 db.exec(`
