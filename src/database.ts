@@ -1255,6 +1255,26 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_public_npc_maintenance_order
     ON public_enterprise_npc_maintenance_contributions(order_id, created_at);
 
+  -- Persist NPC dispatches so repair work starts after the simulated arrival time.
+  CREATE TABLE IF NOT EXISTS public_enterprise_npc_maintenance_assignments (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES public_enterprise_maintenance_orders(id) ON DELETE CASCADE,
+    npc_staff_id TEXT NOT NULL REFERENCES public_enterprise_npc_staff(id),
+    assigned_at TEXT NOT NULL,
+    arrival_at TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'en_route'
+      CHECK (status IN ('en_route','on_site','released','cancelled')),
+    updated_at TEXT NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_active_npc_maintenance_order
+    ON public_enterprise_npc_maintenance_assignments(order_id)
+    WHERE status IN ('en_route','on_site');
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_active_npc_maintenance_staff
+    ON public_enterprise_npc_maintenance_assignments(npc_staff_id)
+    WHERE status IN ('en_route','on_site');
+  CREATE INDEX IF NOT EXISTS idx_npc_maintenance_arrival
+    ON public_enterprise_npc_maintenance_assignments(status, arrival_at);
+
   CREATE TABLE IF NOT EXISTS player_notifications (
     id TEXT PRIMARY KEY,
     character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
