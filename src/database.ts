@@ -1537,6 +1537,7 @@ db.exec(`
     backup_power_kw REAL NOT NULL DEFAULT 0 CHECK (backup_power_kw >= 0),
     energy_kwh_per_m3 REAL NOT NULL DEFAULT 1 CHECK (energy_kwh_per_m3 > 0),
     leakage_factor_percent REAL NOT NULL DEFAULT 0 CHECK (leakage_factor_percent BETWEEN 0 AND 100),
+    distribution_priority INTEGER NOT NULL DEFAULT 0 CHECK (distribution_priority BETWEEN 0 AND 100),
     last_settled_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     notes TEXT NOT NULL DEFAULT '',
@@ -1548,6 +1549,11 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_water_sector_equipment_location
     ON locality_water_sector_equipment(province_id, locality_id, neighborhood);
 `);
+
+const waterSectorEquipmentColumns = db.pragma("table_info(locality_water_sector_equipment)") as { name: string }[];
+if (!waterSectorEquipmentColumns.some(column => column.name === "distribution_priority")) {
+  db.exec("ALTER TABLE locality_water_sector_equipment ADD COLUMN distribution_priority INTEGER NOT NULL DEFAULT 0 CHECK (distribution_priority BETWEEN 0 AND 100)");
+}
 
 // One atomic water allocation checkpoint per locality.
 db.exec(`
