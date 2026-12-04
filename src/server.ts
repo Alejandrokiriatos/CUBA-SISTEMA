@@ -2932,6 +2932,22 @@ function notifyWaterIncidentCharacters(
 }
 
 
+function settlePendingMobileNetworkRestorationNotifications() {
+  const pending = db.prepare(`SELECT id FROM locality_mobile_network_site_incidents
+    WHERE status = 'resolved' AND restoration_notified_at IS NULL
+      AND affected_neighborhoods_json <> '[]'
+    ORDER BY resolved_at ASC LIMIT 100`)
+    .all() as { id: string }[];
+  for (const incident of pending) {
+    try {
+      notifyMobileNetworkSiteIncidentCharacters(incident.id, "restored", "", now());
+    } catch (error) {
+      app.log.error({ error, incidentId: incident.id },
+        "No se pudo notificar la recuperación de una antena móvil");
+    }
+  }
+}
+
 function notifyMobileNetworkSiteIncidentCharacters(
   incidentId: string,
   state: "outage" | "restored",
@@ -2961,7 +2977,8 @@ function notifyMobileNetworkSiteIncidentCharacters(
   for (const neighborhood of neighborhoods) {
     if (state === "restored") {
       const network = getMobileNeighborhoodQuality(incident.province_id, incident.locality_id, neighborhood);
-      if (!network?.available) continue;
+      // Keep restoration pending until every affected neighborhood truly has service.
+      if (!network?.available) return 0;
     }
     const rows = db.prepare(`SELECT DISTINCT r.character_id
       FROM housing_residences r
@@ -2981,6 +2998,12 @@ function notifyMobileNetworkSiteIncidentCharacters(
     insert.run(randomUUID(), characterId,
       state === "outage" ? "service_outage" : "service_restored",
       title, body, createdAt);
+  }
+  if (state === "restored") {
+    db.prepare(`UPDATE locality_mobile_network_site_incidents
+      SET restoration_notified_at = ?
+      WHERE id = ? AND status = 'resolved' AND restoration_notified_at IS NULL`)
+      .run(createdAt, incidentId);
   }
   return recipients.size;
 }
@@ -11440,6 +11463,7 @@ if (process.env.NODE_ENV !== "test") {
         }
       }
       settleConfiguredMobileNetworkSites();
+      settlePendingMobileNetworkRestorationNotifications();
     } catch (error) {
       app.log.error(error, "Falló el ciclo de despacho eléctrico");
     }
