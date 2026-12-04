@@ -647,3 +647,19 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Se amplió `tests/public-enterprise-finance.test.ts` con escenarios de autonomía, alerta crítica, cuenta sin actividad y métricas inválidas.
 
 **Limitación:** la autonomía usa el gasto medio de los últimos 30 días; no es una predicción avanzada y no incorpora todavía estacionalidad ni gastos futuros contratados. Nóminas, combustible, repuestos y mantenimiento aún requieren integración explícita con este libro contable.
+
+
+### Preparación para beta — 4 de diciembre de 2026
+- Se añadieron dos comprobaciones operativas: `GET /api/health` confirma que el proceso HTTP responde y `GET /api/ready` comprueba la conexión SQLite y las tablas esenciales de cuentas, sesiones, personajes, cartera y teléfono.
+- La ruta de disponibilidad devuelve HTTP 503 si la base de datos no responde o falta alguna tabla esencial; no expone credenciales ni datos de jugadores.
+- Esta comprobación evita confundir un servidor encendido con una instalación lista para recibir jugadores.
+
+**Estado honesto de beta:** Cuba Drak todavía no debe anunciarse como beta pública. Antes hacen falta, como mínimo:
+1. Ejecutar localmente `npm run typecheck`, `npm test` y `npm run build`, corregir todos los fallos y repetir las tres comprobaciones.
+2. Probar registro, inicio/cierre de sesión, recuperación ante reinicio y persistencia con una base SQLite nueva y otra ya existente.
+3. Probar con varias cuentas simultáneas las compras, transferencias, turnos, salarios, negocios y abastecimiento para detectar duplicados, saldos incorrectos y bloqueos.
+4. Revisar la experiencia completa desde el navegador del jugador: móvil, escritorio, navegación, errores y pantallas vacías.
+5. Preparar despliegue con HTTPS, `WORLD_ADMIN_TOKEN` aleatorio y privado, copias de seguridad automáticas de SQLite y procedimiento de restauración.
+6. Hacer una prueba cerrada con un grupo pequeño, registrar errores y corregir los problemas que impidan jugar antes de ampliar el acceso.
+
+No se ejecutaron pruebas, compilación ni GitHub Actions en este bloque. La ruta `/api/ready` está implementada, pero aún debe verificarse en ejecución local con base de datos real.
