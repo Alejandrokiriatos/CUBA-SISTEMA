@@ -310,6 +310,7 @@ La residencia determina dónde funciona el cargador doméstico. Todavía faltan 
 - `POST /api/admin/fleet/vehicles` permite registrar el vehículo; luego `POST /api/admin/public-enterprises/supply-vehicles` lo asigna a una provincia/localidad con su capacidad abstracta de carga.
 - `GET /api/admin/public-enterprises/supply-vehicles` consulta la flota y su disponibilidad; `GET /api/admin/public-enterprises/supply-deliveries` muestra origen, destino, conductor, vehículo, carga, estado y llegada.
 - El tiempo de ruta se modifica por la capacidad operativa de transporte y la condición del camión. Cada viaje consume combustible del vehículo y reduce gradualmente su condición; la estimación no representa tráfico ni GPS reales.
+- En Servicios, el administrador puede registrar camiones/furgones y consultar vehículos asignados y entregas dirigidas al almacén seleccionado.
 
 
 El panel administrativo de servicios incluye reposición por cantidad para combustible y repuestos. Las fichas de empresas muestran cantidades/capacidades del almacén y los nombres/oficios de la guardia NPC actualmente activa.
