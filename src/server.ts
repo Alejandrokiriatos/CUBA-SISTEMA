@@ -10188,6 +10188,63 @@ app.post<{ Body: {
   }
 });
 
+app.get<{ Querystring: { provinceId?: string; localityId?: string; itemId?: string } }>("/api/admin/market/shortages", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Panel de escasez comercial no habilitado." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const provinceId = String(request.query.provinceId ?? "").trim();
+  const localityId = String(request.query.localityId ?? "").trim();
+  const itemId = String(request.query.itemId ?? "").trim();
+  if (Boolean(provinceId) !== Boolean(localityId))
+    return reply.code(400).send({ error: "Indica provincia y localidad juntas." });
+  if (itemId && !findMarketProduct(itemId))
+    return reply.code(400).send({ error: "Producto no válido." });
+  if (provinceId) {
+    const { findLocality } = await import("./world-data.js");
+    if (!findLocality(provinceId, localityId))
+      return reply.code(400).send({ error: "La provincia o localidad no existe." });
+  }
+  const filters: string[] = [];
+  const values: string[] = [];
+  if (provinceId) { filters.push("s.province_id = ? AND s.locality_id = ?"); values.push(provinceId, localityId); }
+  if (itemId) { filters.push("s.item_id = ?"); values.push(itemId); }
+  const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
+  const rows = db.prepare("SELECT s.province_id, s.locality_id, s.shop_id, s.item_id, s.stock, s.unit_price_cents, s.updated_at FROM locality_market_stock s " + where + " ORDER BY s.province_id, s.locality_id, s.item_id")
+    .all(...values) as Array<{ province_id: string; locality_id: string; shop_id: string; item_id: string; stock: number; unit_price_cents: number; updated_at: string }>;
+  const pending = db.prepare("SELECT item_id, destination_province_id, destination_locality_id, SUM(quantity_units) AS units, COUNT(*) AS deliveries FROM locality_market_supply_deliveries WHERE status IN ('in_transit','arrived') GROUP BY item_id, destination_province_id, destination_locality_id")
+    .all() as Array<{ item_id: string; destination_province_id: string; destination_locality_id: string; units: number; deliveries: number }>;
+  const pendingByKey = new Map(pending.map((row) => [row.destination_province_id + "|" + row.destination_locality_id + "|" + row.item_id, row]));
+  const shortages = rows.flatMap((row) => {
+    const product = findMarketProduct(row.item_id);
+    if (!product) return [];
+    const reorderAt = Math.max(1, Math.floor(product.startingStock * MARKET_SHOP_REORDER_RATIO));
+    if (row.stock > reorderAt) return [];
+    const target = Math.max(1, Math.floor(product.startingStock * MARKET_SHOP_TARGET_RATIO));
+    const requiredUnits = Math.max(0, target - row.stock);
+    const delivery = pendingByKey.get(row.province_id + "|" + row.locality_id + "|" + row.item_id);
+    const pendingUnits = delivery?.units ?? 0;
+    return [{
+      provinceId: row.province_id, localityId: row.locality_id, shopId: row.shop_id,
+      itemId: row.item_id, productName: product.name, stockUnits: row.stock,
+      reorderAtUnits: reorderAt, targetStockUnits: target, requiredUnits,
+      pendingDeliveryUnits: pendingUnits, uncoveredUnits: Math.max(0, requiredUnits - pendingUnits),
+      pendingDeliveries: delivery?.deliveries ?? 0,
+      severity: row.stock === 0 ? "out_of_stock" : row.stock <= Math.floor(reorderAt / 2) ? "critical" : "low",
+      unitPriceCents: row.unit_price_cents, updatedAt: row.updated_at
+    }];
+  });
+  const summary = shortages.reduce((acc, row) => {
+    acc.shortageLines++;
+    acc.outOfStockLines += row.severity === "out_of_stock" ? 1 : 0;
+    acc.criticalLines += row.severity === "critical" ? 1 : 0;
+    acc.pendingUnits += row.pendingDeliveryUnits;
+    acc.uncoveredUnits += row.uncoveredUnits;
+    return acc;
+  }, { shortageLines: 0, outOfStockLines: 0, criticalLines: 0, pendingUnits: 0, uncoveredUnits: 0 });
+  return { ok: true, summary, shortages, updatedAt: now() };
+});
+
 app.get<{ Querystring: {
   provinceId?: string; localityId?: string; itemId?: string; status?: string;
 } }>("/api/admin/market/supply-deliveries", async (request, reply) => {
