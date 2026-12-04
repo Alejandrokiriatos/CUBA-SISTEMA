@@ -536,9 +536,11 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
       d.quantity_units, d.origin_province_id, d.origin_locality_id,
       d.status, d.departure_at, d.arrival_at,
       w.display_name AS warehouse_staff_name,
+      r.display_name AS receiving_staff_name,
       t.display_name AS transport_staff_name
     FROM locality_market_supply_deliveries d
     JOIN public_enterprise_npc_staff w ON w.id = d.warehouse_staff_id
+    LEFT JOIN public_enterprise_npc_staff r ON r.id = d.receiving_staff_id
     JOIN public_enterprise_npc_staff t ON t.id = d.transport_staff_id
     WHERE d.destination_province_id = ? AND d.destination_locality_id = ?
       AND d.status IN ('in_transit','arrived')
@@ -7953,6 +7955,18 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
     );
     if (warehouseOperation && warehouseOperation.operatingPercent < 25) continue;
 
+    const receivingStaffing = getPublicEnterpriseStaffingState(
+      MARKET_WAREHOUSE_COMPANY_ID, stock.province_id, stock.locality_id
+    );
+    const receivingStaff = receivingStaffing.npcRoster.find((npc) =>
+      /almacen|inventario|dependiente|mercanc[ií]a|despach/i.test(npc.jobTitle)
+    ) ?? receivingStaffing.npcRoster[0];
+    if (!receivingStaff) continue;
+    const receivingOperation = getPublicEnterpriseOperation(
+      MARKET_WAREHOUSE_COMPANY_ID, stock.province_id, stock.locality_id
+    );
+    if (receivingOperation && receivingOperation.operatingPercent < 25) continue;
+
     const transportStaffing = getPublicEnterpriseStaffingState(
       "transporte-provincial", warehouse.province_id, warehouse.locality_id
     );
@@ -7991,11 +8005,11 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
         const quantity = Math.min(liveRequired, liveSurplus);
         if (quantity < 1) return null;
 
-        db.prepare("INSERT INTO locality_market_supply_deliveries (id, idempotency_key, company_id, item_id, shop_id, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, quantity_units, warehouse_staff_id, transport_staff_id, transport_fuel_units, status, departure_at, arrival_at, created_at, updated_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_transit', ?, ?, ?, ?, ?)")
+        db.prepare("INSERT INTO locality_market_supply_deliveries (id, idempotency_key, company_id, item_id, shop_id, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, quantity_units, warehouse_staff_id, receiving_staff_id, transport_staff_id, transport_fuel_units, status, departure_at, arrival_at, created_at, updated_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_transit', ?, ?, ?, ?, ?)")
           .run(deliveryId, idempotencyKey, MARKET_WAREHOUSE_COMPANY_ID, stock.item_id,
             stock.shop_id, warehouse.province_id, warehouse.locality_id,
             stock.province_id, stock.locality_id, quantity,
-            warehouseStaff.id, driver.id, transportFuelCost,
+            warehouseStaff.id, receivingStaff.id, driver.id, transportFuelCost,
             departureAt, arrivalAt, departureAt, departureAt,
             "Reposición automática de tienda desde almacén estatal; mercancía descontada al despacho.");
         changeMarketWarehouseStock(
@@ -9763,7 +9777,7 @@ app.get<{ Querystring: {
   if (itemId) { filters.push("d.item_id = ?"); values.push(itemId); }
   if (status) { filters.push("d.status = ?"); values.push(status); }
   const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
-  const deliveries = db.prepare("SELECT d.id, d.item_id, d.shop_id, d.quantity_units, d.origin_province_id, d.origin_locality_id, d.destination_province_id, d.destination_locality_id, d.status, d.departure_at, d.arrival_at, d.delivered_at, d.transport_fuel_units, w.display_name AS warehouse_staff_name, t.display_name AS transport_staff_name FROM locality_market_supply_deliveries d JOIN public_enterprise_npc_staff w ON w.id = d.warehouse_staff_id JOIN public_enterprise_npc_staff t ON t.id = d.transport_staff_id " + where + " ORDER BY d.created_at DESC LIMIT 150")
+  const deliveries = db.prepare("SELECT d.id, d.item_id, d.shop_id, d.quantity_units, d.origin_province_id, d.origin_locality_id, d.destination_province_id, d.destination_locality_id, d.status, d.departure_at, d.arrival_at, d.delivered_at, d.transport_fuel_units, w.display_name AS warehouse_staff_name, r.display_name AS receiving_staff_name, t.display_name AS transport_staff_name FROM locality_market_supply_deliveries d JOIN public_enterprise_npc_staff w ON w.id = d.warehouse_staff_id LEFT JOIN public_enterprise_npc_staff r ON r.id = d.receiving_staff_id JOIN public_enterprise_npc_staff t ON t.id = d.transport_staff_id " + where + " ORDER BY d.created_at DESC LIMIT 150")
     .all(...values);
   return { ok: true, deliveries, updatedAt: now() };
 });
