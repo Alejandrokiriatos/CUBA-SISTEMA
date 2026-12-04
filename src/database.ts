@@ -1483,6 +1483,18 @@ if (marketSupplyDeliveryColumns.length
   db.exec("ALTER TABLE locality_market_supply_deliveries ADD COLUMN receiving_staff_id TEXT REFERENCES public_enterprise_npc_staff(id)");
 }
 
+// Backfill an opening movement for shelf balances created by earlier builds.
+db.prepare(`INSERT OR IGNORE INTO locality_market_stock_movements
+  (id, idempotency_key, province_id, locality_id, shop_id, item_id,
+   movement_type, quantity_delta, quantity_after, reference_id, reason, created_at)
+  SELECT lower(hex(randomblob(16))),
+    'market-opening:' || province_id || ':' || locality_id || ':' || item_id,
+    province_id, locality_id, shop_id, item_id, 'opening_balance',
+    stock, stock, NULL, 'Saldo inicial anterior al libro de movimientos.',
+    updated_at
+  FROM locality_market_stock
+  WHERE stock > 0`).run();
+
 // Safe upgrade for existing local development databases created before cash purchases.
 const marketTransactionColumns = db.pragma("table_info(market_transactions)") as { name: string }[];
 if (!marketTransactionColumns.some((column) => column.name === "payment_method")) {
