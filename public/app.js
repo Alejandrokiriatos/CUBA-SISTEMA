@@ -3065,7 +3065,7 @@ $("#refresh-economy").addEventListener("click", loadEconomy);
 
 async function loadJobs() {
   try {
-    const [jobs, tasks] = await Promise.all([
+    const [jobs, tasks, enterprises] = await Promise.all([
       api("/api/jobs"),
       api("/api/jobs/tasks"),
       api("/api/world/public-enterprises")
