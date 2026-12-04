@@ -1437,6 +1437,7 @@ db.exec(`
     destination_locality_id TEXT NOT NULL,
     quantity_units INTEGER NOT NULL CHECK (quantity_units > 0),
     warehouse_staff_id TEXT NOT NULL REFERENCES public_enterprise_npc_staff(id),
+    receiving_staff_id TEXT REFERENCES public_enterprise_npc_staff(id),
     transport_staff_id TEXT NOT NULL REFERENCES public_enterprise_npc_staff(id),
     transport_fuel_units INTEGER NOT NULL DEFAULT 0 CHECK (transport_fuel_units >= 0),
     status TEXT NOT NULL DEFAULT 'in_transit'
@@ -1474,6 +1475,13 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_market_transactions_locality
     ON market_transactions(province_id, locality_id, created_at);
 `);
+
+// Additive migration for deliveries created before receiving staff was tracked.
+const marketSupplyDeliveryColumns = db.pragma("table_info(locality_market_supply_deliveries)") as { name: string }[];
+if (marketSupplyDeliveryColumns.length
+  && !marketSupplyDeliveryColumns.some((column) => column.name === "receiving_staff_id")) {
+  db.exec("ALTER TABLE locality_market_supply_deliveries ADD COLUMN receiving_staff_id TEXT REFERENCES public_enterprise_npc_staff(id)");
+}
 
 // Safe upgrade for existing local development databases created before cash purchases.
 const marketTransactionColumns = db.pragma("table_info(market_transactions)") as { name: string }[];
