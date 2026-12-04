@@ -77,6 +77,10 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - Una válvula cerrada aísla solo ese sector; una tubería deteriorada reduce su presión sin inventar que el acueducto local completo está caído.
 - Administración puede registrar roturas de tuberías, fallos de válvulas, bombas y fuentes. Cada incidencia abre una orden para operarios de la Empresa de Acueductos.
 - La reparación consume recursos del almacén estatal y, al completarse, restaura la configuración previa y cierra la incidencia.
+- Las brigadas NPC se asignan por empresa y localidad según prioridad, turno activo y capacidad operativa; no requieren que un jugador esté conectado.
+- Las asignaciones se conservan en SQLite con estados `en_route` y `on_site`; el trabajo comienza al llegar la hora estimada, avanza como máximo un punto por minuto y libera al trabajador cuando se cierra la orden o cambia su turno.
+- Combustible y repuestos se descuentan solo cuando el trabajo queda acreditado. Si faltan materiales, la brigada queda en el lugar esperando reposición; el sistema no inventa progreso.
+- El panel Empleo recibe el nombre del trabajador NPC, el estado del despacho y la hora estimada de llegada. El tiempo de llegada es una regla de juego calculada por capacidad, no una ruta geográfica real.
 - La red física se modela por tramos dirigidos, con capacidad m³/h, condición, fugas, válvulas y estado activo; las rutas respetan cortes y topología.
 - Las averías de tramos se aíslan por ID, abren órdenes para operarios de acueducto y restauran su configuración al concluir el mantenimiento.
 - El reparto multipunto se liquida una vez por localidad e intervalo en una transacción SQLite inmediata. La capacidad de una troncal compartida no se reutiliza para varias ramas.
@@ -99,7 +103,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** calibrar la relación de demandas agregadas con las configuraciones de cada barrio; hacer que los contadores domésticos descuenten el consumo real del depósito y no solo funcionen como libro de lecturas; ampliar repuestos/cuadrillas de agua, respaldo doméstico, depósitos intermedios y planificación automática de cisternas; profundizar la simulación de backhaul, propagación geográfica/interferencias y conmutación entre celdas; incorporar telemetría histórica de antenas; y terminar paneles administrativos visuales. El modelo usa parámetros configurables y observaciones agregadas, no telemetría por circuito, barrio o vivienda.
+**Pendiente:** calibrar la relación de demandas agregadas con las configuraciones de cada barrio; hacer que los contadores domésticos descuenten el consumo real del depósito y no solo funcionen como libro de lecturas; ampliar la logística de repuestos y cisternas, añadir depósitos intermedios y respaldo doméstico; profundizar la simulación de backhaul, propagación geográfica/interferencias y conmutación entre celdas; incorporar telemetría histórica de antenas; y terminar paneles administrativos visuales. El modelo usa parámetros configurables y observaciones agregadas, no telemetría por circuito, barrio o vivienda.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
