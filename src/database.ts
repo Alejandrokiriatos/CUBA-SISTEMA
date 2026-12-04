@@ -1163,6 +1163,22 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_public_maintenance_contributions_order
     ON public_enterprise_maintenance_contributions(order_id, created_at);
 
+  // NPC repair work is recorded separately from player shifts. The work index
+  // makes each simulated repair point idempotent across retries and restarts.
+  CREATE TABLE IF NOT EXISTS public_enterprise_npc_maintenance_contributions (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL REFERENCES public_enterprise_maintenance_orders(id) ON DELETE CASCADE,
+    work_index INTEGER NOT NULL CHECK (work_index > 0),
+    npc_staff_id TEXT NOT NULL REFERENCES public_enterprise_npc_staff(id),
+    idempotency_key TEXT NOT NULL UNIQUE,
+    fuel_units INTEGER NOT NULL DEFAULT 0 CHECK (fuel_units >= 0),
+    spare_parts_units INTEGER NOT NULL DEFAULT 0 CHECK (spare_parts_units >= 0),
+    created_at TEXT NOT NULL,
+    UNIQUE(order_id, work_index)
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_npc_maintenance_order
+    ON public_enterprise_npc_maintenance_contributions(order_id, created_at);
+
   CREATE TABLE IF NOT EXISTS player_notifications (
     id TEXT PRIMARY KEY,
     character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
@@ -1188,6 +1204,9 @@ if (!maintenanceOrderColumns.some((column) => column.name === "power_generation_
 }
 if (!maintenanceOrderColumns.some((column) => column.name === "water_incident_id")) {
   db.exec("ALTER TABLE public_enterprise_maintenance_orders ADD COLUMN water_incident_id TEXT REFERENCES locality_water_incidents(id)");
+}
+if (!maintenanceOrderColumns.some((column) => column.name === "last_npc_work_at")) {
+  db.exec("ALTER TABLE public_enterprise_maintenance_orders ADD COLUMN last_npc_work_at TEXT");
 }
 db.exec("CREATE INDEX IF NOT EXISTS idx_maintenance_generator ON public_enterprise_maintenance_orders(generator_unit_id, status)");
 db.exec("CREATE INDEX IF NOT EXISTS idx_maintenance_water_incident ON public_enterprise_maintenance_orders(water_incident_id, status)");
