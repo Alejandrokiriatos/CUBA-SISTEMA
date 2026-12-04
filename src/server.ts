@@ -22,6 +22,7 @@ import { limitPowerStorageFlow, settlePowerStorage } from "./power-grid-storage.
 import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.js";
 import { advanceWaterSectorNetwork } from "./water-sector-network.js";
 import { routeWaterThroughSegments } from "./water-pipe-network.js";
+import { settleWaterRepair } from "./water-repair.js";
 import { allocateWaterAcrossNetwork } from "./water-network-allocation.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
@@ -7041,17 +7042,44 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
       if (db.prepare("SELECT 1 FROM player_work_contributions WHERE shift_id = ?").get(shift.id)
         || db.prepare("SELECT 1 FROM public_enterprise_maintenance_contributions WHERE shift_id = ?").get(shift.id))
         throw new Error("SHIFT_ALREADY_USED");
-      consumePublicEnterpriseStock(
-        order.company_id, order.province_id, order.locality_id, "fuel",
-        order.fuel_units_per_work, "Mantenimiento: " + order.title,
-        "maintenance:" + order.id + ":" + shift.id + ":fuel", characterId, order.id
-      );
-      consumePublicEnterpriseStock(
-        order.company_id, order.province_id, order.locality_id, "spare_parts",
-        order.spare_parts_units_per_work, "Repuestos: " + order.title,
-        "maintenance:" + order.id + ":" + shift.id + ":spares", characterId, order.id
-      );
-      const completedWork = Math.min(current.required_work, current.completed_work + 1);
+      let waterRepairSettlement: ReturnType<typeof settleWaterRepair> | null = null;
+      if (order.water_incident_id) {
+        const stock = getPublicEnterpriseStockState(order.company_id, order.province_id, order.locality_id);
+        waterRepairSettlement = settleWaterRepair({
+          requiredWork: current.required_work,
+          completedWork: current.completed_work,
+          requestedWork: 1,
+          fuelAvailable: stock.fuel.quantityUnits,
+          sparePartsAvailable: stock.spareParts.quantityUnits,
+          fuelPerWork: order.fuel_units_per_work,
+          sparePartsPerWork: order.spare_parts_units_per_work
+        });
+        if (waterRepairSettlement.workApplied !== 1)
+          throw new Error("PUBLIC_STOCK_INSUFFICIENT");
+        consumePublicEnterpriseStock(
+          order.company_id, order.province_id, order.locality_id, "fuel",
+          waterRepairSettlement.fuelConsumed, "Mantenimiento de agua: " + order.title,
+          "maintenance:" + order.id + ":" + shift.id + ":fuel", characterId, order.id
+        );
+        consumePublicEnterpriseStock(
+          order.company_id, order.province_id, order.locality_id, "spare_parts",
+          waterRepairSettlement.sparePartsConsumed, "Repuestos de agua: " + order.title,
+          "maintenance:" + order.id + ":" + shift.id + ":spares", characterId, order.id
+        );
+      } else {
+        consumePublicEnterpriseStock(
+          order.company_id, order.province_id, order.locality_id, "fuel",
+          order.fuel_units_per_work, "Mantenimiento: " + order.title,
+          "maintenance:" + order.id + ":" + shift.id + ":fuel", characterId, order.id
+        );
+        consumePublicEnterpriseStock(
+          order.company_id, order.province_id, order.locality_id, "spare_parts",
+          order.spare_parts_units_per_work, "Repuestos: " + order.title,
+          "maintenance:" + order.id + ":" + shift.id + ":spares", characterId, order.id
+        );
+      }
+      const completedWork = waterRepairSettlement?.completedWork
+        ?? Math.min(current.required_work, current.completed_work + 1);
       const completed = completedWork >= current.required_work;
       db.prepare(`INSERT INTO public_enterprise_maintenance_contributions
         (id, order_id, shift_id, character_id, work_points, fuel_units, spare_parts_units, created_at)
