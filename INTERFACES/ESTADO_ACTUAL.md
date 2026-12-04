@@ -460,3 +460,11 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Las válvulas cerradas conservan el depósito; la bomba usa respaldo cuando falta electricidad; las fugas reducen el volumen entregado.
 - Se añadieron pruebas unitarias del cálculo. No se ejecutaron pruebas, typecheck ni CI en este bloque.
 - Pendiente: ampliar la asignación del caudal principal para que la distribución entre sectores sea proporcional a demanda y topología, añadir panel administrativo visual y validar con una base SQLite de prueba.
+
+
+### Red hídrica por tramos — base técnica añadida
+- Se creó `locality_water_pipe_segments` para guardar tramos dirigidos por provincia/localidad, con nodos, capacidad horaria, condición, fugas, válvula y estado activo.
+- Se creó `routeWaterThroughSegments`: busca rutas entre nodos, evita ciclos, respeta válvulas cerradas y tramos inactivos/deteriorados, limita el transporte por el cuello de botella y acumula pérdidas.
+- Se añadieron pruebas unitarias para rutas conectadas, pérdidas, aislamiento, ciclos, tramos inactivos y tiempos/cantidades inválidos.
+
+**Pendiente de integración:** endpoints administrativos para crear/editar tramos y consultar rutas; conectar el caudal calculado al reparto real de cada barrio; averías y órdenes de reparación asociadas a un tramo concreto; avisos a hogares afectados. La topología todavía no modifica el suministro ciudadano.
