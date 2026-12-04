@@ -6046,10 +6046,14 @@ function dispatchPublicEnterpriseSupplyForStock(destination: {
           "fuel", transportFuelCost, "Combustible de transporte para distribución estatal.",
           "public-supply-transport:" + deliveryId, null, deliveryId
         );
+        const vehicleWearPercent = Math.max(0.01, Math.ceil(liveTravel.durationSeconds / 60) * 0.005);
         const vehicleChanged = db.prepare(`UPDATE fleet_vehicles
-          SET fuel_percent = fuel_percent - ?, mileage = mileage + ?
-          WHERE id = ? AND status = 'active' AND fuel_percent >= ?`)
-          .run(liveTravel.vehicleFuelCostPercent,
+          SET fuel_percent = fuel_percent - ?,
+              condition_percent = MAX(0, condition_percent - ?),
+              mileage = mileage + ?
+          WHERE id = ? AND status = 'active'
+            AND fuel_percent >= ? AND condition_percent > 0`)
+          .run(liveTravel.vehicleFuelCostPercent, vehicleWearPercent,
             Math.max(1, Math.ceil(liveTravel.durationSeconds / 60)),
             vehicle.vehicle_id, liveTravel.vehicleFuelCostPercent);
         if (vehicleChanged.changes !== 1) throw new Error("SUPPLY_VEHICLE_UNAVAILABLE");
