@@ -344,6 +344,7 @@ app.patch<{ Body: {
 
   const neighborhood = String(request.body?.neighborhood ?? "").trim().replace(/\s+/g, " ");
   const pipeSegmentId = String(request.body?.pipeSegmentId ?? "").trim();
+  const pipeSegmentId = String(request.body?.pipeSegmentId ?? "").trim();
   const streetName = String(request.body?.streetName ?? "").trim().replace(/\s+/g, " ");
   const streetNumber = String(request.body?.streetNumber ?? "").trim();
   const buildingName = String(request.body?.buildingName ?? "").trim().replace(/\s+/g, " ");
