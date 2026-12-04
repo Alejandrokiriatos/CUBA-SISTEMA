@@ -18,7 +18,7 @@ import {
 } from "./phone-data.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 import { normalizeNearbyPlayerLimit } from "./world-presence.js";
-import { calculatePublicEnterpriseBalance, isValidPublicEnterpriseFinanceEntry } from "./public-enterprise-finance.js";
+import { assessPublicEnterpriseFinancialHealth, calculatePublicEnterpriseBalance, isValidPublicEnterpriseFinanceEntry } from "./public-enterprise-finance.js";
 import { settlePowerFuelTank } from "./power-grid-fuel.js";
 import { limitPowerStorageFlow, settlePowerStorage } from "./power-grid-storage.js";
 import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.js";
@@ -1198,7 +1198,25 @@ app.get<{ Querystring: { companyId?: string; provinceId?: string; localityId?: s
     const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
     const accounts = db.prepare(`SELECT company_id, province_id, locality_id, balance_cents, updated_at
       FROM public_enterprise_financial_accounts ${where}
-      ORDER BY company_id, province_id, locality_id`).all(...values);
+      ORDER BY company_id, province_id, locality_id`).all(...values) as {
+        company_id: string; province_id: string; locality_id: string; balance_cents: number; updated_at: string;
+      }[];
+    const accountsWithHealth = accounts.map((account) => {
+      const recent = db.prepare(`SELECT
+          COALESCE(SUM(CASE WHEN movement_type = 'income' THEN amount_cents ELSE 0 END), 0) AS income_cents,
+          COALESCE(SUM(CASE WHEN movement_type = 'expense' THEN amount_cents ELSE 0 END), 0) AS expense_cents
+        FROM public_enterprise_financial_movements
+        WHERE company_id = ? AND province_id = ? AND locality_id = ?
+          AND created_at >= datetime('now', '-30 days')`)
+        .get(account.company_id, account.province_id, account.locality_id) as {
+          income_cents: number; expense_cents: number;
+        };
+      return { ...account, financialHealth: assessPublicEnterpriseFinancialHealth({
+        balanceCents: account.balance_cents,
+        income30dCents: recent.income_cents,
+        expense30dCents: recent.expense_cents
+      }) };
+    });
     const totals = db.prepare(`SELECT
         COALESCE(SUM(CASE WHEN movement_type = 'income' THEN amount_cents ELSE 0 END), 0) AS income_cents,
         COALESCE(SUM(CASE WHEN movement_type = 'expense' THEN amount_cents ELSE 0 END), 0) AS expense_cents,
@@ -1210,7 +1228,7 @@ app.get<{ Querystring: { companyId?: string; provinceId?: string; localityId?: s
         category, amount_cents, balance_after_cents, description, reference_id, created_at
       FROM public_enterprise_financial_movements ${where}
       ORDER BY created_at DESC LIMIT 100`).all(...values);
-    return { ok: true, accounts, totals: { ...totals,
+    return { ok: true, accounts: accountsWithHealth, totals: { ...totals,
       net_cents: totals.income_cents - totals.expense_cents }, movements, updatedAt: now() };
   }
 );
