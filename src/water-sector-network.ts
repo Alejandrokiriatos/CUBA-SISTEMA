@@ -43,8 +43,11 @@ export function advanceWaterSectorNetwork(
   const storedBefore = Math.min(capacity, nonNegative(input.storedVolumeM3));
   const demand = nonNegative(input.dailyDemandM3) * elapsedHours / 24;
   const valveOpen = Boolean(input.valveOpen);
+  const pipeConditionPercent = percent(input.pipeConditionPercent);
 
-  if (!valveOpen) {
+  // A completely failed neighborhood pipe cannot accept water from the main,
+  // pump locally or empty its reserve into the household network.
+  if (!valveOpen || pipeConditionPercent <= 0) {
     return {
       storedVolumeM3: round(storedBefore),
       receivedFromMainM3: 0,
@@ -80,7 +83,7 @@ export function advanceWaterSectorNetwork(
   );
 
   // Poor pipe condition and leaks reduce the volume that reaches households.
-  const pipeFactor = percent(input.pipeConditionPercent) / 100;
+  const pipeFactor = pipeConditionPercent / 100;
   const leakageFactor = percent(input.leakageFactorPercent) / 100;
   const effectiveDeliveryFactor = 1 - leakageFactor;
   const maximumDeliverable = grossAvailableM3 * effectiveDeliveryFactor;
