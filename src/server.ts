@@ -21,6 +21,7 @@ import { settlePowerFuelTank } from "./power-grid-fuel.js";
 import { limitPowerStorageFlow, settlePowerStorage } from "./power-grid-storage.js";
 import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.js";
 import { advanceWaterSectorNetwork } from "./water-sector-network.js";
+import { routeWaterThroughSegments } from "./water-pipe-network.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
@@ -3017,11 +3018,34 @@ function getWaterSectorSnapshot(
       FROM locality_water_sector_equipment WHERE province_id = ? AND locality_id = ?`)
       .get(provinceId, localityId) as { count: number }).count;
     const electricity = getLocalityInfrastructure(provinceId, localityId);
+    const plannedMainSupply = sectorCount > 0
+      ? Math.max(0, Number(base.dailyProductionCapacityM3 ?? 0)) * elapsedHours / 24 / sectorCount : 0;
+    const pipeRows = db.prepare(`SELECT id, from_node, to_node, capacity_m3_hour,
+        condition_percent, leakage_percent, valve_open, active
+      FROM locality_water_pipe_segments
+      WHERE province_id = ? AND locality_id = ?`)
+      .all(provinceId, localityId) as {
+        id: string; from_node: string; to_node: string; capacity_m3_hour: number;
+        condition_percent: number; leakage_percent: number; valve_open: number; active: number;
+      }[];
+    const routedSupply = pipeRows.length > 0
+      ? routeWaterThroughSegments({
+          sourceNode: "source",
+          destinationNode: "neighborhood:" + normalizedNeighborhood.toLocaleLowerCase("es"),
+          requestedM3: plannedMainSupply,
+          elapsedHours,
+          segments: pipeRows.map(pipe => ({
+            id: pipe.id, fromNode: pipe.from_node, toNode: pipe.to_node,
+            capacityM3PerHour: pipe.capacity_m3_hour,
+            conditionPercent: pipe.condition_percent, leakagePercent: pipe.leakage_percent,
+            valveOpen: Boolean(pipe.valve_open), active: Boolean(pipe.active)
+          }))
+        }).deliveredM3
+      : plannedMainSupply;
     const equipmentState = advanceWaterSectorNetwork({
       storageCapacityM3: equipment.storage_capacity_m3,
       storedVolumeM3: equipment.stored_volume_m3,
-      mainNetworkSupplyM3: sectorCount > 0
-        ? Math.max(0, Number(base.dailyProductionCapacityM3 ?? 0)) * elapsedHours / 24 / sectorCount : 0,
+      mainNetworkSupplyM3: routedSupply,
       localSourceCapacityM3PerDay: equipment.local_source_capacity_m3_day,
       dailyDemandM3: equipment.daily_demand_m3,
       pumpPowerKw: equipment.pump_power_kw,
@@ -10340,6 +10364,63 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
         storageCapacityM3: row.storage_capacity_m3, notes: row.notes };
     });
     return { ok: true, provinceId, localityId, sectors: results, updatedAt: timestamp };
+  }
+);
+
+
+app.post<{ Body: {
+  id?: string; provinceId?: string; localityId?: string; segmentName?: string;
+  fromNode?: string; toNode?: string; capacityM3PerHour?: number;
+  conditionPercent?: number; leakagePercent?: number; valveOpen?: boolean;
+  active?: boolean; notes?: string;
+} }>("/api/admin/water/pipe-segments", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN) return reply.code(404).send({ error: "Gestión de tuberías no habilitada." });
+  if (!isWorldAdmin(request)) return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const b = request.body ?? {};
+  const provinceId = String(b.provinceId ?? "").trim();
+  const localityId = String(b.localityId ?? "").trim();
+  const segmentName = String(b.segmentName ?? "").trim().slice(0, 80);
+  const fromNode = String(b.fromNode ?? "").trim().slice(0, 100);
+  const toNode = String(b.toNode ?? "").trim().slice(0, 100);
+  const capacity = Number(b.capacityM3PerHour ?? 0);
+  const condition = Number(b.conditionPercent ?? 100);
+  const leakage = Number(b.leakagePercent ?? 0);
+  if (!provinceId || !localityId || segmentName.length < 2 || !fromNode || !toNode || fromNode === toNode
+    || ![capacity, condition, leakage].every(Number.isFinite) || capacity < 0
+    || condition < 0 || condition > 100 || leakage < 0 || leakage > 100)
+    return reply.code(400).send({ error: "Los datos del tramo no son válidos." });
+  const id = String(b.id ?? randomUUID()).trim();
+  const timestamp = now();
+  db.prepare(`INSERT INTO locality_water_pipe_segments
+    (id, province_id, locality_id, segment_name, from_node, to_node,
+     capacity_m3_hour, condition_percent, leakage_percent, valve_open, active, updated_at, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET segment_name=excluded.segment_name,
+      from_node=excluded.from_node, to_node=excluded.to_node,
+      capacity_m3_hour=excluded.capacity_m3_hour, condition_percent=excluded.condition_percent,
+      leakage_percent=excluded.leakage_percent, valve_open=excluded.valve_open,
+      active=excluded.active, updated_at=excluded.updated_at, notes=excluded.notes`)
+    .run(id, provinceId, localityId, segmentName, fromNode, toNode, capacity, condition, leakage,
+      b.valveOpen === false ? 0 : 1, b.active === false ? 0 : 1, timestamp,
+      String(b.notes ?? "").trim().slice(0, 240));
+  audit(null, "water.pipe_segment_saved", { id, provinceId, localityId, fromNode, toNode });
+  return reply.code(200).send({ ok: true, id, updatedAt: timestamp });
+});
+
+app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
+  "/api/admin/water/pipe-segments", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN) return reply.code(404).send({ error: "Gestión de tuberías no habilitada." });
+    if (!isWorldAdmin(request)) return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const provinceId = String(request.query.provinceId ?? "").trim();
+    const localityId = String(request.query.localityId ?? "").trim();
+    if (!provinceId || !localityId) return reply.code(400).send({ error: "Indica provincia y localidad." });
+    const segments = db.prepare(`SELECT id, segment_name AS segmentName, from_node AS fromNode,
+      to_node AS toNode, capacity_m3_hour AS capacityM3PerHour,
+      condition_percent AS conditionPercent, leakage_percent AS leakagePercent,
+      valve_open AS valveOpen, active, updated_at AS updatedAt, notes
+      FROM locality_water_pipe_segments WHERE province_id = ? AND locality_id = ?
+      ORDER BY segment_name COLLATE NOCASE`).all(provinceId, localityId);
+    return { ok: true, provinceId, localityId, segments };
   }
 );
 
