@@ -11290,6 +11290,60 @@ app.post<{ Params: { businessId: string }; Body: {
   }
 });
 
+
+app.get<{ Params: { businessId: string } }>("/api/businesses/:businessId/operating-costs", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar los costos." });
+  const businessId = request.params.businessId;
+  const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id) as { role: string } | undefined;
+  if (!membership) return reply.code(403).send({ error: "No perteneces a este negocio." });
+  const settings = db.prepare("SELECT daily_cost_cents, next_charge_at, updated_at FROM business_operating_costs WHERE business_id = ?")
+    .get(businessId) as { daily_cost_cents: number; next_charge_at: string | null; updated_at: string } | undefined;
+  const events = db.prepare("SELECT id, amount_cents AS amountCents, due_at AS dueAt, status, created_at AS createdAt FROM business_operating_cost_events WHERE business_id = ? ORDER BY due_at DESC LIMIT 30")
+    .all(businessId);
+  return {
+    dailyCostCents: settings?.daily_cost_cents ?? 0,
+    nextChargeAt: settings?.next_charge_at ?? null,
+    updatedAt: settings?.updated_at ?? null,
+    events
+  };
+});
+
+app.post<{ Params: { businessId: string }; Body: { dailyCostCents?: number } }>("/api/businesses/:businessId/operating-costs", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para configurar los costos." });
+  const businessId = request.params.businessId;
+  const dailyCostCents = request.body?.dailyCostCents;
+  if (!Number.isSafeInteger(dailyCostCents) || Number(dailyCostCents) < 0 || Number(dailyCostCents) > 100_000_000)
+    return reply.code(400).send({ error: "El costo diario debe estar entre 0 y 1 000 000 CUP." });
+  const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id) as { role: string } | undefined;
+  if (!membership || membership.role !== "owner")
+    return reply.code(403).send({ error: "Solo el propietario puede configurar los costos operativos." });
+  const business = db.prepare("SELECT status FROM player_businesses WHERE id = ?")
+    .get(businessId) as { status: string } | undefined;
+  if (!business || business.status !== "active")
+    return reply.code(404).send({ error: "El negocio no está disponible." });
+  const timestamp = now();
+  const nextChargeAt = dailyCostCents === 0 ? null : new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  db.prepare(`INSERT INTO business_operating_costs (business_id, daily_cost_cents, next_charge_at, updated_at)
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(business_id) DO UPDATE SET
+      daily_cost_cents = excluded.daily_cost_cents,
+      next_charge_at = CASE
+        WHEN excluded.daily_cost_cents = 0 THEN NULL
+        WHEN business_operating_costs.next_charge_at IS NULL THEN excluded.next_charge_at
+        ELSE business_operating_costs.next_charge_at
+      END,
+      updated_at = excluded.updated_at`)
+    .run(businessId, dailyCostCents, nextChargeAt, timestamp);
+  audit(session.account.id, "business.operating_costs_configured", { businessId, dailyCostCents });
+  const settings = db.prepare("SELECT daily_cost_cents, next_charge_at FROM business_operating_costs WHERE business_id = ?")
+    .get(businessId) as { daily_cost_cents: number; next_charge_at: string | null };
+  return { ok: true, dailyCostCents: settings.daily_cost_cents, nextChargeAt: settings.next_charge_at, updatedAt: timestamp };
+});
+
 app.post<{ Params: { businessId: string }; Body: {
   itemId?: string;
   quantity?: number;
@@ -13424,6 +13478,51 @@ function runBusinessProductionCycle() {
   }
 }
 
+
+function runBusinessOperatingCostCycle() {
+  const timestamp = now();
+  const due = db.prepare(`SELECT business_id, daily_cost_cents, next_charge_at
+    FROM business_operating_costs
+    WHERE daily_cost_cents > 0 AND next_charge_at IS NOT NULL AND next_charge_at <= ?
+    ORDER BY next_charge_at LIMIT 100`).all(timestamp) as {
+      business_id: string; daily_cost_cents: number; next_charge_at: string;
+    }[];
+  for (const setting of due) {
+    let dueAt = setting.next_charge_at;
+    for (let catchup = 0; catchup < 30 && dueAt <= timestamp; catchup++) {
+      const eventKey = "business-operating-cost:" + setting.business_id + ":" + dueAt;
+      const eventId = randomUUID();
+      const chargedAt = now();
+      const settle = db.transaction(() => {
+        const duplicate = db.prepare("SELECT id FROM business_operating_cost_events WHERE idempotency_key = ?")
+          .get(eventKey) as { id: string } | undefined;
+        if (duplicate) return;
+        const debit = db.prepare("UPDATE business_wallets SET balance_cents = balance_cents - ?, updated_at = ? WHERE business_id = ? AND balance_cents >= ?")
+          .run(setting.daily_cost_cents, chargedAt, setting.business_id, setting.daily_cost_cents);
+        const status = debit.changes === 1 ? "paid" : "unpaid";
+        db.prepare(`INSERT INTO business_operating_cost_events
+          (id, idempotency_key, business_id, amount_cents, due_at, status, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)`)
+          .run(eventId, eventKey, setting.business_id, setting.daily_cost_cents, dueAt, status, chargedAt);
+        if (status === "paid") {
+          db.prepare(`INSERT INTO business_transactions
+            (id, idempotency_key, business_id, actor_character_id, kind, amount_cents, note, created_at)
+            VALUES (?, ?, ?, ?, 'expense', ?, ?, ?)`)
+            .run(randomUUID(), "business-operating-ledger:" + eventKey, setting.business_id,
+              db.prepare("SELECT owner_character_id FROM player_businesses WHERE id = ?").get(setting.business_id).owner_character_id,
+              setting.daily_cost_cents, "Costo operativo diario", chargedAt);
+        }
+      });
+      settle();
+      const nextDue = new Date(Date.parse(dueAt) + 24 * 60 * 60 * 1000);
+      if (!Number.isFinite(nextDue.getTime())) break;
+      dueAt = nextDue.toISOString();
+    }
+    db.prepare("UPDATE business_operating_costs SET next_charge_at = ?, updated_at = ? WHERE business_id = ? AND next_charge_at = ?")
+      .run(dueAt, timestamp, setting.business_id, setting.next_charge_at);
+  }
+}
+
 if (process.env.NODE_ENV !== "test") {
   // Public source data refreshes even when nobody has the Services screen open.
   // Each importer owns its own cache window and retains the last valid sample
@@ -13440,6 +13539,15 @@ if (process.env.NODE_ENV !== "test") {
         app.log.warn({ error: result.reason }, "No se pudo refrescar una fuente pública del país");
     }
   };
+
+  const businessOperatingCostScheduler = setInterval(() => {
+    try {
+      runBusinessOperatingCostCycle();
+    } catch (error) {
+      app.log.error(error, "Falló el ciclo de costos operativos de negocios privados");
+    }
+  }, 60_000);
+  businessOperatingCostScheduler.unref();
 
   const businessProductionScheduler = setInterval(() => {
     try {
