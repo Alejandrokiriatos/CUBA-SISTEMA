@@ -263,6 +263,44 @@ db.exec(`
   );
 `);
 
+// Local mobile radio sites have their own battery and neighborhood coverage.
+// Signal and subscriber figures are configurable simulation inputs.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS locality_mobile_network_sites (
+    id TEXT PRIMARY KEY,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    site_name TEXT NOT NULL,
+    capacity_mbps REAL NOT NULL DEFAULT 0 CHECK (capacity_mbps >= 0),
+    subscriber_capacity INTEGER NOT NULL DEFAULT 0 CHECK (subscriber_capacity >= 0),
+    power_consumption_kw REAL NOT NULL DEFAULT 0 CHECK (power_consumption_kw >= 0),
+    battery_capacity_kwh REAL NOT NULL DEFAULT 0 CHECK (battery_capacity_kwh >= 0),
+    battery_remaining_kwh REAL NOT NULL DEFAULT 0 CHECK (battery_remaining_kwh >= 0),
+    battery_charge_kw REAL NOT NULL DEFAULT 0 CHECK (battery_charge_kw >= 0),
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+    last_settled_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (province_id, locality_id, site_name),
+    CHECK (battery_remaining_kwh <= battery_capacity_kwh)
+  );
+  CREATE INDEX IF NOT EXISTS idx_mobile_sites_location
+    ON locality_mobile_network_sites(province_id, locality_id, active);
+
+  CREATE TABLE IF NOT EXISTS locality_mobile_network_site_coverage (
+    site_id TEXT NOT NULL REFERENCES locality_mobile_network_sites(id) ON DELETE CASCADE,
+    neighborhood TEXT NOT NULL COLLATE NOCASE,
+    signal_percent REAL NOT NULL DEFAULT 100 CHECK (signal_percent BETWEEN 0 AND 100),
+    background_users INTEGER NOT NULL DEFAULT 0 CHECK (background_users >= 0),
+    background_traffic_mbps REAL NOT NULL DEFAULT 0 CHECK (background_traffic_mbps >= 0),
+    updated_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (site_id, neighborhood)
+  );
+  CREATE INDEX IF NOT EXISTS idx_mobile_site_coverage_neighborhood
+    ON locality_mobile_network_site_coverage(neighborhood, site_id);
+`);
+
 // National SEN reference data, kept separate from the simulated province/circuit
 // allocation so national forecasts are never presented as exact local schedules.
 // Local water distribution is coupled to the same locality electricity state.
