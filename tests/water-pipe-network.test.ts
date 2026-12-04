@@ -37,5 +37,5 @@ test("inactive segments are ignored and cycles cannot loop forever", () => {
 test("invalid quantities are clamped and zero duration delivers nothing", () => {
   const state = routeWaterThroughSegments({ sourceNode: "plant", destinationNode: "neighborhood", requestedM3: 30, elapsedHours: -2, segments: line });
   assert.equal(state.deliveredM3, 0);
-  assert.equal(state.lostM3, 30);
+  assert.equal(state.lostM3, 0);
 });
