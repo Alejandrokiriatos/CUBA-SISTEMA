@@ -1479,3 +1479,6 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
  #game-panel .phone-layout>.device-frame{width:100%;min-height:100dvh;border-radius:0;border:0;padding:0;box-shadow:none}
  #game-panel .device-screen{height:100dvh;min-height:100dvh;border-radius:0}
 }
+
+body:has(#game-panel:not(.hidden))>.site-header,
+body:has(#game-panel:not(.hidden)) .site-header{display:none!important}
