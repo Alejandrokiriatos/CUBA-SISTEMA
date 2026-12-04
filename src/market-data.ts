@@ -93,6 +93,16 @@ export const MARKET_PRODUCTS: MarketProduct[] = [
     startingStock: 40
   },
   {
+    id: "arcilla",
+    shopId: "ferreteria",
+    shopName: "Ferretería Provincial",
+    name: "Arcilla",
+    category: "material",
+    description: "Materia prima para ladrilleras y pequeños productores de materiales.",
+    unitPriceCents: 1800,
+    startingStock: 100
+  },
+  {
     id: "material-reparacion",
     shopId: "ferreteria",
     shopName: "Ferretería Provincial",
