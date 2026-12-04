@@ -46,3 +46,14 @@ El endpoint ciudadano existente `GET /api/world/water` incorpora el estado del e
 ## Validación pendiente
 
 No se ejecutaron `npm test`, `npm run typecheck` ni GitHub Actions. La API necesita validación local contra una copia de base de datos de prueba antes de considerarse verificada de extremo a extremo. No se debe configurar una estación para un barrio sin configurar primero el acueducto, el sector y su válvula.
+
+
+## Red física por tramos (base de topología)
+
+Se incorpora el primer modelo dirigido de tuberías entre nodos de infraestructura:
+- Cada tramo tiene nodo de origen/destino, capacidad de transporte por hora, condición, fugas, válvula y estado activo.
+- El motor busca una ruta disponible entre la fuente y el barrio, evita ciclos y respeta válvulas cerradas y tramos fuera de servicio.
+- El caudal queda limitado por el cuello de botella de la ruta y las pérdidas se acumulan a través de cada tramo.
+- La tabla SQLite `locality_water_pipe_segments` conserva los tramos por provincia/localidad.
+
+**Límite de este bloque:** el motor y la persistencia ya existen, pero todavía no están conectados al cálculo ciudadano ni hay rutas administrativas para dibujar/editar el grafo. El reparto hidráulico real por barrios, incidencias por tramo y notificaciones se integrarán en los siguientes bloques.
