@@ -3129,7 +3129,10 @@ function settleWaterLocalityDistribution(
     const elapsedHours = Number.isFinite(intervalStartMs)
       ? Math.min(168, Math.max(0, (timestampMs - intervalStartMs) / 3_600_000))
       : 0;
-    if (elapsedHours <= 0.000001) {
+    // The autonomous water scheduler runs every 30 seconds. Reuse the
+    // exact persisted allocation between ticks instead of turning each API
+    // read into a new micro-settlement.
+    if (elapsedHours < 30 / 3_600) {
       if (!previous) return {};
       try { return JSON.parse(previous.allocation_json) as Record<string, any>; }
       catch { return {}; }
@@ -10629,7 +10632,7 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
     const timestamp = now();
     const results = rows.map((row) => {
       const allocation = allocations[row.neighborhood.toLocaleLowerCase("es")];
-      const state = allocation?.equipmentState as ReturnType<typeof advanceWaterSectorNetwork> | undefined
+      const state = (allocation?.equipmentState as ReturnType<typeof advanceWaterSectorNetwork> | undefined)
         ?? advanceWaterSectorNetwork({
           storageCapacityM3: row.storage_capacity_m3,
           storedVolumeM3: row.stored_volume_m3,
