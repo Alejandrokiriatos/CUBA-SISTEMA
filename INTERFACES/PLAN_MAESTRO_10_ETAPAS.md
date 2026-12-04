@@ -6,6 +6,10 @@
 
 ---
 
+## Repriorización de desarrollo
+
+El agua y el acueducto siguen siendo sistemas secundarios dentro de la simulación nacional. Se mantienen funcionales y se ampliarán cuando corresponda, pero no deben absorber el desarrollo principal. La prioridad inmediata es cerrar los cimientos del mundo multijugador, la economía de ciudadanos y empresas, el empleo, el transporte y la gestión estatal. La sincronización de jugadores y las transacciones económicas tienen prioridad sobre ampliar detalles hidráulicos.
+
 ## Principios de arquitectura
 
 1. El servidor es la autoridad sobre cuentas, personajes, dinero, inventarios, batería, empresas, servicios y resultados.
