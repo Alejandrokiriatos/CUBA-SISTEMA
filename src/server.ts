@@ -280,7 +280,7 @@ app.get("/api/housing", async (request, reply) => {
     travelStatus: travel.status,
     services: {
       electricityAvailable: Boolean(power.electricity_available),
-      mobileNetworkAvailable: Boolean(power.mobile_network_available),
+      mobileNetworkAvailable: isCharacterMobileNetworkAvailable(session.character.id, home.province_id, home.locality_id),
       networkQuality: getTelecomQualitySnapshot(home.province_id, home.locality_id, home.neighborhood),
       water: {
         connected: Boolean(home.water_connected),
