@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { calculateProductionPlan, PRODUCTION_RECIPES } from "../src/business-production.js";
+import { findMarketProduct } from "../src/market-data.js";
 
 test("bread production consumes exact ingredients and calculates batch duration", () => {
   const recipe = PRODUCTION_RECIPES.find((item) => item.id === "panaderia-pan");
@@ -19,3 +20,9 @@ test("production rejects invalid batch sizes and output stack overflow", () => {
 });
 
 test("unknown recipes cannot create inventory", () => { assert.equal(calculateProductionPlan(undefined, 1, 0, 100), null); });
+
+test("every production ingredient can be procured from the local market catalog", () => {
+  for (const recipe of PRODUCTION_RECIPES) {
+    for (const input of recipe.inputs) assert.ok(findMarketProduct(input.itemId), `${input.itemId} must be purchasable`);
+  }
+});
