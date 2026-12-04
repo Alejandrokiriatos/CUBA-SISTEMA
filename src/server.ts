@@ -7925,6 +7925,36 @@ app.get("/api/jobs/tasks", async (request, reply) => {
     ? Math.max(0, Math.floor((Date.now() - new Date(shift.started_at).getTime()) / 1000))
     : 0;
 
+  const incomingSupplyRows = db.prepare(`SELECT company_id, resource_type,
+      SUM(quantity_units) AS incoming_units, MIN(arrival_at) AS next_arrival_at,
+      COUNT(*) AS delivery_count
+    FROM public_enterprise_supply_deliveries
+    WHERE destination_province_id = ? AND destination_locality_id = ?
+      AND status IN ('in_transit','arrived')
+    GROUP BY company_id, resource_type`)
+    .all(character.province_id, character.locality_id) as {
+      company_id: string; resource_type: PublicEnterpriseStockType;
+      incoming_units: number; next_arrival_at: string; delivery_count: number;
+    }[];
+  const incomingSupplyByCompany = new Map<string, {
+    fuelUnits: number; sparePartsUnits: number; nextArrivalAt: string | null; deliveryCount: number;
+  }>();
+  for (const row of incomingSupplyRows) {
+    const state = incomingSupplyByCompany.get(row.company_id)
+      ?? { fuelUnits: 0, sparePartsUnits: 0, nextArrivalAt: null, deliveryCount: 0 };
+    if (row.resource_type === "fuel") state.fuelUnits = row.incoming_units;
+    else state.sparePartsUnits = row.incoming_units;
+    if (!state.nextArrivalAt || row.next_arrival_at < state.nextArrivalAt)
+      state.nextArrivalAt = row.next_arrival_at;
+    state.deliveryCount += row.delivery_count;
+    incomingSupplyByCompany.set(row.company_id, state);
+  }
+  const getIncomingSupply = (companyId: string | null) => companyId
+    ? incomingSupplyByCompany.get(companyId) ?? {
+        fuelUnits: 0, sparePartsUnits: 0, nextArrivalAt: null, deliveryCount: 0
+      }
+    : { fuelUnits: 0, sparePartsUnits: 0, nextArrivalAt: null, deliveryCount: 0 };
+
   const rows = db.prepare(`SELECT i.id, i.province_id, i.locality_id, i.service_type, i.title, i.description,
       i.required_work, i.completed_work, i.status, i.created_at,
       o.id AS maintenance_order_id, o.company_id AS maintenance_company_id,
@@ -7980,6 +8010,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
     const stock = getPublicEnterpriseStockState(order.company_id, character.province_id, character.locality_id);
     const hasRepairMaterials = stock.fuel.quantityUnits >= order.fuel_units_per_work
       && stock.spareParts.quantityUnits >= order.spare_parts_units_per_work;
+    const incomingSupply = getIncomingSupply(order.company_id);
     const canContribute = matchingJob && !usedByIncident && !usedByOrder
       && shiftElapsedSeconds >= 60 && travel.status !== "in_transit" && hasRepairMaterials;
     const reason = travel.status === "in_transit" ? "No puedes trabajar mientras viajas."
@@ -8000,6 +8031,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       availableFuelUnits: stock.fuel.quantityUnits,
       availableSparePartsUnits: stock.spareParts.quantityUnits,
       hasRepairMaterials,
+      incomingSupply,
       generatorUnitId: order.generator_unit_id,
       powerGenerationIncidentId: order.power_generation_incident_id,
       waterIncidentId: order.water_incident_id,
@@ -8010,7 +8042,9 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       npcWorking: Boolean(order.last_npc_work_at
         && Date.now() - Date.parse(order.last_npc_work_at) <= 90_000),
       brigadeMessage: !hasRepairMaterials
-        ? "La brigada está detenida: faltan combustible o repuestos."
+        ? incomingSupply.deliveryCount > 0
+          ? "Faltan recursos; el abastecimiento está en camino."
+          : "La brigada está detenida: faltan combustible o repuestos."
         : order.last_npc_work_at && Date.now() - Date.parse(order.last_npc_work_at) <= 90_000
           ? "Brigada trabajando · reparación en curso."
           : "Brigada asignada · esperando su siguiente avance.",
@@ -8054,6 +8088,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       const brigadeHasMaterials = Boolean(brigadeStock
         && brigadeStock.fuel.quantityUnits >= (incident.fuel_units_per_work ?? 0)
         && brigadeStock.spareParts.quantityUnits >= (incident.spare_parts_units_per_work ?? 0));
+      const incomingSupply = getIncomingSupply(incident.maintenance_company_id);
       return {
         id: incident.id,
         serviceType: incident.service_type,
@@ -8069,10 +8104,13 @@ app.get("/api/jobs/tasks", async (request, reply) => {
         npcLastWorkedAt: incident.last_npc_work_at,
         npcWorking: Boolean(incident.last_npc_work_at
           && Date.now() - Date.parse(incident.last_npc_work_at) <= 90_000),
+        incomingSupply,
         brigadeMessage: !incident.maintenance_order_id
           ? "La brigada está preparando la orden."
           : !brigadeHasMaterials
-            ? "La brigada está detenida: faltan combustible o repuestos."
+            ? incomingSupply.deliveryCount > 0
+              ? "Faltan recursos; el abastecimiento está en camino."
+              : "La brigada está detenida: faltan combustible o repuestos."
             : incident.last_npc_work_at && Date.now() - Date.parse(incident.last_npc_work_at) <= 90_000
               ? "Brigada trabajando · reparación en curso."
               : "Brigada asignada · esperando su siguiente avance.",
