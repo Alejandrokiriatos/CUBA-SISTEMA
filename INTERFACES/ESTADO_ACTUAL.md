@@ -14,6 +14,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - Se añadieron consultas administrativas de obligaciones y un flujo de pago que descuenta el saldo de la cuenta estatal y registra el gasto contable en una transacción atómica.
 - Si no hay precio configurado, el inventario sigue consumiéndose y queda en su libro físico, pero no se inventa una valoración monetaria. Las transferencias de inventario entre almacenes no se cobran como consumo final.
 - Las obligaciones pendientes no se descuentan del saldo hasta pagarse; el pago exige fondos suficientes. La tarifa configurada se copia a cada obligación, por lo que cambiar el precio futuro no reescribe costes históricos.
+- Las compras completadas en el mercado estatal acreditan automáticamente el ingreso bruto de la venta a la cuenta de `comercio-abastecimiento` de esa misma localidad. El abono comparte la transacción atómica con el cobro al jugador, la reducción del inventario y el registro de compra; usa una clave ligada a la venta para evitar duplicados.
 
 **Pendiente:** ejecutar typecheck y pruebas en entorno local, conectar ingresos reales por servicios/ventas y añadir una interfaz administrativa para configurar precios y pagar obligaciones.
 
