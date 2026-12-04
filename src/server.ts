@@ -3736,6 +3736,39 @@ function planPowerStorageFlows(
   });
 }
 
+function calculatePowerStorageDischargeNeed(
+  generators: Parameters<typeof dispatchProvincialPower>[0],
+  circuits: Parameters<typeof dispatchProvincialPower>[1]
+): number {
+  const initial = dispatchProvincialPower(generators, circuits);
+  if (initial.deficitKw <= 0) return 0;
+
+  // Backup is applied after generation is allocated in priority order. That
+  // means extra battery power can replace backup at a high-priority feeder
+  // before it reaches another feeder. A binary search simulates the actual
+  // dispatcher so storage doesn't under- or over-discharge because of that.
+  const totalDemandKw = circuits.reduce((sum, circuit) => sum + Math.max(0, circuit.demandKw), 0);
+  let lowKw = 0;
+  let highKw = totalDemandKw;
+  for (let step = 0; step < 40; step++) {
+    const midpointKw = (lowKw + highKw) / 2;
+    const withStorage = dispatchProvincialPower([
+      ...generators,
+      {
+        id: "__storage-sizing-probe__",
+        capacityKw: midpointKw,
+        availablePercent: 100,
+        fuelPercent: 100,
+        equipmentConditionPercent: 100,
+        online: true
+      }
+    ], circuits);
+    if (withStorage.deficitKw <= 0) highKw = midpointKw;
+    else lowKw = midpointKw;
+  }
+  return Math.ceil(highKw * 1000) / 1000;
+}
+
 function persistPowerStorageFlows(provinceId: string, flows: PowerStorageFlowPlan[]) {
   const timestamp = now();
   const update = db.prepare(`UPDATE power_storage_units
@@ -3871,14 +3904,42 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
         demand_kw: number; backup_power_kw: number;
       }[];
     const managedDemandKw = dispatchCircuits.reduce((sum, entry) => sum + Math.max(0, entry.demand_kw), 0);
-    const availableLocalBackupKw = dispatchCircuits.reduce((sum, entry) =>
-      sum + Math.min(Math.max(0, entry.demand_kw), Math.max(0, entry.backup_power_kw)), 0);
-    // Storage only covers the demand that generation plus usable local backup
-    // cannot cover; it is not discharged unnecessarily when generators suffice.
-    const netManagedDemandKw = Math.max(0, managedDemandKw - availableLocalBackupKw);
-    const desiredStorageFlowKw = baseAvailableGenerationKw < netManagedDemandKw
-      ? netManagedDemandKw - baseAvailableGenerationKw
-      : -(baseAvailableGenerationKw - netManagedDemandKw);
+    const mappedCircuits = dispatchCircuits.map((entry) => ({
+      id: entry.locality_id,
+      demandKw: entry.demand_kw,
+      // Database priority 1 is most important; the pure engine sorts higher
+      // priorities first, so invert the 1..5 scale without losing ordering.
+      priority: 6 - entry.priority,
+      essential: entry.priority <= 2,
+      backupPowerKw: entry.backup_power_kw
+    }));
+    const baseDispatchGenerators = units.length
+      ? units.map((unit) => ({
+        id: unit.id,
+        capacityKw: unit.capacity_kw,
+        availablePercent: unit.available_percent,
+        fuelPercent: unit.fuel_percent,
+        equipmentConditionPercent: unit.condition_percent,
+        online: unit.status === "online"
+      }))
+      : (baseAvailableGenerationKw > 0 ? [{
+        id: provinceId + "-configured-generation",
+        capacityKw: baseAvailableGenerationKw,
+        availablePercent: 100,
+        fuelPercent: 100,
+        equipmentConditionPercent: 100,
+        online: true
+      }] : []);
+    const requiredDischargeKw = calculatePowerStorageDischargeNeed(
+      baseDispatchGenerators,
+      mappedCircuits
+    );
+    // Charge only when actual generation exceeds the full managed load. When
+    // local backup can already cover a deficit, storage remains in reserve.
+    const availableSurplusKw = Math.max(0, baseAvailableGenerationKw - managedDemandKw);
+    const desiredStorageFlowKw = requiredDischargeKw > 0
+      ? requiredDischargeKw
+      : -availableSurplusKw;
     storageFlowPlan = planPowerStorageFlows(storageRows, desiredStorageFlowKw);
     persistPowerStorageFlows(provinceId, storageFlowPlan);
     const plannedStorageFlowById = new Map(storageFlowPlan.map((flow) => [flow.storageUnitId, flow.flowKw]));
@@ -3924,15 +3985,7 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
 
     const dispatch = dispatchProvincialPower(
       dispatchGenerators,
-      dispatchCircuits.map((entry) => ({
-        id: entry.locality_id,
-        demandKw: entry.demand_kw,
-        // Database priority 1 is most important; the pure engine sorts higher
-        // priorities first, so invert the 1..5 scale without losing ordering.
-        priority: 6 - entry.priority,
-        essential: entry.priority <= 2,
-        backupPowerKw: entry.backup_power_kw
-      }))
+      mappedCircuits
     );
     const allocation = dispatch.circuits.find((entry) => entry.circuitId === localityId);
     circuitSupplyPercent = allocation?.suppliedPercent ?? 0;
