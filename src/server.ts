@@ -5804,6 +5804,7 @@ function processPhoneSmsOutbox(characterId: string) {
     phonePoweredOn: Boolean(connection.phone.is_powered_on),
     batteryPercent: connection.phone.battery_percent,
     mobileNetworkAvailable: Boolean(connection.infrastructure.mobile_network_available)
+      && (!connection.network.cellularNetworkConfigured || Boolean(connection.network.available))
   }));
   if (!canTransmit) {
     // Keep in-flight SMS in the carrier queue while the sender has no signal,
@@ -5849,6 +5850,7 @@ function deliverPhoneSms(recipientCharacterId: string) {
     phonePoweredOn: Boolean(connection.phone.is_powered_on),
     batteryPercent: connection.phone.battery_percent,
     mobileNetworkAvailable: Boolean(connection.infrastructure.mobile_network_available)
+      && (!connection.network.cellularNetworkConfigured || Boolean(connection.network.available))
   }));
   if (!canReceive) return 0;
   const pending = db.prepare(`SELECT sms.id, sms.body, sender.display_name AS sender_name
@@ -6504,6 +6506,7 @@ app.get<{ Params: { contactId: string } }>("/api/phone/sms/:contactId", async (r
     phonePoweredOn: Boolean(connection.phone.is_powered_on),
     batteryPercent: connection.phone.battery_percent,
     mobileNetworkAvailable: Boolean(connection.infrastructure.mobile_network_available)
+      && (!connection.network.cellularNetworkConfigured || Boolean(connection.network.available))
   })) {
     db.prepare(`UPDATE player_phone_sms SET read_at = COALESCE(read_at, ?)
       WHERE sender_character_id = ? AND recipient_character_id = ? AND delivered_at IS NOT NULL AND read_at IS NULL`)
