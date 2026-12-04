@@ -11159,6 +11159,137 @@ app.post<{ Params: { businessId: string }; Body: {
   }
 });
 
+
+app.get<{ Params: { businessId: string } }>("/api/businesses/:businessId/payroll", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para consultar la nómina." });
+  const businessId = request.params.businessId;
+  const membership = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id) as { role: string } | undefined;
+  if (!membership) return reply.code(403).send({ error: "No perteneces a este negocio." });
+  const rows = membership.role === "owner"
+    ? db.prepare(`SELECT p.id, p.employee_character_id AS employeeId, c.display_name AS employeeName,
+        p.amount_cents AS amountCents, p.period, p.note, p.created_at AS createdAt
+      FROM business_payroll_payments p JOIN characters c ON c.id = p.employee_character_id
+      WHERE p.business_id = ? ORDER BY p.created_at DESC LIMIT 100`).all(businessId)
+    : db.prepare(`SELECT p.id, p.employee_character_id AS employeeId, c.display_name AS employeeName,
+        p.amount_cents AS amountCents, p.period, p.note, p.created_at AS createdAt
+      FROM business_payroll_payments p JOIN characters c ON c.id = p.employee_character_id
+      WHERE p.business_id = ? AND p.employee_character_id = ? ORDER BY p.created_at DESC LIMIT 50`)
+      .all(businessId, session.character.id);
+  return { payments: rows };
+});
+
+app.post<{ Params: { businessId: string }; Body: {
+  employeeId?: string;
+  amountCents?: number;
+  period?: string;
+  note?: string;
+  idempotencyKey?: string;
+} }>("/api/businesses/:businessId/payroll", async (request, reply) => {
+  const session = getSession(request.cookies[COOKIE_NAME]);
+  if (!session?.character) return reply.code(401).send({ error: "Inicia sesión para pagar la nómina." });
+  const businessId = request.params.businessId;
+  const employeeId = String(request.body?.employeeId ?? "").trim();
+  const amountCents = request.body?.amountCents;
+  const period = String(request.body?.period ?? "").trim();
+  const note = typeof request.body?.note === "string" ? request.body.note.trim() : "";
+  const suppliedKey = String(request.body?.idempotencyKey ?? "").trim();
+  if (!employeeId || employeeId === session.character.id)
+    return reply.code(400).send({ error: "Selecciona un empleado del negocio." });
+  if (!Number.isSafeInteger(amountCents) || Number(amountCents) < 1 || Number(amountCents) > 100_000_000)
+    return reply.code(400).send({ error: "El salario debe ser un importe válido en centavos." });
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period))
+    return reply.code(400).send({ error: "Indica el período de nómina con formato AAAA-MM." });
+  if (note.length > 120 || suppliedKey.length < 8 || suppliedKey.length > 100)
+    return reply.code(400).send({ error: "Revisa la nota y la clave de idempotencia." });
+  const owner = db.prepare("SELECT role FROM business_members WHERE business_id = ? AND character_id = ? AND status = 'active'")
+    .get(businessId, session.character.id) as { role: string } | undefined;
+  if (!owner || owner.role !== "owner")
+    return reply.code(403).send({ error: "Solo el propietario puede liquidar la nómina." });
+  const employee = db.prepare(`SELECT bm.role, c.display_name FROM business_members bm
+    JOIN characters c ON c.id = bm.character_id
+    WHERE bm.business_id = ? AND bm.character_id = ? AND bm.status = 'active'`)
+    .get(businessId, employeeId) as { role: string; display_name: string } | undefined;
+  if (!employee || employee.role === "owner")
+    return reply.code(404).send({ error: "El empleado no pertenece al equipo activo de este negocio." });
+  const business = db.prepare("SELECT status FROM player_businesses WHERE id = ?")
+    .get(businessId) as { status: string } | undefined;
+  if (!business || business.status !== "active")
+    return reply.code(404).send({ error: "El negocio no está disponible." });
+
+  const idempotencyKey = "business-payroll:" + businessId + ":" + suppliedKey;
+  const previous = db.prepare("SELECT id, employee_character_id, amount_cents, period, note FROM business_payroll_payments WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; employee_character_id: string; amount_cents: number; period: string; note: string } | undefined;
+  if (previous) {
+    if (previous.employee_character_id !== employeeId || previous.amount_cents !== amountCents || previous.period !== period || previous.note !== note)
+      return reply.code(409).send({ error: "La clave de nómina ya se utilizó con otros datos." });
+    const wallet = ensureWallet(employeeId);
+    const businessWallet = db.prepare("SELECT balance_cents FROM business_wallets WHERE business_id = ?")
+      .get(businessId) as { balance_cents: number };
+    return { ok: true, replayed: true, paymentId: previous.id, amountCents, period, employeeBankCents: wallet.bank_cents, businessBalanceCents: businessWallet.balance_cents };
+  }
+  const travel = refreshTravel(session.character.id);
+  if (travel.status === "in_transit")
+    return reply.code(409).send({ error: "No puedes liquidar la nómina mientras viajas." });
+  const phone = updatePhoneBattery(session.character.id);
+  if (!phone.is_powered_on || phone.battery_percent <= 0)
+    return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para liquidar la nómina." });
+  const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
+    .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
+  if (!character || !isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id))
+    return reply.code(503).send({ error: "No hay red móvil disponible. No se ha pagado la nómina." });
+
+  const paymentId = randomUUID();
+  const timestamp = now();
+  try {
+    const pay = db.transaction(() => {
+      const duplicate = db.prepare("SELECT id, employee_character_id, amount_cents, period, note FROM business_payroll_payments WHERE idempotency_key = ?")
+        .get(idempotencyKey) as { id: string; employee_character_id: string; amount_cents: number; period: string; note: string } | undefined;
+      if (duplicate) {
+        if (duplicate.employee_character_id !== employeeId || duplicate.amount_cents !== amountCents || duplicate.period !== period || duplicate.note !== note)
+          throw new Error("PAYROLL_IDEMPOTENCY_CONFLICT");
+        return duplicate.id;
+      }
+      const debit = db.prepare("UPDATE business_wallets SET balance_cents = balance_cents - ?, updated_at = ? WHERE business_id = ? AND balance_cents >= ?")
+        .run(amountCents, timestamp, businessId, amountCents);
+      if (debit.changes !== 1) throw new Error("INSUFFICIENT_BUSINESS_FUNDS");
+      ensureWallet(employeeId);
+      const credit = db.prepare("UPDATE player_wallets SET bank_cents = bank_cents + ?, updated_at = ? WHERE character_id = ?")
+        .run(amountCents, timestamp, employeeId);
+      if (credit.changes !== 1) throw new Error("EMPLOYEE_WALLET_MISSING");
+      db.prepare(`INSERT INTO business_payroll_payments
+        (id, idempotency_key, business_id, employee_character_id, amount_cents, period, note, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(paymentId, idempotencyKey, businessId, employeeId, amountCents, period, note, timestamp);
+      db.prepare(`INSERT INTO business_transactions
+        (id, idempotency_key, business_id, actor_character_id, kind, amount_cents, note, created_at)
+        VALUES (?, ?, ?, ?, 'expense', ?, ?, ?)`)
+        .run(randomUUID(), "business-payroll-ledger:" + idempotencyKey, businessId, session.character!.id,
+          amountCents, "Nómina " + period + " · " + employee.display_name + (note ? " · " + note : ""), timestamp);
+      return paymentId;
+    });
+    const committedId = pay();
+    const replayed = committedId !== paymentId;
+    const employeeWallet = ensureWallet(employeeId);
+    const businessWallet = db.prepare("SELECT balance_cents FROM business_wallets WHERE business_id = ?")
+      .get(businessId) as { balance_cents: number };
+    audit(session.account.id, "business.payroll_paid", { businessId, employeeId, paymentId: committedId, amountCents, period, replayed });
+    return reply.code(replayed ? 200 : 201).send({
+      ok: true, replayed, paymentId: committedId, employeeId, employeeName: employee.display_name,
+      amountCents, period, employeeBankCents: employeeWallet.bank_cents,
+      businessBalanceCents: businessWallet.balance_cents, createdAt: timestamp
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === "INSUFFICIENT_BUSINESS_FUNDS")
+      return reply.code(409).send({ error: "La caja empresarial no tiene saldo suficiente para pagar ese salario." });
+    if (error instanceof Error && error.message === "PAYROLL_IDEMPOTENCY_CONFLICT")
+      return reply.code(409).send({ error: "La clave de nómina ya se utilizó con otros datos." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo liquidar la nómina. La operación se revirtió." });
+  }
+});
+
 app.post<{ Params: { businessId: string }; Body: {
   itemId?: string;
   quantity?: number;
