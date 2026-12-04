@@ -595,3 +595,18 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Si no hay camión apto en el origen, el sistema no inventa uno ni despacha: la escasez permanece pendiente.
 
 **Requisitos operativos:** un administrador debe registrar camiones/furgones en la flota y configurarlos como vehículos de abastecimiento por localidad. La asignación automática de camiones a pedidos ya está conectada en el ciclo de reposición; aún falta una pantalla de gestión de esa flota y un tablero visual de rutas/entregas. No se han ejecutado compilación ni pruebas de integración en esta sesión.
+
+
+### Contabilidad básica de empresas estatales — 4 de diciembre de 2026
+- Se añadieron cuentas financieras persistentes por empresa, provincia y localidad mediante `public_enterprise_financial_accounts`.
+- Se añadió un libro de movimientos inmutable con clave idempotente: `public_enterprise_financial_movements`. Cada registro conserva tipo, categoría, importe en centavos, saldo posterior, descripción, referencia y fecha.
+- Nuevo endpoint administrativo `POST /api/admin/public-enterprises/finance-entry` para registrar ingresos y gastos. Solo admite empresas del catálogo, localidades válidas, importes enteros positivos, categorías compatibles y claves de operación.
+- Los gastos no pueden dejar el saldo por debajo de cero. El saldo y el movimiento se actualizan en una única transacción SQLite.
+- Repetir la misma clave y los mismos datos devuelve el movimiento anterior sin duplicarlo; reutilizar la clave con datos diferentes devuelve conflicto.
+- Nuevo endpoint `GET /api/admin/public-enterprises/finance` para consultar cuentas, ingresos acumulados, gastos, balance neto y los últimos 100 movimientos, con filtros por empresa y localidad.
+- Categorías de ingreso iniciales: asignación presupuestaria, ingresos por servicios y ventas. Categorías de gasto: salarios, combustible, repuestos, mantenimiento, logística y costes operativos.
+- La contabilidad empieza con saldo cero. Los saldos iniciales deben registrarse como asignaciones presupuestarias explícitas; no se generan fondos automáticamente.
+
+**Limitación importante:** este bloque proporciona libro contable y control de saldo administrativo, pero todavía no descuenta automáticamente nóminas, combustible o repuestos de estas cuentas al ocurrir cada operación. Esa conexión automática será el siguiente trabajo. Tampoco existe todavía una pantalla de contabilidad para administradores.
+
+**Validación pendiente:** ejecutar TypeScript, migraciones SQLite sobre una copia de una base existente y pruebas de concurrencia/idempotencia e insuficiencia de fondos. No se han ejecutado pruebas en esta sesión.
