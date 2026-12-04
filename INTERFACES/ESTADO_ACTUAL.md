@@ -13,6 +13,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - El débito de caja, el movimiento contable de categoría `salary`, el crédito bancario del jugador y el cierre del turno ocurren dentro de una sola transacción.
 - Si la caja local no existe o no tiene fondos suficientes, no se acredita dinero ni se cierra el turno: queda activo para reintentar cuando la empresa reciba ingresos o una asignación presupuestaria.
 - La liquidación utiliza una clave idempotente basada en el turno para impedir duplicados. Esta regla se aplica a las ofertas de empleo público definidas en `job-data.ts`; la nómina de negocios privados mantiene su flujo separado.
+- El cálculo del salario por turno se aisló en `src/work-wages.ts` y se añadieron pruebas para minutos incompletos, límite de ocho horas y validación de importes/duración.
 - No se ejecutaron compilaciones ni pruebas automatizadas en esta modificación.
 
 
