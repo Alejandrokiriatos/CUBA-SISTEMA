@@ -2699,6 +2699,81 @@ test("two accounts share server-managed presence, travel and phone charging rule
       incident.failure_type === "wear" && incident.status === "open"
   ));
 
+  // A shared provincial battery supplies a limited amount of power when the
+  // generator fleet is unavailable, then recharges only from real surplus.
+  const sharedBattery = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/storage-unit",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      localityId: "matanzas-ciudad",
+      unitCode: "MTZ-BAT-01",
+      name: "Batería de respaldo provincial",
+      energyCapacityKwh: 20,
+      energyStoredKwh: 10,
+      maxOutputKw: 100,
+      maxChargeKw: 50,
+      efficiencyPercent: 90,
+      status: "online"
+    }
+  });
+  assert.equal(sharedBattery.statusCode, 200, sharedBattery.body);
+  assert.equal(sharedBattery.json().storageUnit.currentFlowKw, 100);
+
+  db.prepare("UPDATE power_storage_units SET last_settled_at = ? WHERE id = ?")
+    .run(new Date(Date.now() - 30_000).toISOString(), sharedBattery.json().storageUnit.id);
+  const storageAfterDischarge = await request("GET", "/api/world/power", generatorTechnician.cookie);
+  assert.equal(storageAfterDischarge.statusCode, 200, storageAfterDischarge.body);
+  assert.equal(storageAfterDischarge.json().power.storageGenerationKw, 100);
+  assert.ok(storageAfterDischarge.json().power.storageUnits[0].storedKwh < 10);
+  const batteryAfterDischarge = db.prepare("SELECT energy_stored_kwh, last_flow_kw FROM power_storage_units WHERE id = ?")
+    .get(sharedBattery.json().storageUnit.id) as { energy_stored_kwh: number; last_flow_kw: number };
+  assert.ok(batteryAfterDischarge.energy_stored_kwh > 9);
+  assert.ok(batteryAfterDischarge.last_flow_kw > 0);
+  const batteryDischargeEvents = db.prepare(`SELECT COUNT(*) AS count FROM power_storage_events
+    WHERE storage_unit_id = ? AND event_type = 'grid_discharge'`)
+    .get(sharedBattery.json().storageUnit.id) as { count: number };
+  assert.ok(batteryDischargeEvents.count >= 1);
+
+  const addGenerationForBatteryCharging = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/generation-unit",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      unitCode: "MTZ-G2",
+      name: "Generador auxiliar de prueba",
+      generationType: "diesel",
+      capacityKw: 1200,
+      availablePercent: 100,
+      fuelPercent: 100,
+      conditionPercent: 100,
+      status: "online"
+    }
+  });
+  assert.equal(addGenerationForBatteryCharging.statusCode, 200, addGenerationForBatteryCharging.body);
+  const batteryChargingState = await request("GET", "/api/world/power", generatorTechnician.cookie);
+  assert.equal(batteryChargingState.statusCode, 200, batteryChargingState.body);
+  assert.equal(batteryChargingState.json().power.storageGenerationKw, 0);
+  assert.equal(batteryChargingState.json().power.storageChargingKw, 50);
+  const batteryBeforeRecharge = db.prepare("SELECT energy_stored_kwh, last_flow_kw FROM power_storage_units WHERE id = ?")
+    .get(sharedBattery.json().storageUnit.id) as { energy_stored_kwh: number; last_flow_kw: number };
+  assert.ok(batteryBeforeRecharge.last_flow_kw < 0);
+
+  db.prepare("UPDATE power_storage_units SET last_settled_at = ? WHERE id = ?")
+    .run(new Date(Date.now() - 30_000).toISOString(), sharedBattery.json().storageUnit.id);
+  const storageAfterRecharge = await request("GET", "/api/world/power", generatorTechnician.cookie);
+  assert.equal(storageAfterRecharge.statusCode, 200, storageAfterRecharge.body);
+  const batteryAfterRecharge = db.prepare("SELECT energy_stored_kwh, last_flow_kw FROM power_storage_units WHERE id = ?")
+    .get(sharedBattery.json().storageUnit.id) as { energy_stored_kwh: number; last_flow_kw: number };
+  assert.ok(batteryAfterRecharge.energy_stored_kwh > batteryBeforeRecharge.energy_stored_kwh + 0.3);
+  assert.ok(batteryAfterRecharge.last_flow_kw < 0);
+  const batteryChargeEvents = db.prepare(`SELECT COUNT(*) AS count FROM power_storage_events
+    WHERE storage_unit_id = ? AND event_type = 'grid_charge'`)
+    .get(sharedBattery.json().storageUnit.id) as { count: number };
+  assert.ok(batteryChargeEvents.count >= 1);
+
   const logout = await request("POST", "/api/auth/logout", alice.cookie);
   assert.equal(logout.statusCode, 200);
   const afterLogout = await request("GET", "/api/presence/locality", alice.cookie);
