@@ -3595,6 +3595,7 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
   const circuit = db.prepare("SELECT * FROM locality_power_circuits WHERE province_id = ? AND locality_id = ?")
     .get(provinceId, localityId) as LocalityPowerCircuitRow | undefined;
   settlePowerGenerationFuel(provinceId);
+  settlePowerStorageUnits(provinceId);
   const units = db.prepare(`SELECT u.id, u.unit_code, u.name, u.generation_type, u.capacity_kw,
       u.available_percent, u.fuel_percent, u.condition_percent, u.status,
       fp.locality_id AS fuel_locality_id,
@@ -3611,6 +3612,9 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
       consumption_liters_per_hour: number | null;
       condition_wear_percent_per_hour: number | null;
     }[];
+  let storageRows = db.prepare(`SELECT * FROM power_storage_units
+    WHERE province_id = ? ORDER BY unit_code COLLATE NOCASE`)
+    .all(provinceId) as PowerStorageRow[];
 
   const generatorOutputKw = units.reduce((sum, unit) => sum + calculateGeneratorOutput({
     id: unit.id,
@@ -3620,11 +3624,26 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
     equipmentConditionPercent: unit.condition_percent,
     online: unit.status === "online"
   }), 0);
-  const configured = Boolean(grid || circuit || units.length);
+  const configured = Boolean(grid || circuit || units.length || storageRows.length);
   const mode = !circuit ? "manual"
     : circuit.mode !== "inherit" ? circuit.mode : grid?.default_mode ?? "manual";
-  const availableGenerationKw = units.length ? generatorOutputKw : (grid?.available_generation_kw ?? 0);
+  const baseAvailableGenerationKw = units.length ? generatorOutputKw : (grid?.available_generation_kw ?? 0);
+  let availableGenerationKw = baseAvailableGenerationKw;
+  let storageGenerationKw = 0;
+  let storageChargingKw = 0;
+  let storageFlowPlan: PowerStorageFlowPlan[] = [];
   const provinceDemandKw = grid?.total_demand_kw ?? 0;
+
+  const managedCircuitCount = db.prepare(`SELECT COUNT(*) AS count
+    FROM locality_power_circuits
+    WHERE province_id = ? AND is_enabled = 1
+      AND (mode = 'managed' OR (mode = 'inherit' AND ? = 'managed'))`)
+    .get(provinceId, grid?.default_mode ?? "manual") as { count: number };
+  if (managedCircuitCount.count === 0 && storageRows.some((row) => row.last_flow_kw !== 0)) {
+    storageFlowPlan = storageRows.map((row) => ({ storageUnitId: row.id, flowKw: 0 }));
+    persistPowerStorageFlows(provinceId, storageFlowPlan);
+    storageRows = storageRows.map((row) => ({ ...row, last_flow_kw: 0 }));
+  }
 
   let circuitSupplyPercent = infrastructure.electricity_available ? 100 : 0;
   let scheduledOutage = false;
@@ -3692,23 +3711,53 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
         locality_id: string; circuit_code: string; priority: number;
         demand_kw: number; backup_power_kw: number;
       }[];
+    const managedDemandKw = dispatchCircuits.reduce((sum, entry) => sum + Math.max(0, entry.demand_kw), 0);
+    const desiredStorageFlowKw = baseAvailableGenerationKw < managedDemandKw
+      ? managedDemandKw - baseAvailableGenerationKw
+      : -(baseAvailableGenerationKw - managedDemandKw);
+    storageFlowPlan = planPowerStorageFlows(storageRows, desiredStorageFlowKw);
+    persistPowerStorageFlows(provinceId, storageFlowPlan);
+    const plannedStorageFlowById = new Map(storageFlowPlan.map((flow) => [flow.storageUnitId, flow.flowKw]));
+    storageGenerationKw = storageFlowPlan.reduce((sum, flow) => sum + Math.max(0, flow.flowKw), 0);
+    storageChargingKw = storageFlowPlan.reduce((sum, flow) => sum + Math.max(0, -flow.flowKw), 0);
+    availableGenerationKw = Math.max(
+      0,
+      baseAvailableGenerationKw + storageGenerationKw - storageChargingKw
+    );
+
+    const generationScale = baseAvailableGenerationKw > 0
+      ? Math.max(0, (baseAvailableGenerationKw - storageChargingKw) / baseAvailableGenerationKw)
+      : 0;
     const dispatchGenerators = units.length
       ? units.map((unit) => ({
         id: unit.id,
         capacityKw: unit.capacity_kw,
-        availablePercent: unit.available_percent,
+        availablePercent: unit.available_percent * generationScale,
         fuelPercent: unit.fuel_percent,
         equipmentConditionPercent: unit.condition_percent,
         online: unit.status === "online"
       }))
-      : (availableGenerationKw > 0 ? [{
+      : (baseAvailableGenerationKw > storageChargingKw ? [{
         id: provinceId + "-configured-generation",
-        capacityKw: availableGenerationKw,
+        capacityKw: baseAvailableGenerationKw - storageChargingKw,
         availablePercent: 100,
         fuelPercent: 100,
         equipmentConditionPercent: 100,
         online: true
       }] : []);
+    for (const storage of storageRows) {
+      const outputKw = Math.max(0, plannedStorageFlowById.get(storage.id) ?? 0);
+      if (outputKw <= 0) continue;
+      dispatchGenerators.push({
+        id: "storage-" + storage.id,
+        capacityKw: outputKw,
+        availablePercent: 100,
+        fuelPercent: 100,
+        equipmentConditionPercent: 100,
+        online: storage.status === "online"
+      });
+    }
+
     const dispatch = dispatchProvincialPower(
       dispatchGenerators,
       dispatchCircuits.map((entry) => ({
@@ -3787,6 +3836,25 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
         consumptionLitersPerHour: unit.consumption_liters_per_hour,
         conditionWearPercentPerHour: unit.condition_wear_percent_per_hour
       }
+    })),
+    baseGenerationKw: baseAvailableGenerationKw,
+    storageGenerationKw,
+    storageChargingKw,
+    storageUnits: storageRows.map((storage) => ({
+      id: storage.id,
+      code: storage.unit_code,
+      name: storage.name,
+      localityId: storage.locality_id,
+      capacityKwh: storage.energy_capacity_kwh,
+      storedKwh: storage.energy_stored_kwh,
+      energyPercent: storage.energy_capacity_kwh > 0
+        ? Math.round(storage.energy_stored_kwh / storage.energy_capacity_kwh * 10000) / 100
+        : 0,
+      maxOutputKw: storage.max_output_kw,
+      maxChargeKw: storage.max_charge_kw,
+      efficiencyPercent: storage.efficiency_percent,
+      status: storage.status,
+      currentFlowKw: storageFlowPlan.find((flow) => flow.storageUnitId === storage.id)?.flowKw ?? storage.last_flow_kw
     })),
     updatedAt: infrastructure.updated_at
   };
