@@ -98,7 +98,7 @@ Convención de nodos: el primer nodo de la red debe llamarse `source`; el nodo f
 
 Se añadió `src/water-network-allocation.ts` para repartir una producción disponible entre varios barrios usando capacidad compartida de tuberías:
 - Ordena barrios por prioridad y desempata por identificador estable.
-- Busca rutas simples disponibles, priorizando menos tramos y luego orden estable por ID.
+- Busca rutas simples disponibles, priorizando mayor eficiencia hidráulica (condición y fugas), luego menos tramos y finalmente orden estable por ID.
 - Consume la capacidad residual de cada tramo una sola vez, aunque varias ramas compartan una tubería troncal.
 - Aplica condición y fugas tramo a tramo; el agua perdida no se cuenta como entregada.
 - Prueba rutas alternativas cuando una ruta anterior se satura.
@@ -134,3 +134,11 @@ La regla presupone que la demanda de cada equipo secundario representa una parte
 - Después de recibir agua de la red principal, cada sector aplica su reserva, bombeo local, respaldo eléctrico, válvula, demanda y fuga secundaria.
 
 **Límite restante:** el balance conserva el volumen común entre acueducto principal y equipos secundarios. La lectura de contadores domésticos sigue siendo un libro de consumo asignado y no descuenta todavía cada aparato del depósito en tiempo real; tampoco hay balance por ramal interno de cada edificio.
+
+
+## Robustez del cálculo de rutas
+
+- El enrutador de ruta individual compara rutas alternativas y selecciona la que entrega mayor volumen efectivo; una ruta corta muy deteriorada no oculta una ruta paralela sana.
+- El reparto multipunto prioriza rutas con menor pérdida acumulada antes de desempatar por longitud y orden estable.
+- Ambos recorridos limitan la exploración a 5.000 expansiones para contener topologías densas o mal configuradas.
+- Se añadieron pruebas unitarias para comparar una ruta corta dañada con una alternativa sana. Las pruebas siguen pendientes de ejecución local.
