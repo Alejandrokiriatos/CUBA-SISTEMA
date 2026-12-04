@@ -3065,14 +3065,17 @@ $("#refresh-economy").addEventListener("click", loadEconomy);
 
 async function loadJobs() {
   try {
-    const [jobs, tasks, enterprises] = await Promise.all([
+    const [jobs, tasks] = await Promise.all([
       api("/api/jobs"),
-      api("/api/jobs/tasks"),
-      api("/api/world/public-enterprises")
+      api("/api/jobs/tasks")
     ]);
     jobState = jobs;
     jobTaskState = tasks;
-    publicEnterpriseState = enterprises;
+    try {
+      publicEnterpriseState = await api("/api/world/public-enterprises");
+    } catch {
+      publicEnterpriseState = null;
+    }
     renderJobs();
     renderJobTasks();
     renderElectricEmployeeWorkspace();
