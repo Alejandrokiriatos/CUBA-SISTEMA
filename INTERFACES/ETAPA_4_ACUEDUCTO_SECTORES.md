@@ -81,3 +81,14 @@ Convención de nodos: el primer nodo de la red debe llamarse `source`; el nodo f
 - SQLite recibe una migración aditiva con el ID del tramo y sus valores previos; no se reconstruyen ni borran incidentes anteriores.
 
 **Pendiente:** avisos ciudadanos específicos de corte por tramo, pruebas end-to-end y reparto multipunto sin duplicar producción entre barrios.
+
+
+## Avisos de agua integrados en la bandeja del teléfono
+
+- La categoría `water` se añade a la tabla de notificaciones existente mediante una migración SQLite que conserva IDs, textos, fechas y estado leído de todos los avisos anteriores.
+- Las averías de acueducto generan avisos persistentes para los ciudadanos de la zona afectada; los avisos quedan disponibles aunque el jugador esté desconectado.
+- Las averías de barrio notifican a residentes con vivienda registrada en ese barrio.
+- Para una rotura de tramo, se comparan rutas hidráulicas con el tramo aislado y con su estado previo restaurado. Solo se avisa a barrios que pierden conectividad y no tienen una ruta alternativa disponible.
+- Al completar la orden de mantenimiento, se notifica el restablecimiento a los mismos residentes afectados.
+- La bandeja existente `GET /api/notifications` y sus acciones de lectura continúan sirviendo todos los avisos; no se crea una segunda bandeja.
+- Los avisos de fallos de bomba o fuente se dirigen a la localidad.
