@@ -538,3 +538,13 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - El empleado consulta sus propios pagos; el propietario consulta el historial completo del negocio.
 - La interfaz de Empresas incorpora formulario de nómina e historial de pagos.
 - Limitación explícita: el propietario liquida manualmente cada pago; aún no existen contratos salariales ni calendario automático.
+
+
+### Costos operativos privados — primera versión
+- El propietario configura un costo fijo diario en CUP para su negocio.
+- El primer cargo se programa 24 horas después de guardar la configuración; cambiar el importe conserva la fecha de cobro ya programada.
+- Un ciclo autónomo del servidor liquida cargos vencidos cada minuto, incluso sin jugadores conectados, y recupera hasta 30 días pendientes por ciclo.
+- El servidor nunca permite que la caja empresarial quede en negativo. Si no hay saldo suficiente, registra el cargo como impagado y continúa con el siguiente vencimiento diario.
+- Los cargos pagados aparecen en el libro contable como gastos; los impagos quedan visibles en el historial de costos.
+- El propietario puede consultar y desactivar el cobro automático estableciendo el costo diario en cero.
+- Limitación: los impagos se registran, pero todavía no generan suspensión automática ni un sistema de deuda/reconexión del negocio.
