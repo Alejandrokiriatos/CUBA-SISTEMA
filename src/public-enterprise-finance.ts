@@ -27,3 +27,25 @@ export function calculatePublicEnterpriseBalance(
   const next = currentBalanceCents + (movementType === "income" ? amountCents : -amountCents);
   return Number.isSafeInteger(next) && next >= 0 ? next : null;
 }
+
+export function assessPublicEnterpriseFinancialHealth(input: {
+  balanceCents: number; income30dCents: number; expense30dCents: number;
+}): {
+  net30dCents: number; averageDailyExpenseCents: number; estimatedRunwayDays: number | null;
+  status: "healthy" | "warning" | "critical" | "inactive";
+} {
+  const { balanceCents, income30dCents, expense30dCents } = input;
+  if (![balanceCents, income30dCents, expense30dCents].every(Number.isSafeInteger)
+    || balanceCents < 0 || income30dCents < 0 || expense30dCents < 0)
+    throw new RangeError("Invalid public enterprise financial metrics");
+  const averageDailyExpenseCents = Math.ceil(expense30dCents / 30);
+  const estimatedRunwayDays = averageDailyExpenseCents > 0
+    ? Math.floor(balanceCents / averageDailyExpenseCents) : null;
+  const net30dCents = income30dCents - expense30dCents;
+  let status: "healthy" | "warning" | "critical" | "inactive";
+  if (income30dCents === 0 && expense30dCents === 0) status = "inactive";
+  else if (balanceCents === 0 || (estimatedRunwayDays !== null && estimatedRunwayDays < 7)) status = "critical";
+  else if (net30dCents < 0 || (estimatedRunwayDays !== null && estimatedRunwayDays < 30)) status = "warning";
+  else status = "healthy";
+  return { net30dCents, averageDailyExpenseCents, estimatedRunwayDays, status };
+}
