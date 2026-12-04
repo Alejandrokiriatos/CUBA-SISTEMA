@@ -532,6 +532,18 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
       AND d.status IN ('in_transit','arrived')
     ORDER BY d.arrival_at, d.created_at`)
     .all(character.province_id, character.locality_id);
+  const marketSupplyDeliveries = db.prepare(`SELECT d.id, d.item_id, d.shop_id,
+      d.quantity_units, d.origin_province_id, d.origin_locality_id,
+      d.status, d.departure_at, d.arrival_at,
+      w.display_name AS warehouse_staff_name,
+      t.display_name AS transport_staff_name
+    FROM locality_market_supply_deliveries d
+    JOIN public_enterprise_npc_staff w ON w.id = d.warehouse_staff_id
+    JOIN public_enterprise_npc_staff t ON t.id = d.transport_staff_id
+    WHERE d.destination_province_id = ? AND d.destination_locality_id = ?
+      AND d.status IN ('in_transit','arrived')
+    ORDER BY d.arrival_at, d.created_at`)
+    .all(character.province_id, character.locality_id);
   return {
     provinceId: character.province_id,
     localityId: character.locality_id,
@@ -542,7 +554,7 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
       networkStatus: network.status,
       networkQualityScore: network.qualityScore
     },
-    companies, maintenanceOrders, supplyDeliveries, updatedAt: now()
+    companies, maintenanceOrders, supplyDeliveries, marketSupplyDeliveries, updatedAt: now()
   };
 });
 
@@ -9613,6 +9625,118 @@ app.post<{ Body: {
     request.log.error(error);
     return reply.code(409).send({ error: "No se pudo completar la compra. Actualiza el mercado e inténtalo otra vez." });
   }
+});
+
+
+app.get<{ Querystring: {
+  provinceId?: string; localityId?: string; itemId?: string;
+} }>("/api/admin/market/warehouses", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Consulta de almacenes comerciales no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const provinceId = String(request.query.provinceId ?? "").trim();
+  const localityId = String(request.query.localityId ?? "").trim();
+  const itemId = String(request.query.itemId ?? "").trim();
+  if (Boolean(provinceId) !== Boolean(localityId))
+    return reply.code(400).send({ error: "Indica provincia y localidad juntas." });
+  if (itemId && !findMarketProduct(itemId))
+    return reply.code(400).send({ error: "Producto de almacén no válido." });
+  if (provinceId) {
+    const { findLocality } = await import("./world-data.js");
+    if (!findLocality(provinceId, localityId))
+      return reply.code(400).send({ error: "La provincia o localidad no existe." });
+  }
+  const filters: string[] = [];
+  const values: string[] = [];
+  if (provinceId) { filters.push("province_id = ? AND locality_id = ?"); values.push(provinceId, localityId); }
+  if (itemId) { filters.push("item_id = ?"); values.push(itemId); }
+  const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
+  const rows = db.prepare("SELECT company_id, province_id, locality_id, item_id, quantity_units, capacity_units, updated_at FROM public_enterprise_goods_stock " + where + " ORDER BY province_id, locality_id, item_id")
+    .all(...values) as MarketWarehouseStockRow[];
+  return {
+    ok: true,
+    warehouses: rows.map((row) => ({
+      companyId: row.company_id, provinceId: row.province_id, localityId: row.locality_id,
+      itemId: row.item_id, productName: findMarketProduct(row.item_id)?.name ?? row.item_id,
+      quantityUnits: row.quantity_units, capacityUnits: row.capacity_units,
+      percent: Math.round(row.quantity_units / row.capacity_units * 100), updatedAt: row.updated_at
+    })),
+    updatedAt: now()
+  };
+});
+
+app.post<{ Body: {
+  provinceId?: string; localityId?: string; itemId?: string;
+  quantityUnits?: number; idempotencyKey?: string; note?: string;
+} }>("/api/admin/market/warehouse-restock", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Reposición de almacenes comerciales no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const itemId = String(request.body?.itemId ?? "").trim();
+  const quantity = request.body?.quantityUnits;
+  const key = String(request.body?.idempotencyKey ?? "").trim();
+  const note = String(request.body?.note ?? "").trim().slice(0, 240);
+  if (!findMarketProduct(itemId))
+    return reply.code(400).send({ error: "Producto de almacén no válido." });
+  if (!Number.isSafeInteger(quantity) || Number(quantity) < 1 || Number(quantity) > 100000)
+    return reply.code(400).send({ error: "La cantidad debe estar entre 1 y 100 000 unidades." });
+  if (key.length < 8 || key.length > 120)
+    return reply.code(400).send({ error: "Clave idempotente no válida." });
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad no existe." });
+  const idempotencyKey = "market-warehouse-admin:" + key;
+  const previous = db.prepare("SELECT quantity_after FROM public_enterprise_goods_movements WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { quantity_after: number } | undefined;
+  if (previous) return { ok: true, replayed: true, itemId, quantityUnits: previous.quantity_after };
+  try {
+    const result = db.transaction(() => changeMarketWarehouseStock(
+      provinceId, localityId, itemId, Number(quantity), "admin_restock",
+      note || "Reposición administrativa del almacén comercial.", idempotencyKey, null
+    ))();
+    audit(null, "market.warehouse_restocked", { provinceId, localityId, itemId, quantityUnits: quantity });
+    return {
+      ok: true, replayed: result.replayed, itemId, quantityUnits: result.quantityUnits,
+      warehouse: ensureMarketWarehouseStockRow(provinceId, localityId, itemId)
+    };
+  } catch (error) {
+    if (error instanceof Error && error.message === "MARKET_WAREHOUSE_CAPACITY")
+      return reply.code(409).send({ error: "La reposición supera la capacidad del almacén." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo reponer el almacén comercial." });
+  }
+});
+
+app.get<{ Querystring: {
+  provinceId?: string; localityId?: string; itemId?: string; status?: string;
+} }>("/api/admin/market/supply-deliveries", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Consulta de entregas comerciales no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const provinceId = String(request.query.provinceId ?? "").trim();
+  const localityId = String(request.query.localityId ?? "").trim();
+  const itemId = String(request.query.itemId ?? "").trim();
+  const status = String(request.query.status ?? "").trim();
+  if (Boolean(provinceId) !== Boolean(localityId))
+    return reply.code(400).send({ error: "Indica provincia y localidad juntas." });
+  if (itemId && !findMarketProduct(itemId))
+    return reply.code(400).send({ error: "Producto no válido." });
+  if (status && !["in_transit", "arrived", "delivered", "cancelled"].includes(status))
+    return reply.code(400).send({ error: "Estado de entrega no válido." });
+  const filters: string[] = [];
+  const values: string[] = [];
+  if (provinceId) { filters.push("d.destination_province_id = ? AND d.destination_locality_id = ?"); values.push(provinceId, localityId); }
+  if (itemId) { filters.push("d.item_id = ?"); values.push(itemId); }
+  if (status) { filters.push("d.status = ?"); values.push(status); }
+  const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
+  const deliveries = db.prepare("SELECT d.id, d.item_id, d.shop_id, d.quantity_units, d.origin_province_id, d.origin_locality_id, d.destination_province_id, d.destination_locality_id, d.status, d.departure_at, d.arrival_at, d.delivered_at, d.transport_fuel_units, w.display_name AS warehouse_staff_name, t.display_name AS transport_staff_name FROM locality_market_supply_deliveries d JOIN public_enterprise_npc_staff w ON w.id = d.warehouse_staff_id JOIN public_enterprise_npc_staff t ON t.id = d.transport_staff_id " + where + " ORDER BY d.created_at DESC LIMIT 150")
+    .all(...values);
+  return { ok: true, deliveries, updatedAt: now() };
 });
 
 app.post<{ Body: {
