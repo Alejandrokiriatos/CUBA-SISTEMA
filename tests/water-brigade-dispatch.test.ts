@@ -9,8 +9,7 @@ const brigade = {
 
 test("dispatches critical orders first and does not overbook brigade capacity", () => {
   const result = dispatchWaterRepairOrders({
-    now: "2026-12-04T12:00:00.000Z",
-    brigades: [brigade],
+    now: "2026-12-04T12:00:00.000Z", brigades: [brigade],
     orders: [
       { id: "normal", provinceId: "la-habana", localityId: "centro-habana", priority: "normal", status: "open", requiredWorkers: 4, createdAt: "2026-12-04T10:00:00Z" },
       { id: "critical", provinceId: "la-habana", localityId: "centro-habana", priority: "critical", status: "open", requiredWorkers: 4, createdAt: "2026-12-04T11:00:00Z" }
@@ -18,6 +17,17 @@ test("dispatches critical orders first and does not overbook brigade capacity", 
   });
   assert.equal(result.length, 1);
   assert.equal(result[0].orderId, "critical");
+});
+
+test("dispatches open and already-started orders", () => {
+  const result = dispatchWaterRepairOrders({
+    now: "2026-12-04T12:00:00.000Z", brigades: [brigade],
+    orders: [
+      { id: "started", provinceId: "la-habana", localityId: "centro-habana", priority: "normal", status: "in_progress", requiredWorkers: 1, createdAt: "2026-12-04T09:00:00Z" }
+    ]
+  });
+  assert.equal(result.length, 1);
+  assert.equal(result[0].orderId, "started");
 });
 
 test("does not dispatch outside locality, off shift, or below critical operating capacity", () => {
