@@ -264,6 +264,9 @@ function openPhoneSection(name) {
   const target = $("#screen-" + name);
   if (!config || !target) return;
   restorePhoneSection();
+  $(".game-screen").forEach((screen) => {
+    if (screen.id !== "screen-phone" && screen.id !== "screen-" + name) screen.classList.add("hidden");
+  });
   activePhoneApp = config.app;
   activePhoneSection = target;
   phoneAppInfoHost.replaceChildren();
@@ -293,11 +296,17 @@ function setScreen(name) {
   if (!available.includes(name)) return;
   if (name === "home" || name === "phone") {
     restorePhoneSection();
+    $(".game-screen").forEach((screen) => {
+      if (screen.id !== "screen-phone") screen.classList.add("hidden");
+    });
     activePhoneApp = null;
     phoneUnlocked = name === "home" ? true : phoneUnlocked;
     renderPhone();
     return;
   }
+  $(".game-screen").forEach((screen) => {
+    if (screen.id !== "screen-phone" && screen.id !== "screen-" + name) screen.classList.add("hidden");
+  });
   openPhoneSection(name);
 }
 
@@ -5126,8 +5135,10 @@ function renderPhone() {
 
   $$("[data-phone-app]").forEach((button) => {
     const feature = PHONE_APP_CAPABILITIES[button.dataset.phoneApp];
-    const compatible = Boolean(feature && (phoneState.availableApps || []).includes(feature));
-    const installed = Boolean(feature && phoneState.apps.includes(feature));
+    // Core world modules are built-in phone apps; optional catalog apps still
+    // respect the device model's compatibility and installation state.
+    const compatible = !feature || Boolean((phoneState.availableApps || []).includes(feature));
+    const installed = !feature || Boolean(phoneState.apps.includes(feature));
     button.disabled = !installed;
     button.classList.toggle("is-locked", !installed);
     button.title = installed ? "" : compatible
