@@ -1088,7 +1088,7 @@ app.post<{ Body: {
   const previous = getPublicEnterpriseResourceState(companyId, provinceId, localityId);
   const timestamp = now();
   db.transaction(() => {
-    db.prepare(\`INSERT INTO public_enterprise_resource_controls
+    db.prepare(`INSERT INTO public_enterprise_resource_controls
       (company_id, province_id, locality_id, staffing_coverage_percent,
         fuel_reserve_percent, spare_parts_percent, equipment_condition_percent,
         notes, updated_at)
@@ -1099,19 +1099,19 @@ app.post<{ Body: {
         spare_parts_percent = excluded.spare_parts_percent,
         equipment_condition_percent = excluded.equipment_condition_percent,
         notes = excluded.notes,
-        updated_at = excluded.updated_at\`)
+        updated_at = excluded.updated_at`)
       .run(companyId, provinceId, localityId, staffing, fuel, spares, equipment, notes, timestamp);
     setPublicEnterpriseStockPercent(companyId, provinceId, localityId, "fuel", Number(fuel), notes);
     setPublicEnterpriseStockPercent(companyId, provinceId, localityId, "spare_parts", Number(spares), notes);
 
-    db.prepare(\`INSERT INTO public_enterprise_resource_history
+    db.prepare(`INSERT INTO public_enterprise_resource_history
       (id, company_id, province_id, locality_id,
         previous_staffing_percent, current_staffing_percent,
         previous_fuel_percent, current_fuel_percent,
         previous_spares_percent, current_spares_percent,
         previous_equipment_percent, current_equipment_percent,
         notes, changed_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)\`)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(
         randomUUID(), companyId, provinceId, localityId,
         previous.staffingCoveragePercent,
@@ -5852,9 +5852,9 @@ async function refreshProvinceTelecomObservations(force = false) {
     if (observations.length < 12)
       throw new Error("La página no devolvió suficientes mediciones provinciales válidas.");
 
-    const update = db.prepare(\`UPDATE province_telecom_observations
+    const update = db.prepare(`UPDATE province_telecom_observations
       SET download_mbps = ?, upload_mbps = ?, latency_ms = ?, sample_count = ?, imported_at = ?
-      WHERE province_id = ?\`);
+      WHERE province_id = ?`);
     const importedAt = now();
     let updated = 0;
     const apply = db.transaction(() => {
