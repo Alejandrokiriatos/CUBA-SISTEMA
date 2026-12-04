@@ -3095,7 +3095,7 @@ function settleWaterLocalityDistribution(
     const rows = db.prepare(`SELECT e.neighborhood, e.storage_capacity_m3, e.stored_volume_m3,
         e.local_source_capacity_m3_day, e.daily_demand_m3, e.pump_power_kw,
         e.backup_power_kw, e.energy_kwh_per_m3, e.leakage_factor_percent,
-        e.last_settled_at, s.pipe_condition_percent, s.valve_open
+        e.distribution_priority, e.last_settled_at, s.pipe_condition_percent, s.valve_open
       FROM locality_water_sector_equipment e
       JOIN locality_water_sectors s
         ON s.province_id = e.province_id AND s.locality_id = e.locality_id
@@ -3106,7 +3106,7 @@ function settleWaterLocalityDistribution(
         neighborhood: string; storage_capacity_m3: number; stored_volume_m3: number;
         local_source_capacity_m3_day: number; daily_demand_m3: number;
         pump_power_kw: number; backup_power_kw: number; energy_kwh_per_m3: number;
-        leakage_factor_percent: number; last_settled_at: string;
+        leakage_factor_percent: number; distribution_priority: number; last_settled_at: string;
         pipe_condition_percent: number; valve_open: number;
       }[];
     if (!rows.length) return {};
@@ -3152,7 +3152,8 @@ function settleWaterLocalityDistribution(
       return {
         id: row.neighborhood.toLocaleLowerCase("es"),
         node: "neighborhood:" + row.neighborhood.toLocaleLowerCase("es"),
-        demandM3: Math.max(0, row.daily_demand_m3) * sectorElapsedHours / 24
+        demandM3: Math.max(0, row.daily_demand_m3) * sectorElapsedHours / 24,
+        priority: row.distribution_priority
       };
     });
 
@@ -10548,7 +10549,7 @@ app.post<{ Body: {
   provinceId?: string; localityId?: string; neighborhood?: string;
   storageCapacityM3?: number; storedVolumeM3?: number; localSourceCapacityM3PerDay?: number;
   dailyDemandM3?: number; pumpPowerKw?: number; backupPowerKw?: number;
-  energyKwhPerM3?: number; leakageFactorPercent?: number; notes?: string;
+  energyKwhPerM3?: number; leakageFactorPercent?: number; distributionPriority?: number; notes?: string;
 } }>("/api/admin/water/sector-equipment", async (request, reply) => {
   if (!process.env.WORLD_ADMIN_TOKEN)
     return reply.code(404).send({ error: "Gestión de equipos de agua no habilitada." });
@@ -10563,9 +10564,15 @@ app.post<{ Body: {
     b.dailyDemandM3 ?? 0, b.pumpPowerKw ?? 0, b.backupPowerKw ?? 0,
     b.energyKwhPerM3 ?? 1, b.leakageFactorPercent ?? 0
   ];
+  const existingEquipmentPriority = db.prepare(`SELECT distribution_priority
+    FROM locality_water_sector_equipment
+    WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+    .get(provinceId, localityId, neighborhood) as { distribution_priority: number } | undefined;
+  const distributionPriority = b.distributionPriority ?? existingEquipmentPriority?.distribution_priority ?? 0;
   if (numbers.some((v) => !Number.isFinite(v) || Number(v) < 0)
     || Number(b.energyKwhPerM3 ?? 1) <= 0
     || Number(b.leakageFactorPercent ?? 0) > 100
+    || !Number.isSafeInteger(distributionPriority) || Number(distributionPriority) < 0 || Number(distributionPriority) > 100
     || Number(b.storedVolumeM3 ?? 0) > Number(b.storageCapacityM3 ?? 0))
     return reply.code(400).send({ error: "Los parámetros del depósito o la estación de bombeo no son válidos." });
   if (neighborhood.length < 2 || neighborhood.length > 50)
@@ -10578,8 +10585,8 @@ app.post<{ Body: {
   db.prepare(`INSERT INTO locality_water_sector_equipment
     (province_id, locality_id, neighborhood, storage_capacity_m3, stored_volume_m3,
      local_source_capacity_m3_day, daily_demand_m3, pump_power_kw, backup_power_kw,
-     energy_kwh_per_m3, leakage_factor_percent, last_settled_at, updated_at, notes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     energy_kwh_per_m3, leakage_factor_percent, distribution_priority, last_settled_at, updated_at, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(province_id, locality_id, neighborhood) DO UPDATE SET
       storage_capacity_m3 = excluded.storage_capacity_m3,
       stored_volume_m3 = MIN(locality_water_sector_equipment.stored_volume_m3, excluded.storage_capacity_m3),
@@ -10589,6 +10596,7 @@ app.post<{ Body: {
       backup_power_kw = excluded.backup_power_kw,
       energy_kwh_per_m3 = excluded.energy_kwh_per_m3,
       leakage_factor_percent = excluded.leakage_factor_percent,
+      distribution_priority = excluded.distribution_priority,
       last_settled_at = excluded.last_settled_at,
       updated_at = excluded.updated_at,
       notes = excluded.notes`)
@@ -10596,7 +10604,7 @@ app.post<{ Body: {
       Number(b.storedVolumeM3 ?? 0), Number(b.localSourceCapacityM3PerDay ?? 0),
       Number(b.dailyDemandM3 ?? 0), Number(b.pumpPowerKw ?? 0), Number(b.backupPowerKw ?? 0),
       Number(b.energyKwhPerM3 ?? 1), Number(b.leakageFactorPercent ?? 0),
-      timestamp, timestamp, String(b.notes ?? "").trim().slice(0, 240));
+      Number(distributionPriority), timestamp, timestamp, String(b.notes ?? "").trim().slice(0, 240));
   audit(null, "water.sector_equipment_configured", { provinceId, localityId, neighborhood });
   return { ok: true, updatedAt: timestamp };
 });
