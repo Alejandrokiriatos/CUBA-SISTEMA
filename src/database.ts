@@ -1127,6 +1127,15 @@ if (!maintenanceOrderColumns.some((column) => column.name === "water_incident_id
 db.exec("CREATE INDEX IF NOT EXISTS idx_maintenance_generator ON public_enterprise_maintenance_orders(generator_unit_id, status)");
 db.exec("CREATE INDEX IF NOT EXISTS idx_maintenance_water_incident ON public_enterprise_maintenance_orders(water_incident_id, status)");
 
+// Additive migration for incidents tied to an individual physical pipe segment.
+const waterIncidentColumns = db.pragma("table_info(locality_water_incidents)") as { name: string }[];
+if (!waterIncidentColumns.some(column => column.name === "pipe_segment_id")) {
+  db.exec("ALTER TABLE locality_water_incidents ADD COLUMN pipe_segment_id TEXT");
+  db.exec("ALTER TABLE locality_water_incidents ADD COLUMN previous_segment_condition_percent REAL");
+  db.exec("ALTER TABLE locality_water_incidents ADD COLUMN previous_segment_valve_open INTEGER");
+  db.exec("ALTER TABLE locality_water_incidents ADD COLUMN previous_segment_active INTEGER");
+}
+db.exec("CREATE INDEX IF NOT EXISTS idx_water_incident_pipe_segment ON locality_water_incidents(pipe_segment_id, status)");
 const fuelProfileColumns = db.pragma("table_info(power_generation_fuel_profiles)") as { name: string }[];
 if (!fuelProfileColumns.some((column) => column.name === "condition_wear_percent_per_hour")) {
   db.exec("ALTER TABLE power_generation_fuel_profiles ADD COLUMN condition_wear_percent_per_hour REAL NOT NULL DEFAULT 0 CHECK (condition_wear_percent_per_hour BETWEEN 0 AND 10)");
