@@ -80,6 +80,9 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - La red física se modela por tramos dirigidos, con capacidad m³/h, condición, fugas, válvulas y estado activo; las rutas respetan cortes y topología.
 - Las averías de tramos se aíslan por ID, abren órdenes para operarios de acueducto y restauran su configuración al concluir el mantenimiento.
 - El reparto multipunto se liquida una vez por localidad e intervalo en una transacción SQLite inmediata. La capacidad de una troncal compartida no se reutiliza para varias ramas.
+- El acueducto principal separa la demanda de los barrios equipados y entrega al sistema multipunto solo el volumen que queda tras cubrir la demanda no sectorizada.
+- El reparto consume primero el excedente de producción y después descuenta del depósito principal el volumen que entra en la red secundaria; las pérdidas también reducen la reserva.
+- SQLite guarda demanda total, entrega y déficit del intervalo. Las consultas ciudadanas reutilizan la liquidación y muestran la reserva principal que queda después del reparto.
 - La pantalla de vivienda muestra disponibilidad, presión, volumen almacenado y contador doméstico.
 - Cada vivienda conserva su contador en SQLite; la asignación diaria por hogar es configurable, y el historial guarda consumo y presión en cada lectura.
 - El resultado de la liquidación se conserva en `locality_water_distribution_settlements`; las consultas ciudadanas y administrativas leen el mismo reparto. El ciclo autónomo lo actualiza cada 30 segundos aunque no haya jugadores conectados.
@@ -96,7 +99,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** unificar el presupuesto hidráulico del acueducto principal, barrios equipados y viviendas/sectores sin equipo secundario en un único depósito lógico; calibrar demanda y prioridades; ampliar repuestos/cuadrillas de agua, consumo por aparato, respaldo doméstico, depósitos intermedios y planificación automática de cisternas; profundizar la simulación de backhaul, propagación geográfica/interferencias y conmutación entre celdas; incorporar telemetría histórica de antenas; y terminar paneles administrativos visuales. El modelo usa parámetros configurables y observaciones agregadas, no telemetría por circuito, barrio o vivienda.
+**Pendiente:** calibrar la relación de demandas agregadas con las configuraciones de cada barrio; hacer que los contadores domésticos descuenten el consumo real del depósito y no solo funcionen como libro de lecturas; ampliar repuestos/cuadrillas de agua, respaldo doméstico, depósitos intermedios y planificación automática de cisternas; profundizar la simulación de backhaul, propagación geográfica/interferencias y conmutación entre celdas; incorporar telemetría histórica de antenas; y terminar paneles administrativos visuales. El modelo usa parámetros configurables y observaciones agregadas, no telemetría por circuito, barrio o vivienda.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
