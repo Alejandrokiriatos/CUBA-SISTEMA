@@ -1167,18 +1167,6 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
       spare_parts_percent: number; equipment_condition_percent: number;
       notes: string; updated_at: string;
     }[];
-  const storageUnits = db.prepare(`SELECT id, unit_code, name, locality_id,
-      energy_capacity_kwh, energy_stored_kwh, max_output_kw, max_charge_kw,
-      efficiency_percent, status, last_flow_kw, last_settled_at, updated_at
-    FROM power_storage_units
-    WHERE province_id = ?
-    ORDER BY unit_code COLLATE NOCASE`)
-    .all(provinceId) as {
-      id: string; unit_code: string; name: string; locality_id: string;
-      energy_capacity_kwh: number; energy_stored_kwh: number;
-      max_output_kw: number; max_charge_kw: number; efficiency_percent: number;
-      status: string; last_flow_kw: number; last_settled_at: string; updated_at: string;
-    }[];
   const storageEvents = db.prepare(`SELECT e.id, e.storage_unit_id, u.unit_code,
       e.locality_id, e.event_type, e.quantity_kwh, e.energy_after_kwh, e.reason, e.created_at
     FROM power_storage_events e
@@ -1257,7 +1245,18 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
         conditionWearPercentPerHour: unit.condition_wear_percent_per_hour
       }
     })),
-    storageUnits: storageUnits.map((storage) => ({
+    storageUnits: (db.prepare(`SELECT id, unit_code, name, locality_id,
+        energy_capacity_kwh, energy_stored_kwh, max_output_kw, max_charge_kw,
+        efficiency_percent, status, last_flow_kw, last_settled_at, updated_at
+      FROM power_storage_units
+      WHERE province_id = ?
+      ORDER BY unit_code COLLATE NOCASE`)
+      .all(provinceId) as {
+        id: string; unit_code: string; name: string; locality_id: string;
+        energy_capacity_kwh: number; energy_stored_kwh: number;
+        max_output_kw: number; max_charge_kw: number; efficiency_percent: number;
+        status: string; last_flow_kw: number; last_settled_at: string; updated_at: string;
+      }[]).map((storage) => ({
       id: storage.id,
       code: storage.unit_code,
       name: storage.name,
