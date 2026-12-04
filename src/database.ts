@@ -1163,8 +1163,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_public_maintenance_contributions_order
     ON public_enterprise_maintenance_contributions(order_id, created_at);
 
-  // NPC repair work is recorded separately from player shifts. The work index
-  // makes each simulated repair point idempotent across retries and restarts.
+  -- NPC repair work is recorded separately from player shifts. The work index
+  -- makes each simulated repair point idempotent across retries and restarts.
   CREATE TABLE IF NOT EXISTS public_enterprise_npc_maintenance_contributions (
     id TEXT PRIMARY KEY,
     order_id TEXT NOT NULL REFERENCES public_enterprise_maintenance_orders(id) ON DELETE CASCADE,
