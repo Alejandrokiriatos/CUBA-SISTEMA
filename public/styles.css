@@ -1407,6 +1407,8 @@ input:focus, select:focus { border-color: var(--mint); }
 .market-location-panel .eyebrow { margin: 0; font-size: 9px; }
 .market-location-panel strong { font-size: 13px; overflow-wrap: anywhere; }
 .market-location-panel small { color: #a4b8c6; font-size: 10px; }
+#market-stock-status { color: #c4d8ca; font-weight: 750; }
+#market-stock-status.service-degraded { color: #e7bc78; }
 .market-toolbar {
   display: grid;
   grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(160px, .7fr));
@@ -1474,6 +1476,17 @@ input:focus, select:focus { border-color: var(--mint); }
 .market-product-facts > strong { color: var(--mint); font-size: 14px; }
 .market-stock { color: #a8c6b8; font-size: 9px; }
 .market-stock.empty { color: var(--danger); }
+.market-supply-status {
+  display: block;
+  min-height: 24px;
+  margin: -2px 0 10px;
+  color: #8fa7b6;
+  font-size: 9px;
+  line-height: 1.45;
+}
+.market-supply-status.in-transit { color: #87c8e8; }
+.market-supply-status.arrived { color: #d6c58c; }
+.market-supply-status.waiting { color: #e3a974; }
 .market-buy-controls { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 7px; margin-top: auto; }
 .market-buy-controls input {
   min-height: 39px;
