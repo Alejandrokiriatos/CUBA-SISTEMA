@@ -30,6 +30,19 @@ test("dispatches open and already-started orders", () => {
   assert.equal(result[0].orderId, "started");
 });
 
+test("scales available assignments by the company's operating capacity", () => {
+  const orders = ["a", "b", "c"].map(id => ({
+    id, provinceId: "la-habana", localityId: "centro-habana",
+    priority: "normal" as const, status: "open" as const,
+    requiredWorkers: 1, createdAt: "2026-12-04T10:00:00Z"
+  }));
+  const result = dispatchWaterRepairOrders({
+    now: "2026-12-04T12:00:00Z", orders,
+    brigades: [{ ...brigade, workersAvailable: 4, operatingPercent: 50 }]
+  });
+  assert.equal(result.length, 2);
+});
+
 test("does not dispatch outside locality, off shift, or below critical operating capacity", () => {
   const order = { id: "w1", provinceId: "la-habana", localityId: "centro-habana", priority: "high" as const, status: "open" as const, requiredWorkers: 2, createdAt: "2026-12-04T10:00:00Z" };
   assert.equal(dispatchWaterRepairOrders({ now: "2026-12-04T12:00:00Z", orders: [order], brigades: [{ ...brigade, shiftActive: false }] }).length, 0);
