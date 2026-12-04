@@ -45,12 +45,17 @@ export function routeWaterThroughSegments(input: {
     outgoing.set(segment.fromNode, list);
   }
 
-  // Breadth-first search finds the shortest available directed route.
+  // Evaluate simple directed paths instead of accepting the first BFS match.
+  // A short but damaged branch must not hide a healthier parallel route.
   const queue: Array<{ node: string; path: WaterPipeSegment[]; visited: Set<string> }> = [
     { node: input.sourceNode, path: [], visited: new Set([input.sourceNode]) }
   ];
   let closedBlock: string | null = null;
-  while (queue.length) {
+  let best: { path: WaterPipeSegment[]; delivered: number; capacity: number; lost: number } | null = null;
+  let explored = 0;
+  const maxPathsToExplore = 5000;
+
+  while (queue.length && explored < maxPathsToExplore) {
     const current = queue.shift()!;
     for (const segment of outgoing.get(current.node) ?? []) {
       if (!segment.valveOpen || finite(segment.conditionPercent) <= 0 || nonNegative(segment.capacityM3PerHour) <= 0) {
@@ -60,19 +65,28 @@ export function routeWaterThroughSegments(input: {
       if (current.visited.has(segment.toNode)) continue;
       const path = [...current.path, segment];
       if (segment.toNode === input.destinationNode) {
+        explored++;
         const capacity = Math.min(...path.map(s => nonNegative(s.capacityM3PerHour))) * elapsedHours;
         const transportable = Math.min(requestedM3, capacity);
         const deliveryFactor = path.reduce((factor, s) =>
           factor * clamp(finite(s.conditionPercent), 0, 100) / 100
             * (1 - clamp(finite(s.leakagePercent), 0, 100) / 100), 1);
-        const deliveredM3 = transportable * deliveryFactor;
-        return result(deliveredM3, requestedM3, path.map(s => s.id), null, capacity,
-          transportable - deliveredM3);
+        const delivered = transportable * deliveryFactor;
+        const lost = transportable - delivered;
+        if (!best || delivered > best.delivered
+          || (delivered === best.delivered && path.length < best.path.length)) {
+          best = { path, delivered, capacity, lost };
+        }
+        continue;
       }
       const visited = new Set(current.visited);
       visited.add(segment.toNode);
       queue.push({ node: segment.toNode, path, visited });
     }
+  }
+
+  if (best) {
+    return result(best.delivered, requestedM3, best.path.map(s => s.id), null, best.capacity, best.lost);
   }
   return result(0, requestedM3, [], closedBlock, 0);
 }
