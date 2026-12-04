@@ -69,3 +69,15 @@ Se incorpora el primer modelo dirigido de tuberías entre nodos de infraestructu
 Convención de nodos: el primer nodo de la red debe llamarse `source`; el nodo final de cada barrio equipado debe llamarse `neighborhood:<barrio>`. Los nodos intermedios son libres.
 
 **Pendiente:** averías y órdenes de mantenimiento referidas a un ID de tramo, distribución multipunto sin repartir producción duplicada entre barrios, notificaciones y pruebas end-to-end.
+
+
+## Averías localizadas de tuberías
+
+- La ruta `POST /api/admin/water/failure` acepta `pipeSegmentId` para `pipe_break` y `valve_failure`; se puede omitir `neighborhood` al apuntar a un tramo físico.
+- Cada incidente queda asociado al ID del tramo (`asset_key = pipe:<id>`), permitiendo averías independientes en distintos puntos de una misma localidad.
+- Al registrar la avería, el tramo queda fuera de servicio. El enrutador deja de utilizarlo; si existe una ruta alternativa válida, el agua puede circular por ella.
+- Se genera una orden de mantenimiento para la empresa estatal de acueducto y el puesto `operario-acueducto`, usando el sistema existente de turnos y aportaciones.
+- Al completar la orden, se restaura la condición, la válvula y el estado activo que tenía el tramo antes de la avería.
+- SQLite recibe una migración aditiva con el ID del tramo y sus valores previos; no se reconstruyen ni borran incidentes anteriores.
+
+**Pendiente:** avisos ciudadanos específicos de corte por tramo, pruebas end-to-end y reparto multipunto sin duplicar producción entre barrios.
