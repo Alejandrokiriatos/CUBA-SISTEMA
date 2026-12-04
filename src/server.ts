@@ -7495,8 +7495,9 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
           } | undefined;
         if (incident) {
           db.prepare(`UPDATE locality_mobile_network_sites
-            SET active = ?, updated_at = ? WHERE id = ? AND province_id = ? AND locality_id = ?`)
-            .run(incident.previous_active, timestamp, incident.site_id, order.province_id, order.locality_id);
+            SET active = ?, last_settled_at = ?, updated_at = ?
+            WHERE id = ? AND province_id = ? AND locality_id = ?`)
+            .run(incident.previous_active, timestamp, timestamp, incident.site_id, order.province_id, order.locality_id);
           db.prepare(`UPDATE locality_mobile_network_site_incidents
             SET status = 'resolved', resolved_at = ?
             WHERE id = ? AND status = 'open'`)
@@ -11275,6 +11276,8 @@ app.post<{ Body: {
   if (!coverage.length)
     return reply.code(409).send({ error: "Configura primero los barrios cubiertos por esta antena." });
 
+  // Account for the cell site's energy up to the fault moment before it is disabled.
+  settleLocalityMobileNetworkSites(provinceId, localityId);
   const timestamp = now();
   const incidentId = randomUUID();
   const orderId = randomUUID();
@@ -11289,8 +11292,8 @@ app.post<{ Body: {
       if (!current || !current.active) throw new Error("SITE_NOT_ACTIVE");
       if (db.prepare("SELECT 1 FROM locality_mobile_network_site_incidents WHERE site_id = ? AND status = 'open'")
         .get(siteId)) throw new Error("SITE_INCIDENT_OPEN");
-      db.prepare("UPDATE locality_mobile_network_sites SET active = 0, updated_at = ? WHERE id = ?")
-        .run(timestamp, siteId);
+      db.prepare("UPDATE locality_mobile_network_sites SET active = 0, last_settled_at = ?, updated_at = ? WHERE id = ?")
+        .run(timestamp, timestamp, siteId);
       db.prepare(`INSERT INTO locality_mobile_network_site_incidents
         (id, site_id, province_id, locality_id, failure_type, severity, reason,
          previous_active, affected_neighborhoods_json, required_work, status,
