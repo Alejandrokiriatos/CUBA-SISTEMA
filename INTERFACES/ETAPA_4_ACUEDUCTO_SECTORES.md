@@ -80,7 +80,7 @@ Convención de nodos: el primer nodo de la red debe llamarse `source`; el nodo f
 - Al completar la orden, se restaura la condición, la válvula y el estado activo que tenía el tramo antes de la avería.
 - SQLite recibe una migración aditiva con el ID del tramo y sus valores previos; no se reconstruyen ni borran incidentes anteriores.
 
-**Pendiente:** pruebas end-to-end y reparto multipunto sin duplicar producción entre barrios.
+**Pendiente:** pruebas end-to-end y liquidación multipunto persistente por intervalo.
 
 
 ## Avisos de agua integrados en la bandeja del teléfono
@@ -92,3 +92,19 @@ Convención de nodos: el primer nodo de la red debe llamarse `source`; el nodo f
 - Al completar la orden de mantenimiento, se notifica el restablecimiento a los mismos residentes afectados.
 - La bandeja existente `GET /api/notifications` y sus acciones de lectura continúan sirviendo todos los avisos; no se crea una segunda bandeja.
 - Los avisos de fallos de bomba o fuente se dirigen a la localidad.
+
+
+## Motor multipunto de asignación hidráulica
+
+Se añadió `src/water-network-allocation.ts` para repartir una producción disponible entre varios barrios usando capacidad compartida de tuberías:
+- Ordena barrios por prioridad y desempata por identificador estable.
+- Busca rutas simples disponibles, priorizando menos tramos y luego orden estable por ID.
+- Consume la capacidad residual de cada tramo una sola vez, aunque varias ramas compartan una tubería troncal.
+- Aplica condición y fugas tramo a tramo; el agua perdida no se cuenta como entregada.
+- Prueba rutas alternativas cuando una ruta anterior se satura.
+- Limita el volumen total usado a la producción disponible de la fuente.
+- Es una función pura y determinista: los mismos datos generan la misma distribución.
+
+Pruebas escritas en `tests/water-network-allocation.test.ts` para troncal compartida, pérdidas, rutas alternativas, válvulas, prioridad, producción insuficiente y repetición determinista.
+
+**Importante:** este motor todavía no reemplaza la liquidación de `getWaterSectorSnapshot`. Falta ejecutarlo una sola vez por localidad e intervalo, persistir el resultado de esa liquidación en SQLite con protección frente a consultas concurrentes y hacer que todas las vistas ciudadanas lean el mismo reparto. Hasta integrar y validar esa parte, el acueducto multipunto no se considera terminado.
