@@ -3499,16 +3499,15 @@ function applyWaterDistributionSummaryToLocalitySnapshot(
     FROM locality_water_infrastructure WHERE province_id = ? AND locality_id = ?`)
     .get(provinceId, localityId) as { stored_volume_m3: number } | undefined;
   const storedVolumeM3 = Math.max(0, tank?.stored_volume_m3 ?? base.storedVolumeM3 ?? 0);
-  const dailyDemandM3 = Math.max(0, Number(base.dailyDemandM3 ?? 0));
+  const supplyCoveragePercent = settlement.total_demand_m3 > 0
+    ? Math.round(Math.min(100, settlement.total_delivered_m3 / settlement.total_demand_m3 * 100))
+    : Number(base.supplyCoveragePercent ?? 100);
   const storagePercent = Number(base.storageCapacityM3 ?? 0) > 0
     ? storedVolumeM3 / Number(base.storageCapacityM3) * 100 : 0;
   // Use the observed combined delivery ratio, including sector-local sources,
   // rather than treating central-plant capacity as the only pressure input.
   const waterPressurePercent = Math.round(Math.min(100,
     supplyCoveragePercent * 0.7 + storagePercent * 0.3));
-  const supplyCoveragePercent = settlement.total_demand_m3 > 0
-    ? Math.round(Math.min(100, settlement.total_delivered_m3 / settlement.total_demand_m3 * 100))
-    : Number(base.supplyCoveragePercent ?? 100);
   const waterAvailable = Boolean(base.waterAvailable) || storedVolumeM3 > 0
     || settlement.total_delivered_m3 > 0;
   const status = !waterAvailable ? "outage"
