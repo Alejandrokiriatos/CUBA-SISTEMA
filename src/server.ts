@@ -5629,6 +5629,247 @@ function syncPublicEnterpriseOperations(provinceId: string, localityId: string) 
   });
 }
 
+
+const NPC_MAINTENANCE_WORK_INTERVAL_MS = 60_000;
+
+type NpcMaintenanceOrderRow = {
+  id: string; company_id: string; province_id: string; locality_id: string;
+  title: string; priority: string; status: string; required_work: number; completed_work: number;
+  fuel_units_per_work: number; spare_parts_units_per_work: number; last_npc_work_at: string | null;
+  source_incident_id: string | null; water_incident_id: string | null;
+  mobile_network_site_incident_id: string | null; generator_unit_id: string | null;
+  power_generation_incident_id: string | null;
+};
+
+function settleNpcMaintenanceOrder(order: NpcMaintenanceOrderRow, npcStaffId: string, timestamp: string) {
+  const settle = db.transaction(() => {
+    const current = db.prepare("SELECT status, required_work, completed_work, last_npc_work_at, source_incident_id, water_incident_id, mobile_network_site_incident_id, generator_unit_id, power_generation_incident_id FROM public_enterprise_maintenance_orders WHERE id = ?")
+      .get(order.id) as {
+        status: string; required_work: number; completed_work: number; last_npc_work_at: string | null;
+        source_incident_id: string | null; water_incident_id: string | null;
+        mobile_network_site_incident_id: string | null; generator_unit_id: string | null;
+        power_generation_incident_id: string | null;
+      } | undefined;
+    if (!current || !["open", "in_progress"].includes(current.status)
+      || current.completed_work >= current.required_work) return null;
+
+    const lastWorkedAt = current.last_npc_work_at ? Date.parse(current.last_npc_work_at) : 0;
+    if (Number.isFinite(lastWorkedAt) && lastWorkedAt > 0
+      && Date.parse(timestamp) - lastWorkedAt < NPC_MAINTENANCE_WORK_INTERVAL_MS) return null;
+
+    if (current.source_incident_id) {
+      const incident = db.prepare("SELECT status FROM locality_service_incidents WHERE id = ?")
+        .get(current.source_incident_id) as { status: string } | undefined;
+      if (!incident || incident.status !== "open") return null;
+    }
+    if (current.water_incident_id) {
+      const incident = db.prepare("SELECT status FROM locality_water_incidents WHERE id = ?")
+        .get(current.water_incident_id) as { status: string } | undefined;
+      if (!incident || incident.status !== "open") return null;
+    }
+    if (current.mobile_network_site_incident_id) {
+      const incident = db.prepare("SELECT status FROM locality_mobile_network_site_incidents WHERE id = ?")
+        .get(current.mobile_network_site_incident_id) as { status: string } | undefined;
+      if (!incident || incident.status !== "open") return null;
+    }
+    if (current.power_generation_incident_id) {
+      const incident = db.prepare("SELECT status FROM power_generation_incidents WHERE id = ?")
+        .get(current.power_generation_incident_id) as { status: string } | undefined;
+      if (!incident || incident.status !== "open") return null;
+    }
+    if (!current.source_incident_id && !current.water_incident_id
+      && !current.mobile_network_site_incident_id && !current.power_generation_incident_id) return null;
+
+    const stock = getPublicEnterpriseStockState(order.company_id, order.province_id, order.locality_id);
+    let fuelToConsume = order.fuel_units_per_work;
+    let partsToConsume = order.spare_parts_units_per_work;
+    let nextCompletedWork = Math.min(current.required_work, current.completed_work + 1);
+    if (current.water_incident_id) {
+      const waterSettlement = settleWaterRepair({
+        requiredWork: current.required_work,
+        completedWork: current.completed_work,
+        requestedWork: 1,
+        fuelAvailable: stock.fuel.quantityUnits,
+        sparePartsAvailable: stock.spareParts.quantityUnits,
+        fuelPerWork: order.fuel_units_per_work,
+        sparePartsPerWork: order.spare_parts_units_per_work
+      });
+      if (waterSettlement.workApplied !== 1) throw new Error("NPC_STOCK_INSUFFICIENT");
+      fuelToConsume = waterSettlement.fuelConsumed;
+      partsToConsume = waterSettlement.sparePartsConsumed;
+      nextCompletedWork = waterSettlement.completedWork;
+    } else if (stock.fuel.quantityUnits < fuelToConsume
+      || stock.spareParts.quantityUnits < partsToConsume) {
+      throw new Error("NPC_STOCK_INSUFFICIENT");
+    }
+
+    const workIndex = nextCompletedWork;
+    const idempotencyKey = "npc-maintenance:" + order.id + ":" + workIndex;
+    if (db.prepare("SELECT 1 FROM public_enterprise_npc_maintenance_contributions WHERE idempotency_key = ?")
+      .get(idempotencyKey)) return null;
+
+    consumePublicEnterpriseStock(order.company_id, order.province_id, order.locality_id,
+      "fuel", fuelToConsume, "Brigada NPC: " + order.title,
+      idempotencyKey + ":fuel", null, order.id);
+    consumePublicEnterpriseStock(order.company_id, order.province_id, order.locality_id,
+      "spare_parts", partsToConsume, "Repuestos de brigada NPC: " + order.title,
+      idempotencyKey + ":spares", null, order.id);
+
+    db.prepare("INSERT INTO public_enterprise_npc_maintenance_contributions (id, order_id, work_index, npc_staff_id, idempotency_key, fuel_units, spare_parts_units, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(randomUUID(), order.id, workIndex, npcStaffId, idempotencyKey,
+        fuelToConsume, partsToConsume, timestamp);
+
+    const completed = nextCompletedWork >= current.required_work;
+    db.prepare("UPDATE public_enterprise_maintenance_orders SET completed_work = ?, status = ?, closed_at = ?, last_npc_work_at = ? WHERE id = ? AND status IN ('open','in_progress')")
+      .run(nextCompletedWork, completed ? "completed" : "in_progress",
+        completed ? timestamp : null, timestamp, order.id);
+
+    if (current.source_incident_id) {
+      const serviceIncident = db.prepare("SELECT service_type FROM locality_service_incidents WHERE id = ? AND status = 'open'")
+        .get(current.source_incident_id) as { service_type: LocalityNotificationCategory } | undefined;
+      db.prepare("UPDATE locality_service_incidents SET completed_work = MIN(required_work, ?) WHERE id = ? AND status = 'open'")
+        .run(nextCompletedWork, current.source_incident_id);
+      if (completed && serviceIncident) {
+        const infrastructure = getLocalityInfrastructure(order.province_id, order.locality_id);
+        if (serviceIncident.service_type === "electricity") {
+          db.prepare("UPDATE locality_infrastructure SET electricity_available = 1, outage_reason = ?, updated_at = ? WHERE province_id = ? AND locality_id = ?")
+            .run(infrastructure.mobile_network_available ? "" : infrastructure.outage_reason,
+              timestamp, order.province_id, order.locality_id);
+        } else {
+          db.prepare("UPDATE locality_infrastructure SET mobile_network_available = 1, outage_reason = ?, updated_at = ? WHERE province_id = ? AND locality_id = ?")
+            .run(infrastructure.electricity_available ? "" : infrastructure.outage_reason,
+              timestamp, order.province_id, order.locality_id);
+        }
+        db.prepare("UPDATE locality_service_incidents SET status = 'resolved', resolved_at = ? WHERE id = ? AND status = 'open'")
+          .run(timestamp, current.source_incident_id);
+        notifyLocalityCharacters(order.province_id, order.locality_id,
+          serviceIncident.service_type, "restored", "", timestamp);
+      }
+    }
+
+    let waterNeighborhood: string | null = null;
+    let mobileSiteRestored = false;
+    let generatorRestored = false;
+    if (completed && current.water_incident_id) {
+      const incident = db.prepare("SELECT failure_type, neighborhood, pipe_segment_id, previous_segment_condition_percent, previous_segment_valve_open, previous_segment_active, previous_pipe_condition_percent, previous_valve_open, previous_pump_power_kw, previous_source_capacity_m3_day FROM locality_water_incidents WHERE id = ? AND status = 'open'")
+        .get(current.water_incident_id) as {
+          failure_type: LocalityWaterFailureType; neighborhood: string; pipe_segment_id: string | null;
+          previous_segment_condition_percent: number | null; previous_segment_valve_open: number | null;
+          previous_segment_active: number | null; previous_pipe_condition_percent: number | null;
+          previous_valve_open: number | null; previous_pump_power_kw: number | null;
+          previous_source_capacity_m3_day: number | null;
+        } | undefined;
+      if (incident) {
+        if (incident.pipe_segment_id) {
+          db.prepare("UPDATE locality_water_pipe_segments SET condition_percent = COALESCE(?, condition_percent), valve_open = COALESCE(?, valve_open), active = COALESCE(?, active), updated_at = ? WHERE id = ? AND province_id = ? AND locality_id = ?")
+            .run(incident.previous_segment_condition_percent, incident.previous_segment_valve_open,
+              incident.previous_segment_active, timestamp, incident.pipe_segment_id,
+              order.province_id, order.locality_id);
+        } else if (incident.failure_type === "pipe_break" || incident.failure_type === "valve_failure") {
+          db.prepare("UPDATE locality_water_sectors SET pipe_condition_percent = COALESCE(?, pipe_condition_percent), valve_open = COALESCE(?, valve_open), updated_at = ? WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE")
+            .run(incident.previous_pipe_condition_percent, incident.previous_valve_open,
+              timestamp, order.province_id, order.locality_id, incident.neighborhood);
+          waterNeighborhood = incident.neighborhood;
+        } else if (incident.failure_type === "pump_failure") {
+          db.prepare("UPDATE locality_water_infrastructure SET pump_power_kw = ?, updated_at = ? WHERE province_id = ? AND locality_id = ?")
+            .run(incident.previous_pump_power_kw, timestamp, order.province_id, order.locality_id);
+        } else if (incident.failure_type === "source_failure") {
+          db.prepare("UPDATE locality_water_infrastructure SET source_capacity_m3_day = ?, updated_at = ? WHERE province_id = ? AND locality_id = ?")
+            .run(incident.previous_source_capacity_m3_day, timestamp, order.province_id, order.locality_id);
+        }
+        db.prepare("UPDATE locality_water_incidents SET status = 'resolved', resolved_at = ? WHERE id = ? AND status = 'open'")
+          .run(timestamp, current.water_incident_id);
+        notifyWaterIncidentCharacters(current.water_incident_id, "restored", "", timestamp);
+      }
+    }
+
+    if (completed && current.mobile_network_site_incident_id) {
+      const incident = db.prepare("SELECT site_id, previous_active FROM locality_mobile_network_site_incidents WHERE id = ? AND status = 'open'")
+        .get(current.mobile_network_site_incident_id) as { site_id: string; previous_active: number } | undefined;
+      if (incident) {
+        db.prepare("UPDATE locality_mobile_network_sites SET active = ?, last_settled_at = ?, updated_at = ? WHERE id = ? AND province_id = ? AND locality_id = ?")
+          .run(incident.previous_active, timestamp, timestamp, incident.site_id, order.province_id, order.locality_id);
+        db.prepare("UPDATE locality_mobile_network_site_incidents SET status = 'resolved', resolved_at = ? WHERE id = ? AND status = 'open'")
+          .run(timestamp, current.mobile_network_site_incident_id);
+        mobileSiteRestored = true;
+      }
+    }
+
+    if (completed && current.generator_unit_id && current.power_generation_incident_id) {
+      const incident = db.prepare("SELECT condition_before_percent, previous_status FROM power_generation_incidents WHERE id = ? AND generator_unit_id = ? AND status = 'open'")
+        .get(current.power_generation_incident_id, current.generator_unit_id) as {
+          condition_before_percent: number; previous_status: string;
+        } | undefined;
+      if (incident) {
+        db.prepare("UPDATE power_generation_units SET condition_percent = ?, status = ?, updated_at = ? WHERE id = ?")
+          .run(incident.condition_before_percent, incident.previous_status, timestamp, current.generator_unit_id);
+        db.prepare("UPDATE power_generation_incidents SET status = 'resolved', resolved_at = ? WHERE id = ? AND status = 'open'")
+          .run(timestamp, current.power_generation_incident_id);
+        generatorRestored = true;
+      }
+    }
+
+    return {
+      completed, completedWork: nextCompletedWork, requiredWork: current.required_work,
+      waterNeighborhood, mobileSiteRestored, generatorRestored
+    };
+  }).immediate();
+  return settle;
+}
+
+function runPublicEnterpriseNpcMaintenanceCycle() {
+  const openServiceLocalities = db.prepare("SELECT DISTINCT province_id, locality_id FROM locality_service_incidents WHERE status = 'open'")
+    .all() as { province_id: string; locality_id: string }[];
+  for (const locality of openServiceLocalities)
+    ensureLocalityServiceMaintenanceOrders(locality.province_id, locality.locality_id);
+
+  const orders = db.prepare("SELECT * FROM public_enterprise_maintenance_orders WHERE status IN ('open','in_progress') AND (source_incident_id IS NOT NULL OR water_incident_id IS NOT NULL OR mobile_network_site_incident_id IS NOT NULL OR power_generation_incident_id IS NOT NULL) ORDER BY CASE priority WHEN 'emergency' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, created_at ASC LIMIT 500")
+    .all() as NpcMaintenanceOrderRow[];
+  const processedTeams = new Set<string>();
+  const refreshedLocalities = new Map<string, { provinceId: string; localityId: string }>();
+  const timestamp = now();
+  let worked = 0;
+
+  for (const order of orders) {
+    const teamKey = order.company_id + ":" + order.province_id + ":" + order.locality_id;
+    if (processedTeams.has(teamKey)) continue;
+    processedTeams.add(teamKey);
+    try {
+      const staffing = getPublicEnterpriseStaffingState(order.company_id, order.province_id, order.locality_id);
+      if (!staffing.npcRoster.length) continue;
+      const npcOrderState = db.prepare("SELECT completed_work, last_npc_work_at FROM public_enterprise_maintenance_orders WHERE id = ? AND status IN ('open','in_progress')")
+        .get(order.id) as { completed_work: number; last_npc_work_at: string | null } | undefined;
+      if (!npcOrderState) continue;
+      const lastWorkedAt = npcOrderState.last_npc_work_at ? Date.parse(npcOrderState.last_npc_work_at) : 0;
+      if (Number.isFinite(lastWorkedAt) && lastWorkedAt > 0
+        && Date.now() - lastWorkedAt < NPC_MAINTENANCE_WORK_INTERVAL_MS) continue;
+      const npc = staffing.npcRoster[npcOrderState.completed_work % staffing.npcRoster.length];
+      const result = settleNpcMaintenanceOrder(order, npc.id, timestamp);
+      if (!result) continue;
+      worked += 1;
+      refreshedLocalities.set(order.province_id + ":" + order.locality_id, {
+        provinceId: order.province_id, localityId: order.locality_id
+      });
+      if (result.waterNeighborhood) {
+        getWaterSectorSnapshot(order.province_id, order.locality_id, result.waterNeighborhood);
+      } else if (result.completed && order.water_incident_id) {
+        getLocalityWaterSnapshot(order.province_id, order.locality_id);
+      }
+      if (result.mobileSiteRestored && order.mobile_network_site_incident_id)
+        notifyMobileNetworkSiteIncidentCharacters(order.mobile_network_site_incident_id, "restored", "", timestamp);
+      if (result.generatorRestored)
+        syncLocalityPowerState(order.province_id, order.locality_id);
+    } catch (error) {
+      if (error instanceof Error && error.message === "NPC_STOCK_INSUFFICIENT") continue;
+      app.log.error({ error, orderId: order.id }, "La brigada NPC no pudo avanzar una reparación");
+    }
+  }
+
+  for (const locality of refreshedLocalities.values())
+    syncPublicEnterpriseOperations(locality.provinceId, locality.localityId);
+  return { worked };
+}
+
 function processMessageOutbox(characterId: string) {
   const travel = refreshTravel(characterId);
   if (travel.status === "in_transit") {
