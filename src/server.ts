@@ -5906,7 +5906,12 @@ function dispatchPublicEnterpriseSupplyForStock(destination: {
       "transporte-provincial", destination.province_id, destination.locality_id
     );
     const originOperatingPercent = transportOperation?.operatingPercent ?? 0;
-    const destinationOperatingPercent = destinationTransportOperation?.operatingPercent ?? 0;
+    // Delivering fuel to the transport company must remain possible when its
+    // destination reserve is low; the origin truck still needs a live shift.
+    const isTransportSelfRefill = destination.company_id === "transporte-provincial"
+      && destination.resource_type === "fuel";
+    const destinationOperatingPercent = isTransportSelfRefill
+      ? 100 : destinationTransportOperation?.operatingPercent ?? 0;
     if (originOperatingPercent < 25 || destinationOperatingPercent < 25) continue;
 
     const transportStaffing = getPublicEnterpriseStaffingState(
@@ -5944,12 +5949,13 @@ function dispatchPublicEnterpriseSupplyForStock(destination: {
       destinationOperatingPercent,
       vehicleConditionPercent: vehicle.condition_percent
     });
-    const transportFuelCost = (donor.province_id === destination.province_id ? 3 : 8)
-      + Math.ceil((100 - travel.routeOperatingPercent) / 20);
-    const transportStock = getPublicEnterpriseStockState(
-      "transporte-provincial", donor.province_id, donor.locality_id
-    ).fuel;
-    if (transportStock.quantityUnits < transportFuelCost
+    const transportFuelCost = isTransportSelfRefill ? 0
+      : (donor.province_id === destination.province_id ? 3 : 8)
+        + Math.ceil((100 - travel.routeOperatingPercent) / 20);
+    const transportStock = transportFuelCost > 0
+      ? getPublicEnterpriseStockState("transporte-provincial", donor.province_id, donor.locality_id).fuel
+      : null;
+    if ((transportStock && transportStock.quantityUnits < transportFuelCost)
       || vehicle.fuel_percent < travel.vehicleFuelCostPercent) continue;
 
     const deliveryId = randomUUID();
