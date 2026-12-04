@@ -8137,6 +8137,13 @@ app.get("/api/jobs/tasks", async (request, reply) => {
             .get(shift.id) || db.prepare("SELECT 1 FROM public_enterprise_maintenance_contributions WHERE shift_id = ?")
             .get(shift.id))
         : false;
+      const brigadeStock = incident.maintenance_order_id && incident.maintenance_company_id
+        ? getPublicEnterpriseStockState(incident.maintenance_company_id, character.province_id, character.locality_id)
+        : null;
+      const brigadeHasMaterials = Boolean(brigadeStock
+        && brigadeStock.fuel.quantityUnits >= (incident.fuel_units_per_work ?? 0)
+        && brigadeStock.spareParts.quantityUnits >= (incident.spare_parts_units_per_work ?? 0));
+      const incomingSupply = getIncomingSupply(incident.maintenance_company_id);
       const canContribute = Boolean(shift) && matchingJob && !contributed
         && shiftElapsedSeconds >= 60 && travel.status !== "in_transit" && brigadeHasMaterials;
       const reason = travel.status === "in_transit"
@@ -8152,17 +8159,12 @@ app.get("/api/jobs/tasks", async (request, reply) => {
                 : shiftElapsedSeconds < 60
                   ? "Completa al menos un minuto de turno para aportar."
                   : !brigadeHasMaterials
-                    ? incomingSupply.deliveryCount > 0
-                      ? "El abastecimiento está en camino; todavía faltan materiales."
-                      : "La empresa no tiene combustible o repuestos suficientes."
+                    ? incomingSupply.arrivedCount > 0
+                      ? "El envío llegó al almacén; espera espacio para recibirlo."
+                      : incomingSupply.deliveryCount > 0
+                        ? "El abastecimiento está en camino; todavía faltan materiales."
+                        : "La empresa no tiene combustible o repuestos suficientes."
                     : "Puedes aportar un punto de trabajo.";
-      const brigadeStock = incident.maintenance_order_id && incident.maintenance_company_id
-        ? getPublicEnterpriseStockState(incident.maintenance_company_id, character.province_id, character.locality_id)
-        : null;
-      const brigadeHasMaterials = Boolean(brigadeStock
-        && brigadeStock.fuel.quantityUnits >= (incident.fuel_units_per_work ?? 0)
-        && brigadeStock.spareParts.quantityUnits >= (incident.spare_parts_units_per_work ?? 0));
-      const incomingSupply = getIncomingSupply(incident.maintenance_company_id);
       return {
         id: incident.id,
         serviceType: incident.service_type,
