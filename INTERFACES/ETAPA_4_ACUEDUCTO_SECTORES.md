@@ -57,3 +57,15 @@ Se incorpora el primer modelo dirigido de tuberías entre nodos de infraestructu
 - La tabla SQLite `locality_water_pipe_segments` conserva los tramos por provincia/localidad.
 
 **Límite de este bloque:** el motor y la persistencia ya existen, pero todavía no están conectados al cálculo ciudadano ni hay rutas administrativas para dibujar/editar el grafo. El reparto hidráulico real por barrios, incidencias por tramo y notificaciones se integrarán en los siguientes bloques.
+
+
+## Administración e integración inicial de tuberías
+
+- `POST /api/admin/water/pipe-segments`: crea o actualiza un tramo con nodos, capacidad, condición, fugas, válvula y estado activo.
+- `GET /api/admin/water/pipe-segments?provinceId=...&localityId=...`: lista los tramos de la localidad.
+- Ambos endpoints exigen `WORLD_ADMIN_TOKEN` y `x-world-admin-token`.
+- Cuando una localidad tiene tramos configurados, el suministro principal dirigido a un sector equipado se calcula desde el nodo `source` hasta `neighborhood:<nombre-del-barrio-en-minúsculas>`. Si no hay tramos configurados se conserva el reparto anterior, evitando cortar redes que todavía no se han modelado.
+
+Convención de nodos: el primer nodo de la red debe llamarse `source`; el nodo final de cada barrio equipado debe llamarse `neighborhood:<barrio>`. Los nodos intermedios son libres.
+
+**Pendiente:** averías y órdenes de mantenimiento referidas a un ID de tramo, distribución multipunto sin repartir producción duplicada entre barrios, notificaciones y pruebas end-to-end.
