@@ -83,7 +83,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - La pantalla de vivienda muestra disponibilidad, presión, volumen almacenado y contador doméstico.
 - Cada vivienda conserva su contador en SQLite; la asignación diaria por hogar es configurable, y el historial guarda consumo y presión en cada lectura.
 - La conexión o desconexión de acometidas y los límites de asignación se controlan mediante rutas administrativas protegidas.
-- La disponibilidad y presión del agua afectan además la capacidad operativa de las cuatro empresas públicas y agregan restricciones cuando hay apagón de acueducto.
+- La disponibilidad y presión del agua afectan la capacidad operativa de las empresas públicas que dependen del acueducto y agregan restricciones cuando hay interrupciones.
 - Los cambios de electricidad se reflejan en `locality_infrastructure`, crean eventos/incidencias y afectan cargadores y empresas públicas.
 - API protegida para consultar los servicios de la localidad actual y API ciudadana para consultar el estado eléctrico provincial/local.
 
