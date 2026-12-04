@@ -14,12 +14,13 @@ Los saldos de apertura de tiendas y almacenes son valores iniciales simulados de
 - Se busca primero un almacén de la misma localidad, después otro de la misma provincia y finalmente otros almacenes con existencias disponibles.
 - Los lotes no superan lo necesario para completar el estante objetivo.
 - Cada reparto asigna un NPC de almacén en origen, un NPC receptor en destino y un conductor NPC de Transporte Provincial.
+- Al llegar, la mercancía espera a que haya un receptor de turno y que Comercio y Abastecimiento pueda operar; si cambia el turno, la recepción se reasigna al personal NPC que está trabajando.
 - El reparto consume 3 unidades de combustible dentro de la misma provincia y 8 entre provincias. El viaje usa el tiempo de desplazamiento del juego.
 - Solo puede haber un reparto activo por producto, tienda y localidad. Las claves idempotentes y los libros de movimientos protegen contra descuentos y recepciones duplicadas.
 
 ## Qué detiene el reparto
 
-La preparación se detiene cuando no hay mercancía por encima de la reserva, no hay trabajadores NPC disponibles, Transporte Provincial no tiene combustible o la operación de Comercio/Transporte cae por debajo del nivel crítico. La entrega que llega pero no cabe en el estante queda en estado «llegada» hasta que haya espacio.
+La preparación se detiene cuando no hay mercancía por encima de la reserva, no hay trabajadores NPC disponibles, Transporte Provincial no tiene combustible o la operación de Comercio/Transporte cae por debajo del nivel crítico. Una entrega llegada espera cuando no hay receptor de turno, el comercio está paralizado o no existe espacio suficiente en el estante.
 
 Esto hace que una localidad pueda quedarse sin un producto aunque haya existencias en otra parte del país: todavía hace falta almacén operativo, personal, combustible y tiempo de traslado.
 
