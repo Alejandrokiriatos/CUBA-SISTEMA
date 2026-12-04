@@ -6297,6 +6297,18 @@ function isPhoneNetworkAvailable(connection: ReturnType<typeof getPhoneConnectiv
     && (!connection.network.cellularNetworkConfigured || connection.network.available));
 }
 
+function isCharacterMobileNetworkAvailable(
+  characterId: string,
+  provinceId: string,
+  localityId: string
+): boolean {
+  const infrastructure = getLocalityInfrastructure(provinceId, localityId);
+  if (!infrastructure.mobile_network_available) return false;
+  const neighborhood = getCharacterResidenceNeighborhood(characterId, provinceId, localityId);
+  const network = getTelecomQualitySnapshot(provinceId, localityId, neighborhood);
+  return !network.cellularNetworkConfigured || Boolean(network.available);
+}
+
 function hasInstalledPhoneApplication(characterId: string, appId: string): boolean {
   const phone = db.prepare("SELECT model_id FROM player_phones WHERE character_id = ?")
     .get(characterId) as { model_id: string } | undefined;
@@ -8818,8 +8830,8 @@ app.post<{ Body: {
 
   syncLocalityPowerState(character.province_id, character.locality_id);
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
-  if (!services.mobile_network_available)
-    return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el cobro." });
+  if (!isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id))
+    return reply.code(503).send({ error: "No hay cobertura móvil en tu barrio. No se ha realizado el cobro." });
 
   const commerceOperation = getPublicEnterpriseOperation(
     "comercio-abastecimiento", character.province_id, character.locality_id
@@ -9009,9 +9021,12 @@ app.get("/api/atm", async (request, reply) => {
   const atm = findLocalAtm(character.province_id, character.locality_id);
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
   const phone = updatePhoneBattery(session.character.id);
+  const mobileAvailable = isCharacterMobileNetworkAvailable(
+    session.character.id, character.province_id, character.locality_id
+  );
   const available = travel.status !== "in_transit"
     && Boolean(atm)
-    && Boolean(services.mobile_network_available)
+    && mobileAvailable
     && Boolean(phone.is_powered_on)
     && phone.battery_percent > 0;
 
@@ -9019,8 +9034,8 @@ app.get("/api/atm", async (request, reply) => {
     ? "No puedes operar en un cajero mientras estás viajando."
     : !atm
       ? "No hay cajero automático disponible en esta localidad."
-      : !services.mobile_network_available
-        ? "La red móvil está interrumpida en esta localidad."
+      : !mobileAvailable
+        ? "No hay cobertura móvil en tu barrio."
         : !phone.is_powered_on || phone.battery_percent <= 0
           ? "Necesitas el teléfono encendido y con batería."
           : "Cajero disponible.";
@@ -9079,8 +9094,8 @@ app.post<{ Body: {
   if (!atm) return reply.code(409).send({ error: "No hay cajero automático disponible en esta localidad." });
 
   const services = getLocalityInfrastructure(character.province_id, character.locality_id);
-  if (!services.mobile_network_available)
-    return reply.code(503).send({ error: "La red móvil está interrumpida. El cajero no puede procesar la operación." });
+  if (!isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id))
+    return reply.code(503).send({ error: "No hay cobertura móvil en tu barrio. El cajero no puede procesar la operación." });
 
   const phone = updatePhoneBattery(session.character.id);
   if (!phone.is_powered_on || phone.battery_percent <= 0)
@@ -9743,7 +9758,7 @@ app.post<{ Params: { businessId: string }; Body: {
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
-  if (!getLocalityInfrastructure(character.province_id, character.locality_id).mobile_network_available)
+  if (!isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id))
     return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el aporte." });
 
   const transactionId = randomUUID();
@@ -9838,7 +9853,7 @@ app.post<{ Params: { businessId: string }; Body: {
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
-  if (!getLocalityInfrastructure(character.province_id, character.locality_id).mobile_network_available)
+  if (!isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id))
     return reply.code(503).send({ error: "No hay red móvil disponible. No se ha registrado el gasto." });
 
   const transactionId = randomUUID();
@@ -10179,8 +10194,8 @@ app.post<{ Body: {
   if (!buyerLocation) return reply.code(404).send({ error: "Personaje no encontrado." });
 
   const services = getLocalityInfrastructure(buyerLocation.province_id, buyerLocation.locality_id);
-  if (!services.mobile_network_available)
-    return reply.code(503).send({ error: "No hay red móvil disponible. No se ha realizado el cobro." });
+  if (!isCharacterMobileNetworkAvailable(session.character.id, buyerLocation.province_id, buyerLocation.locality_id))
+    return reply.code(503).send({ error: "No hay cobertura móvil en tu barrio. No se ha realizado el cobro." });
   const phone = updatePhoneBattery(session.character.id);
   if (!phone.is_powered_on || phone.battery_percent <= 0)
     return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería para pagar." });
@@ -10343,7 +10358,7 @@ app.post<{ Params: { businessId: string }; Body: {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character || character.province_id !== business.province_id || character.locality_id !== business.locality_id)
     return reply.code(409).send({ error: "Debes estar en la localidad del negocio para abrir la caja." });
-  if (!getLocalityInfrastructure(character.province_id, character.locality_id).mobile_network_available)
+  if (!isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id))
     return reply.code(503).send({ error: "No hay red móvil disponible para abrir el turno." });
   const phone = updatePhoneBattery(session.character.id);
   if (!phone.is_powered_on || phone.battery_percent <= 0)
@@ -10451,7 +10466,7 @@ app.post<{ Params: { businessId: string; shiftId: string }; Body: {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!character || character.province_id !== business.province_id || character.locality_id !== business.locality_id)
     return reply.code(409).send({ error: "Debes estar en la localidad del negocio para cerrar la caja." });
-  if (!getLocalityInfrastructure(character.province_id, character.locality_id).mobile_network_available)
+  if (!isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id))
     return reply.code(503).send({ error: "No hay red móvil disponible para cerrar el turno." });
   const phone = updatePhoneBattery(session.character.id);
   if (!phone.is_powered_on || phone.battery_percent <= 0)
@@ -10604,8 +10619,9 @@ app.post<{ Params: { businessId: string }; Body: {
     return reply.code(409).send({ error: "El vendedor y el cliente deben estar en la localidad del negocio." });
 
   const services = getLocalityInfrastructure(business.province_id, business.locality_id);
-  if (!services.mobile_network_available)
-    return reply.code(503).send({ error: "No hay red móvil disponible para procesar la venta." });
+  if (!isCharacterMobileNetworkAvailable(session.character.id, business.province_id, business.locality_id)
+    || (paymentMethod === "bank" && !isCharacterMobileNetworkAvailable(buyerId, business.province_id, business.locality_id)))
+    return reply.code(503).send({ error: "El vendedor o el cliente no tiene cobertura móvil para procesar esta venta." });
   const sellerPhone = updatePhoneBattery(session.character.id);
   if (!sellerPhone.is_powered_on || sellerPhone.battery_percent <= 0)
     return reply.code(409).send({ error: "El terminal del negocio necesita batería y estar encendido." });
@@ -10877,8 +10893,8 @@ app.get("/api/economy", async (request, reply) => {
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!currentCharacter) return reply.code(404).send({ error: "Personaje no encontrado." });
   const services = getLocalityInfrastructure(currentCharacter.province_id, currentCharacter.locality_id);
-  if (!services.mobile_network_available)
-    return reply.code(503).send({ error: "La red móvil está interrumpida en tu localidad. La transferencia no se ha enviado." });
+  if (!isCharacterMobileNetworkAvailable(session.character.id, currentCharacter.province_id, currentCharacter.locality_id))
+    return reply.code(503).send({ error: "No hay cobertura móvil en tu barrio. La transferencia no se ha enviado." });
 
   const cutoff = new Date(Date.now() - 60_000).toISOString();
   const recent = db.prepare(`SELECT COUNT(*) AS count FROM economy_transactions
