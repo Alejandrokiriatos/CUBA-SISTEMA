@@ -82,7 +82,7 @@ export function advanceWaterSectorNetwork(
   // Poor pipe condition and leaks reduce the volume that reaches households.
   const pipeFactor = percent(input.pipeConditionPercent) / 100;
   const leakageFactor = percent(input.leakageFactorPercent) / 100;
-  const effectiveDeliveryFactor = pipeFactor * (1 - leakageFactor);
+  const effectiveDeliveryFactor = 1 - leakageFactor;
   const maximumDeliverable = grossAvailableM3 * effectiveDeliveryFactor;
   const deliveredM3 = Math.min(demand, maximumDeliverable);
   const leakageM3 = Math.min(
