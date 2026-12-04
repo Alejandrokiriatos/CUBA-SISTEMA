@@ -9781,6 +9781,10 @@ app.post<{ Body: {
   const updated = db.prepare(`SELECT stock, unit_price_cents FROM locality_market_stock
     WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ?`)
     .get(provinceId, localityId, product.shopId, itemId) as { stock: number; unit_price_cents: number };
+  recordMarketShelfMovement(provinceId, localityId, product.shopId, itemId,
+    "admin_adjustment", Number(stockToAdd), updated.stock,
+    "market-admin-restock:" + randomUUID(), null,
+    "Reposición administrativa directa de tienda.", updatedAt);
   return {
     ok: true, provinceId, localityId, itemId,
     stock: updated.stock, unitPriceCents: updated.unit_price_cents,
@@ -12794,6 +12798,16 @@ if (process.env.NODE_ENV !== "test") {
     }
   }, 30_000);
   publicEnterpriseSupplyScheduler.unref();
+
+  // Commerce warehouses replenish local shops with NPC warehouse and transport staff.
+  const marketSupplyScheduler = setInterval(() => {
+    try {
+      runMarketSupplyCycle();
+    } catch (error) {
+      app.log.error(error, "Falló el ciclo de abastecimiento de comercios estatales");
+    }
+  }, 30_000);
+  marketSupplyScheduler.unref();
 
   // SMS carrier queues and call timeouts advance even when phone screens are closed
   // or the recipient is not connected to the game client.
