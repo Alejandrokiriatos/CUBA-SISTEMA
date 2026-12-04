@@ -1077,6 +1077,57 @@ app.post<{ Body: {
   }
 });
 
+
+app.get<{ Querystring: {
+  companyId?: string; provinceId?: string; localityId?: string; status?: string;
+} }>("/api/admin/public-enterprises/supply-deliveries", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Consulta de distribución estatal no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const companyId = String(request.query.companyId ?? "").trim();
+  const provinceId = String(request.query.provinceId ?? "").trim();
+  const localityId = String(request.query.localityId ?? "").trim();
+  const status = String(request.query.status ?? "").trim();
+  if (companyId && !PUBLIC_COMPANIES.some((company) => company.id === companyId))
+    return reply.code(400).send({ error: "Empresa estatal no válida." });
+  if (Boolean(provinceId) !== Boolean(localityId))
+    return reply.code(400).send({ error: "Indica provincia y localidad juntas." });
+  if (status && !["in_transit", "arrived", "delivered", "cancelled"].includes(status))
+    return reply.code(400).send({ error: "Estado de entrega no válido." });
+  if (provinceId) {
+    const { findLocality } = await import("./world-data.js");
+    if (!findLocality(provinceId, localityId))
+      return reply.code(400).send({ error: "La provincia o localidad no existe." });
+  }
+
+  const filters: string[] = [];
+  const values: (string | number)[] = [];
+  if (companyId) { filters.push("d.company_id = ?"); values.push(companyId); }
+  if (provinceId) {
+    filters.push("(d.destination_province_id = ? AND d.destination_locality_id = ?)");
+    values.push(provinceId, localityId);
+  }
+  if (status) { filters.push("d.status = ?"); values.push(status); }
+  const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
+  const deliveries = db.prepare("SELECT d.id, d.company_id, d.origin_company_id, d.resource_type, d.origin_province_id, d.origin_locality_id, d.destination_province_id, d.destination_locality_id, d.quantity_units, d.transport_company_id, d.transport_fuel_units, d.status, d.departure_at, d.arrival_at, d.delivered_at, d.created_at, d.notes, n.display_name AS transport_staff_name, n.job_title AS transport_staff_title FROM public_enterprise_supply_deliveries d JOIN public_enterprise_npc_staff n ON n.id = d.transport_staff_id " + where + " ORDER BY d.created_at DESC LIMIT 100")
+    .all(...values);
+  const summary = db.prepare("SELECT status, COUNT(*) AS count FROM public_enterprise_supply_deliveries " + where + " GROUP BY status")
+    .all(...values) as { status: string; count: number }[];
+  return {
+    ok: true,
+    deliveries,
+    summary: {
+      inTransit: summary.find((item) => item.status === "in_transit")?.count ?? 0,
+      arrived: summary.find((item) => item.status === "arrived")?.count ?? 0,
+      delivered: summary.find((item) => item.status === "delivered")?.count ?? 0,
+      cancelled: summary.find((item) => item.status === "cancelled")?.count ?? 0
+    },
+    updatedAt: now()
+  };
+});
+
 app.post<{ Body: {
   companyId?: string; provinceId?: string; localityId?: string;
   title?: string; description?: string; priority?: string; requiredWork?: number;
@@ -12228,6 +12279,17 @@ if (process.env.NODE_ENV !== "test") {
     }
   }, 15_000);
   publicEnterpriseNpcMaintenanceScheduler.unref();
+
+  // Inventory transfers move between state-enterprise warehouses even when no
+  // administrator or player has the inventory screen open.
+  const publicEnterpriseSupplyScheduler = setInterval(() => {
+    try {
+      runPublicEnterpriseSupplyCycle();
+    } catch (error) {
+      app.log.error(error, "Falló el ciclo de abastecimiento de empresas estatales");
+    }
+  }, 30_000);
+  publicEnterpriseSupplyScheduler.unref();
 
   // SMS carrier queues and call timeouts advance even when phone screens are closed
   // or the recipient is not connected to the game client.
