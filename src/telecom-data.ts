@@ -85,8 +85,8 @@ export function parseProvinceTelecomPage(html: string): ProvinceTelecomObservati
         "(?:#\\s*\\d+\\s*)?" + escaped
         + "\\s+([0-9]+(?:[.,][0-9]+)?)\\s*Mbps"
         + "\\s+Upload\\s+([0-9]+(?:[.,][0-9]+)?)"
-        + "\\s*[·•]\\s*([0-9]+)\\s*ms"
-        + "\\s*[·•]\\s*([0-9]+)\\s*tests",
+        + "\\s+([0-9]+)\\s*ms"
+        + "\\s+([0-9]+)\\s*tests",
         "i"
       );
       found = section.match(expression);
