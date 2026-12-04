@@ -751,6 +751,34 @@ db.exec(\`
 // Public enterprises persist the operating capacity produced by the shared
 // electricity and mobile-network state of each locality.
 db.exec(`
+  CREATE TABLE IF NOT EXISTS public_enterprise_financial_accounts (
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    balance_cents INTEGER NOT NULL DEFAULT 0 CHECK (balance_cents >= 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (company_id, province_id, locality_id)
+  );
+  CREATE TABLE IF NOT EXISTS public_enterprise_financial_movements (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    movement_type TEXT NOT NULL CHECK (movement_type IN ('income','expense')),
+    category TEXT NOT NULL CHECK (category IN ('budget_allocation','service_revenue','sales_revenue','salary','fuel','spare_parts','maintenance','logistics','operating_cost','adjustment')),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    balance_after_cents INTEGER NOT NULL CHECK (balance_after_cents >= 0),
+    description TEXT NOT NULL DEFAULT '',
+    reference_id TEXT,
+    actor_character_id TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_finance_history
+    ON public_enterprise_financial_movements(company_id, province_id, locality_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_public_finance_category
+    ON public_enterprise_financial_movements(company_id, province_id, category, movement_type, created_at);
+
   CREATE TABLE IF NOT EXISTS public_enterprise_operations (
     company_id TEXT NOT NULL,
     province_id TEXT NOT NULL,
