@@ -5580,7 +5580,7 @@ function updatePublicEnterpriseStockPercentages(companyId: string, provinceId: s
 
 function changePublicEnterpriseStock(companyId: string, provinceId: string, localityId: string,
   resourceType: PublicEnterpriseStockType, quantityDelta: number,
-  movementType: "admin_restock" | "admin_adjustment" | "operational_consumption",
+  movementType: "admin_restock" | "admin_adjustment" | "operational_consumption" | "supply_transfer_out" | "supply_transfer_in",
   reason: string, key: string, actorCharacterId: string | null = null, referenceId: string | null = null) {
   const prior = db.prepare("SELECT quantity_after FROM public_enterprise_stock_movements WHERE idempotency_key = ?")
     .get(key) as { quantity_after: number } | undefined;
@@ -5621,6 +5621,224 @@ function consumePublicEnterpriseStock(companyId: string, provinceId: string, loc
   return changePublicEnterpriseStock(companyId, provinceId, localityId, resourceType, -quantity,
     "operational_consumption", reason, key, actorCharacterId, referenceId);
 }
+
+const PUBLIC_SUPPLY_LOW_WATER_PERCENT = 25;
+const PUBLIC_SUPPLY_TARGET_PERCENT = 60;
+const PUBLIC_SUPPLY_SOURCE_RESERVE_PERCENT = 70;
+const PUBLIC_SUPPLY_BATCH_LIMITS: Record<PublicEnterpriseStockType, number> = {
+  fuel: 160,
+  spare_parts: 20
+};
+
+type PublicEnterpriseSupplyRow = {
+  id: string; company_id: string; origin_company_id: string; resource_type: PublicEnterpriseStockType;
+  origin_province_id: string; origin_locality_id: string;
+  destination_province_id: string; destination_locality_id: string;
+  quantity_units: number; transport_company_id: string; transport_staff_id: string;
+  transport_fuel_units: number; status: string; departure_at: string; arrival_at: string;
+};
+
+function preferredSupplyCompany(destinationCompanyId: string, resourceType: PublicEnterpriseStockType) {
+  const provider = resourceType === "fuel" ? "empresa-electrica" : "comercio-abastecimiento";
+  return Array.from(new Set([destinationCompanyId, provider]));
+}
+
+function dispatchPublicEnterpriseSupplyForStock(destination: {
+  company_id: string; province_id: string; locality_id: string;
+  resource_type: PublicEnterpriseStockType; quantity_units: number; capacity_units: number;
+}) {
+  if (destination.quantity_units > Math.floor(destination.capacity_units * PUBLIC_SUPPLY_LOW_WATER_PERCENT / 100))
+    return null;
+
+  const active = db.prepare("SELECT 1 FROM public_enterprise_supply_deliveries WHERE company_id = ? AND resource_type = ? AND destination_province_id = ? AND destination_locality_id = ? AND status IN ('in_transit','arrived')")
+    .get(destination.company_id, destination.resource_type, destination.province_id, destination.locality_id);
+  if (active) return null;
+
+  const supplierCompanies = preferredSupplyCompany(destination.company_id, destination.resource_type);
+  const placeholders = supplierCompanies.map(() => "?").join(",");
+  const donors = db.prepare("SELECT company_id, province_id, locality_id, quantity_units, capacity_units FROM public_enterprise_stock WHERE resource_type = ? AND company_id IN (" + placeholders + ") AND NOT (province_id = ? AND locality_id = ?)")
+    .all(destination.resource_type, ...supplierCompanies, destination.province_id, destination.locality_id) as {
+      company_id: string; province_id: string; locality_id: string;
+      quantity_units: number; capacity_units: number;
+    }[];
+
+  const donorCandidates = donors.map((donor) => ({
+    ...donor,
+    surplus: donor.quantity_units - Math.ceil(donor.capacity_units * PUBLIC_SUPPLY_SOURCE_RESERVE_PERCENT / 100),
+    routeSeconds: getTravelDurationSeconds(donor.province_id, destination.province_id),
+    sameProvince: donor.province_id === destination.province_id
+  })).filter((donor) => donor.surplus > 0)
+    .sort((a, b) => Number(b.sameProvince) - Number(a.sameProvince)
+      || b.surplus - a.surplus || a.routeSeconds - b.routeSeconds);
+  if (!donorCandidates.length) return null;
+
+  const targetUnits = Math.floor(destination.capacity_units * PUBLIC_SUPPLY_TARGET_PERCENT / 100);
+  const requiredUnits = Math.max(0, targetUnits - destination.quantity_units);
+  if (requiredUnits < 1) return null;
+
+  for (const donor of donorCandidates) {
+    const transportStaffing = getPublicEnterpriseStaffingState(
+      "transporte-provincial", donor.province_id, donor.locality_id
+    );
+    const driver = transportStaffing.npcRoster[0];
+    if (!driver) continue;
+
+    const transportFuelCost = donor.province_id === destination.province_id ? 3 : 8;
+    const transportStock = getPublicEnterpriseStockState(
+      "transporte-provincial", donor.province_id, donor.locality_id
+    ).fuel;
+    let availableSurplus = donor.surplus;
+    if (donor.company_id === "transporte-provincial" && destination.resource_type === "fuel")
+      availableSurplus -= transportFuelCost;
+    if (availableSurplus < 1 || transportStock.quantityUnits < transportFuelCost) continue;
+
+    const currentDestination = ensurePublicEnterpriseStock(
+      destination.company_id, destination.province_id, destination.locality_id, destination.resource_type
+    );
+    const currentDonor = ensurePublicEnterpriseStock(
+      donor.company_id, donor.province_id, donor.locality_id, destination.resource_type
+    );
+    const liveRequired = Math.max(0,
+      Math.floor(currentDestination.capacity_units * PUBLIC_SUPPLY_TARGET_PERCENT / 100)
+      - currentDestination.quantity_units);
+    const liveSurplus = currentDonor.quantity_units
+      - Math.ceil(currentDonor.capacity_units * PUBLIC_SUPPLY_SOURCE_RESERVE_PERCENT / 100)
+      - (donor.company_id === "transporte-provincial" && destination.resource_type === "fuel" ? transportFuelCost : 0);
+    const quantity = Math.min(
+      liveRequired,
+      liveSurplus,
+      PUBLIC_SUPPLY_BATCH_LIMITS[destination.resource_type]
+    );
+    if (quantity < 1) continue;
+
+    const deliveryId = randomUUID();
+    const idempotencyKey = "auto-public-supply:" + deliveryId;
+    const departureAt = now();
+    const arrivalAt = new Date(Date.now() + donor.routeSeconds * 1000).toISOString();
+    try {
+      const result = db.transaction(() => {
+        const alreadyActive = db.prepare("SELECT 1 FROM public_enterprise_supply_deliveries WHERE company_id = ? AND resource_type = ? AND destination_province_id = ? AND destination_locality_id = ? AND status IN ('in_transit','arrived')")
+          .get(destination.company_id, destination.resource_type, destination.province_id, destination.locality_id);
+        if (alreadyActive) return null;
+
+        const destStock = ensurePublicEnterpriseStock(
+          destination.company_id, destination.province_id, destination.locality_id, destination.resource_type
+        );
+        const originStock = ensurePublicEnterpriseStock(
+          donor.company_id, donor.province_id, donor.locality_id, destination.resource_type
+        );
+        const reservedDestinationUnits = Math.floor(destStock.capacity_units * PUBLIC_SUPPLY_TARGET_PERCENT / 100)
+          - destStock.quantity_units;
+        const reserveFloor = Math.ceil(originStock.capacity_units * PUBLIC_SUPPLY_SOURCE_RESERVE_PERCENT / 100);
+        const transportFuelReserve = donor.company_id === "transporte-provincial" && destination.resource_type === "fuel"
+          ? transportFuelCost : 0;
+        const availableUnits = originStock.quantity_units - reserveFloor - transportFuelReserve;
+        const finalQuantity = Math.min(
+          reservedDestinationUnits,
+          availableUnits,
+          PUBLIC_SUPPLY_BATCH_LIMITS[destination.resource_type]
+        );
+        if (finalQuantity < 1) return null;
+
+        db.prepare("INSERT INTO public_enterprise_supply_deliveries (id, idempotency_key, company_id, origin_company_id, resource_type, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, quantity_units, transport_company_id, transport_staff_id, transport_fuel_units, status, departure_at, arrival_at, created_at, updated_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'transporte-provincial', ?, ?, 'in_transit', ?, ?, ?, ?, ?)")
+          .run(deliveryId, idempotencyKey, destination.company_id, donor.company_id,
+            destination.resource_type, donor.province_id, donor.locality_id,
+            destination.province_id, destination.locality_id, finalQuantity,
+            driver.id, transportFuelCost, departureAt, arrivalAt, departureAt, departureAt,
+            "Distribución automática entre almacenes estatales; inventario transferido, no creado.");
+        changePublicEnterpriseStock(
+          donor.company_id, donor.province_id, donor.locality_id,
+          destination.resource_type, -finalQuantity, "supply_transfer_out",
+          "Salida de distribución estatal hacia " + destination.company_id + ".",
+          "public-supply-out:" + deliveryId, null, deliveryId
+        );
+        consumePublicEnterpriseStock(
+          "transporte-provincial", donor.province_id, donor.locality_id,
+          "fuel", transportFuelCost, "Combustible de transporte para distribución estatal.",
+          "public-supply-transport:" + deliveryId, null, deliveryId
+        );
+        return {
+          id: deliveryId, quantityUnits: finalQuantity, arrivalAt,
+          originCompanyId: donor.company_id, originProvinceId: donor.province_id,
+          originLocalityId: donor.locality_id
+        };
+      }).immediate();
+      if (result) return result;
+    } catch (error) {
+      if (error instanceof Error && error.message === "PUBLIC_STOCK_INSUFFICIENT") continue;
+      app.log.error({ error, companyId: destination.company_id,
+        provinceId: destination.province_id, localityId: destination.locality_id },
+        "No se pudo despachar un suministro estatal");
+    }
+  }
+  return null;
+}
+
+function processPublicEnterpriseSupplyArrivals() {
+  const timestamp = now();
+  const ready = db.prepare("SELECT * FROM public_enterprise_supply_deliveries WHERE status IN ('in_transit','arrived') AND arrival_at <= ? ORDER BY arrival_at, id LIMIT 300")
+    .all(timestamp) as PublicEnterpriseSupplyRow[];
+  let delivered = 0;
+  let waitingForCapacity = 0;
+  for (const delivery of ready) {
+    try {
+      const result = db.transaction(() => {
+        const current = db.prepare("SELECT status, quantity_units FROM public_enterprise_supply_deliveries WHERE id = ?")
+          .get(delivery.id) as { status: string; quantity_units: number } | undefined;
+        if (!current || !["in_transit", "arrived"].includes(current.status)) return "skipped";
+        if (current.status === "in_transit") {
+          db.prepare("UPDATE public_enterprise_supply_deliveries SET status = 'arrived', updated_at = ? WHERE id = ? AND status = 'in_transit'")
+            .run(timestamp, delivery.id);
+        }
+        const stock = ensurePublicEnterpriseStock(
+          delivery.company_id, delivery.destination_province_id,
+          delivery.destination_locality_id, delivery.resource_type
+        );
+        if (stock.capacity_units - stock.quantity_units < current.quantity_units) return "waiting";
+
+        changePublicEnterpriseStock(
+          delivery.company_id, delivery.destination_province_id,
+          delivery.destination_locality_id, delivery.resource_type,
+          current.quantity_units, "supply_transfer_in",
+          "Entrada de distribución estatal desde " + delivery.origin_company_id + ".",
+          "public-supply-in:" + delivery.id, null, delivery.id
+        );
+        db.prepare("UPDATE public_enterprise_supply_deliveries SET status = 'delivered', delivered_at = ?, updated_at = ? WHERE id = ? AND status = 'arrived'")
+          .run(timestamp, timestamp, delivery.id);
+        return "delivered";
+      }).immediate();
+      if (result === "delivered") {
+        delivered += 1;
+        syncPublicEnterpriseOperations(delivery.destination_province_id, delivery.destination_locality_id);
+      } else if (result === "waiting") {
+        waitingForCapacity += 1;
+      }
+    } catch (error) {
+      app.log.error({ error, deliveryId: delivery.id }, "No se pudo recibir un suministro estatal");
+    }
+  }
+  return { delivered, waitingForCapacity };
+}
+
+function dispatchPublicEnterpriseSupplyCycle() {
+  const lowStocks = db.prepare("SELECT company_id, province_id, locality_id, resource_type, quantity_units, capacity_units FROM public_enterprise_stock WHERE quantity_units <= CAST(capacity_units * ? / 100 AS INTEGER) ORDER BY quantity_units * 1.0 / capacity_units ASC LIMIT 300")
+    .all(PUBLIC_SUPPLY_LOW_WATER_PERCENT) as {
+      company_id: string; province_id: string; locality_id: string;
+      resource_type: PublicEnterpriseStockType; quantity_units: number; capacity_units: number;
+    }[];
+  let dispatched = 0;
+  for (const stock of lowStocks) {
+    if (dispatchPublicEnterpriseSupplyForStock(stock)) dispatched += 1;
+  }
+  return { dispatched };
+}
+
+function runPublicEnterpriseSupplyCycle() {
+  const arrivals = processPublicEnterpriseSupplyArrivals();
+  const dispatches = dispatchPublicEnterpriseSupplyCycle();
+  return { ...arrivals, ...dispatches };
+}
+
 
 function getPublicEnterpriseResourceState(companyId: string, provinceId: string, localityId: string, staffing?: PublicEnterpriseStaffingState) {
   const row = db.prepare(`SELECT staffing_coverage_percent, equipment_condition_percent, notes, updated_at
