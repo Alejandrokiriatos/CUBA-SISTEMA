@@ -14,14 +14,14 @@ La señal es un parámetro de cobertura administrado, no una predicción geográ
 
 ## Energía y continuidad del servicio
 
-- Cada antena consume kW mientras opera sin electricidad de red y dispone de una reserva en kWh.
+- Cada antena tiene una demanda de potencia en kW que se suma automáticamente al circuito local en los modos gestionado y rotativo; dispone además de una batería de respaldo en kWh.
 - Si hay electricidad, opera desde la red y recarga la batería hasta su capacidad, limitada por su potencia de carga.
 - Si hay apagón, la batería se consume según el consumo configurado. Al agotarse, la antena deja de dar servicio a los barrios que dependían de ella.
 - El estado y la energía restante quedan persistidos en SQLite.
 - Un ciclo autónomo del servidor liquida la energía cada 30 segundos, incluso cuando no hay jugadores conectados.
 - Un corte administrativo de la red móvil de toda la localidad sigue teniendo prioridad sobre la cobertura de las antenas. La batería de una antena no revoca una avería general del servicio.
 
-La potencia de consumo de la antena se utiliza para calcular su respaldo y autonomía. Todavía no se suma automáticamente a la demanda en kW del circuito eléctrico; la carga del equipo debe configurarse también en la demanda del circuito hasta completar esa integración.
+En los modos de despacho gestionado y rotativo, el consumo de las antenas activas se añade a la demanda del circuito. En el modo manual, la disponibilidad sigue siendo controlada por administración y no se calcula reparto automático de carga.
 
 ## Integración con los servicios del jugador
 
@@ -35,6 +35,10 @@ Cuando una localidad tiene antenas configuradas, la cobertura del barrio de resi
 
 Las aplicaciones conservan el comportamiento anterior en localidades donde todavía no hay antenas configuradas. Una vez que se configura la primera antena de una localidad, los barrios sin una relación de cobertura dejan de tener servicio simulado hasta que se les asigne al menos una celda.
 
+
+
+Las averías de antena quedan registradas en `locality_mobile_network_site_incidents`. Se crea una orden para `tecnico-telecom`, con prioridad por severidad y consumo de combustible/repuestos desde el almacén de telecomunicaciones. El técnico puede iniciar su turno en la localidad donde esté esa orden; al completar el trabajo el servidor reactiva la antena y reintenta los avisos de restablecimiento hasta que la cobertura esté realmente disponible. Las averías notifican solo a barrios que efectivamente pierden el servicio; una segunda antena que mantenga cobertura evita el aviso de corte.
+
 ## API administrativa
 
 Todas las rutas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-world-admin-token`.
@@ -43,7 +47,8 @@ Todas las rutas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-world-admin-token
 |---|---|
 | `POST /api/admin/mobile-network/site` | Crear o actualizar una antena, sus Mbps, abonados, consumo, batería y recarga. |
 | `POST /api/admin/mobile-network/coverage` | Vincular antena y barrio con señal, usuarios y tráfico de fondo. |
-| `GET /api/admin/mobile-network/sites?provinceId=...&localityId=...` | Consultar antenas, estado eléctrico, batería y barrios cubiertos. |
+| `POST /api/admin/mobile-network/site-failure` | Registrar una avería de equipo, sistema eléctrico o backhaul y crear una orden de mantenimiento para técnicos de telecomunicaciones. |
+| `GET /api/admin/mobile-network/sites?provinceId=...&localityId=...` | Consultar antenas, estado eléctrico, batería, barrios cubiertos, averías y progreso de reparación. |
 
 Ejemplo de alta:
 ```json
@@ -84,9 +89,8 @@ Los valores de estos ejemplos son parámetros de prueba del juego, no datos real
 
 ## Pendiente y validación
 
-- Añadir averías específicas por antena, reparación de telecomunicaciones y repuestos.
-- Descontar el consumo normal de cada antena de la demanda del circuito eléctrico, no solo utilizar el estado de disponibilidad de la red.
-- Modelar capacidad de transporte/backhaul, cobertura por coordenadas, interferencias y conmutación entre celdas.
+- Modelar capacidad de transporte/backhaul más allá del tipo inicial de avería, cobertura por coordenadas, relieve, edificios, interferencias y conmutación entre celdas.
+- Añadir telemetría/eventos históricos de potencia, uso de capacidad y degradación de cada antena.
 - Crear panel visual de administración de antenas.
 - Ejecutar pruebas de servidor, migraciones SQLite y typecheck.
 
