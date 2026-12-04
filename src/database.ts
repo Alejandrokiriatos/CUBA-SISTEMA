@@ -1479,3 +1479,29 @@ db.exec(`
     VALUES ('demo-bus-001', 'empresa-transporte', 'BUS-001', 'Autobús urbano de prueba',
       'bus', 32, 92, 96, 'active', 'demo-route-centro-vedado', 1240, datetime('now'));
 `);
+
+ 
+// Optional secondary reservoirs and pumping stations for individual water sectors.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS locality_water_sector_equipment (
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    neighborhood TEXT NOT NULL COLLATE NOCASE,
+    storage_capacity_m3 REAL NOT NULL CHECK (storage_capacity_m3 >= 0),
+    stored_volume_m3 REAL NOT NULL CHECK (stored_volume_m3 >= 0),
+    local_source_capacity_m3_day REAL NOT NULL DEFAULT 0 CHECK (local_source_capacity_m3_day >= 0),
+    pump_power_kw REAL NOT NULL DEFAULT 0 CHECK (pump_power_kw >= 0),
+    backup_power_kw REAL NOT NULL DEFAULT 0 CHECK (backup_power_kw >= 0),
+    energy_kwh_per_m3 REAL NOT NULL DEFAULT 1 CHECK (energy_kwh_per_m3 > 0),
+    leakage_factor_percent REAL NOT NULL DEFAULT 0 CHECK (leakage_factor_percent BETWEEN 0 AND 100),
+    last_settled_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (province_id, locality_id, neighborhood),
+    FOREIGN KEY (province_id, locality_id, neighborhood)
+      REFERENCES locality_water_sectors(province_id, locality_id, neighborhood) ON DELETE CASCADE,
+    CHECK (stored_volume_m3 <= storage_capacity_m3)
+  );
+  CREATE INDEX IF NOT EXISTS idx_water_sector_equipment_location
+    ON locality_water_sector_equipment(province_id, locality_id, neighborhood);
+`);
