@@ -53,7 +53,7 @@ export function routeWaterThroughSegments(input: {
   while (queue.length) {
     const current = queue.shift()!;
     for (const segment of outgoing.get(current.node) ?? []) {
-      if (!segment.valveOpen || finite(segment.conditionPercent) <= 0) {
+      if (!segment.valveOpen || finite(segment.conditionPercent) <= 0 || nonNegative(segment.capacityM3PerHour) <= 0) {
         closedBlock ??= segment.id;
         continue;
       }
@@ -79,7 +79,7 @@ export function routeWaterThroughSegments(input: {
 
 function result(deliveredM3: number, requestedM3: number, path: string[],
   blockedBy: string | null, bottleneckCapacityM3PerHour: number, lostOverride?: number): WaterPipeRouteResult {
-  const lostM3 = lostOverride ?? Math.max(0, requestedM3 - deliveredM3);
+  const lostM3 = lostOverride ?? 0;
   return {
     reachable: deliveredM3 > 0 || requestedM3 === 0,
     path,
