@@ -131,7 +131,10 @@ function enumeratePaths(source: string, target: string, graph: Map<string, Water
       if(explored >= maxExploredPaths) break;
     }
   }
-  return found.sort((a,b)=>a.length-b.length || a.map(x=>x.id).join("|").localeCompare(b.map(x=>x.id).join("|")));
+  const efficiency = (path: WaterAllocationSegment[]) => path.reduce((factor, edge) =>
+    factor * (percent(edge.conditionPercent) / 100) * (1 - percent(edge.leakagePercent) / 100), 1);
+  return found.sort((a,b)=>efficiency(b)-efficiency(a) || a.length-b.length
+    || a.map(x=>x.id).join("|").localeCompare(b.map(x=>x.id).join("|")));
 }
 function positive(value:number):number { return Number.isFinite(value)?Math.max(0,value):0; }
 function percent(value:number):number { return Math.min(100,positive(value)); }
