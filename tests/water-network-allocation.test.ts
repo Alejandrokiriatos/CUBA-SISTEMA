@@ -79,3 +79,11 @@ test("repeating the same pure settlement inputs produces identical allocation",(
     demands:[{id:"N",node:"n",demandM3:25}]};
   assert.deepEqual(allocateWaterAcrossNetwork(input),allocateWaterAcrossNetwork(input));
 });
+
+test("prefers a healthy alternate route over a damaged shorter route",()=>{
+  const result=allocateWaterAcrossNetwork({sourceNode:"s",sourceAvailableM3:100,
+    segments:[edge("short-damaged","s","n",100,20,50),edge("long-healthy-a","s","x",100),edge("long-healthy-b","x","n",100)],
+    demands:[{id:"N",node:"n",demandM3:50}]});
+  assert.equal(result.totalDeliveredM3,50);
+  assert.deepEqual(result.neighborhoods[0].paths,[["long-healthy-a","long-healthy-b"]]);
+});
