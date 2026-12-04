@@ -1131,6 +1131,7 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
   const province = PROVINCES.find((entry) => entry.id === provinceId);
   if (!province) return reply.code(400).send({ error: "La provincia indicada no existe." });
   settlePowerGenerationFuel(provinceId);
+  settlePowerStorageUnits(provinceId);
 
   const grid = db.prepare("SELECT * FROM province_power_grid WHERE province_id = ?")
     .get(provinceId) as ProvincePowerGridRow | undefined;
@@ -1160,6 +1161,25 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
     FROM public_enterprise_resource_controls
     WHERE province_id = ?
     ORDER BY locality_id, company_id`)
+  const storageUnits = db.prepare(`SELECT id, unit_code, name, locality_id,
+      energy_capacity_kwh, energy_stored_kwh, max_output_kw, max_charge_kw,
+      efficiency_percent, status, last_flow_kw, last_settled_at, updated_at
+    FROM power_storage_units
+    WHERE province_id = ?
+    ORDER BY unit_code COLLATE NOCASE`)
+    .all(provinceId) as {
+      id: string; unit_code: string; name: string; locality_id: string;
+      energy_capacity_kwh: number; energy_stored_kwh: number;
+      max_output_kw: number; max_charge_kw: number; efficiency_percent: number;
+      status: string; last_flow_kw: number; last_settled_at: string; updated_at: string;
+    }[];
+  const storageEvents = db.prepare(`SELECT e.id, e.storage_unit_id, u.unit_code,
+      e.locality_id, e.event_type, e.quantity_kwh, e.energy_after_kwh, e.reason, e.created_at
+    FROM power_storage_events e
+    JOIN power_storage_units u ON u.id = e.storage_unit_id
+    WHERE e.province_id = ?
+    ORDER BY e.created_at DESC LIMIT 100`)
+    .all(provinceId);
     .all(provinceId) as {
       company_id: string; locality_id: string;
       staffing_coverage_percent: number; fuel_reserve_percent: number;
@@ -1237,6 +1257,23 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
         conditionWearPercentPerHour: unit.condition_wear_percent_per_hour
       }
     })),
+    storageUnits: storageUnits.map((storage) => ({
+      id: storage.id,
+      code: storage.unit_code,
+      name: storage.name,
+      localityId: storage.locality_id,
+      capacityKwh: storage.energy_capacity_kwh,
+      storedKwh: storage.energy_stored_kwh,
+      energyPercent: Math.round(storage.energy_stored_kwh / storage.energy_capacity_kwh * 10000) / 100,
+      maxOutputKw: storage.max_output_kw,
+      maxChargeKw: storage.max_charge_kw,
+      efficiencyPercent: storage.efficiency_percent,
+      status: storage.status,
+      currentFlowKw: storage.last_flow_kw,
+      lastSettledAt: storage.last_settled_at,
+      updatedAt: storage.updated_at
+    })),
+    storageEvents,
     generatorIncidents: db.prepare(`SELECT i.id, i.generator_unit_id, u.unit_code, u.name AS generator_name,
         i.locality_id, i.failure_type, i.severity, i.reason,
         i.condition_before_percent, i.condition_after_percent, i.previous_status,
@@ -1579,6 +1616,133 @@ app.post<{ Body: {
     affectedCircuits: affectedCircuits.length,
     createdAt: now()
   });
+});
+
+app.post<{ Body: {
+  provinceId?: string;
+  localityId?: string;
+  unitCode?: string;
+  name?: string;
+  energyCapacityKwh?: number;
+  energyStoredKwh?: number;
+  maxOutputKw?: number;
+  maxChargeKw?: number;
+  efficiencyPercent?: number;
+  status?: string;
+} }>("/api/admin/power-grid/storage-unit", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de baterías de red no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const unitCode = String(request.body?.unitCode ?? "").trim().toUpperCase();
+  const name = String(request.body?.name ?? "").trim();
+  const energyCapacityKwh = request.body?.energyCapacityKwh;
+  const requestedEnergyKwh = request.body?.energyStoredKwh;
+  const maxOutputKw = request.body?.maxOutputKw;
+  const requestedMaxChargeKw = request.body?.maxChargeKw;
+  const requestedEfficiency = request.body?.efficiencyPercent;
+  const requestedStatus = request.body?.status;
+  const { findLocality } = await import("./world-data.js");
+
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La ubicación de la batería no existe." });
+  if (!/^[A-Z0-9-]{2,24}$/.test(unitCode))
+    return reply.code(400).send({ error: "El código de la batería no es válido." });
+  if (name.length < 3 || name.length > 80 || /[<>\u0000-\u001f]/.test(name))
+    return reply.code(400).send({ error: "El nombre de la batería no es válido." });
+  if (!Number.isFinite(energyCapacityKwh) || Number(energyCapacityKwh) <= 0 || Number(energyCapacityKwh) > 10_000_000)
+    return reply.code(400).send({ error: "La capacidad energética debe ser un valor positivo en kWh." });
+  if (!Number.isFinite(maxOutputKw) || Number(maxOutputKw) <= 0 || Number(maxOutputKw) > 100_000_000)
+    return reply.code(400).send({ error: "La potencia máxima de descarga debe ser válida en kW." });
+
+  const existing = db.prepare("SELECT * FROM power_storage_units WHERE province_id = ? AND unit_code = ?")
+    .get(provinceId, unitCode) as PowerStorageRow | undefined;
+  settlePowerStorageUnits(provinceId);
+  const latest = db.prepare("SELECT * FROM power_storage_units WHERE province_id = ? AND unit_code = ?")
+    .get(provinceId, unitCode) as PowerStorageRow | undefined;
+  const maxChargeKw = requestedMaxChargeKw ?? latest?.max_charge_kw ?? 0;
+  const efficiencyPercent = requestedEfficiency ?? latest?.efficiency_percent ?? 90;
+  const status = String(requestedStatus ?? latest?.status ?? "online");
+  const energyStoredKwh = requestedEnergyKwh ?? latest?.energy_stored_kwh ?? 0;
+
+  if (!Number.isFinite(maxChargeKw) || Number(maxChargeKw) < 0 || Number(maxChargeKw) > 100_000_000)
+    return reply.code(400).send({ error: "La potencia máxima de carga debe ser cero o positiva." });
+  if (!Number.isFinite(efficiencyPercent) || Number(efficiencyPercent) < 1 || Number(efficiencyPercent) > 100)
+    return reply.code(400).send({ error: "La eficiencia debe estar entre 1% y 100%." });
+  if (!["online", "maintenance", "offline"].includes(status))
+    return reply.code(400).send({ error: "Selecciona un estado de batería válido." });
+  if (!Number.isFinite(energyStoredKwh) || Number(energyStoredKwh) < 0
+    || Number(energyStoredKwh) > Number(energyCapacityKwh))
+    return reply.code(400).send({ error: "La energía almacenada debe estar entre cero y la capacidad." });
+  if (latest && latest.locality_id !== localityId)
+    return reply.code(409).send({ error: "La batería ya está vinculada a otra localidad." });
+
+  const id = latest?.id ?? randomUUID();
+  const previousEnergy = latest?.energy_stored_kwh ?? 0;
+  const timestamp = now();
+  db.transaction(() => {
+    db.prepare(`INSERT INTO power_storage_units
+      (id, province_id, locality_id, unit_code, name, energy_capacity_kwh,
+       energy_stored_kwh, max_output_kw, max_charge_kw, efficiency_percent,
+       status, last_flow_kw, last_settled_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+      ON CONFLICT(province_id, unit_code) DO UPDATE SET
+        name = excluded.name,
+        energy_capacity_kwh = excluded.energy_capacity_kwh,
+        energy_stored_kwh = excluded.energy_stored_kwh,
+        max_output_kw = excluded.max_output_kw,
+        max_charge_kw = excluded.max_charge_kw,
+        efficiency_percent = excluded.efficiency_percent,
+        status = excluded.status,
+        last_flow_kw = 0,
+        last_settled_at = excluded.last_settled_at,
+        updated_at = excluded.updated_at`)
+      .run(id, provinceId, localityId, unitCode, name, Number(energyCapacityKwh),
+        Number(energyStoredKwh), Number(maxOutputKw), Number(maxChargeKw),
+        Number(efficiencyPercent), status, timestamp, timestamp);
+
+    const delta = Number(energyStoredKwh) - previousEnergy;
+    if (Math.abs(delta) > 0.000001) {
+      db.prepare(`INSERT INTO power_storage_events
+        (id, idempotency_key, storage_unit_id, province_id, locality_id,
+         event_type, quantity_kwh, energy_after_kwh, reason, created_at)
+        VALUES (?, ?, ?, ?, ?, 'admin_adjustment', ?, ?, ?, ?)`)
+        .run(randomUUID(), "storage-admin-adjust:" + id + ":" + randomUUID(),
+          id, provinceId, localityId, Math.abs(delta), Number(energyStoredKwh),
+          String(request.body?.status ? "Ajuste administrativo de estado y carga." : "Configuración inicial o ajuste administrativo."),
+          timestamp);
+    }
+  })();
+
+  const circuits = db.prepare("SELECT locality_id FROM locality_power_circuits WHERE province_id = ?")
+    .all(provinceId) as { locality_id: string }[];
+  for (const circuit of circuits) syncLocalityPowerState(provinceId, circuit.locality_id);
+  const saved = db.prepare("SELECT * FROM power_storage_units WHERE id = ?")
+    .get(id) as PowerStorageRow;
+  audit(null, "power_grid.storage_unit_updated", {
+    storageUnitId: id, provinceId, localityId, unitCode,
+    energyCapacityKwh, energyStoredKwh, maxOutputKw, maxChargeKw, efficiencyPercent, status
+  });
+  return {
+    ok: true, storageUnit: {
+      id: saved.id,
+      code: saved.unit_code,
+      name: saved.name,
+      localityId: saved.locality_id,
+      capacityKwh: saved.energy_capacity_kwh,
+      storedKwh: saved.energy_stored_kwh,
+      energyPercent: Math.round(saved.energy_stored_kwh / saved.energy_capacity_kwh * 10000) / 100,
+      maxOutputKw: saved.max_output_kw,
+      maxChargeKw: saved.max_charge_kw,
+      efficiencyPercent: saved.efficiency_percent,
+      status: saved.status,
+      currentFlowKw: saved.last_flow_kw
+    },
+    updatedAt: timestamp
+  };
 });
 
 app.post<{ Body: {
