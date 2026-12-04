@@ -1656,11 +1656,27 @@ db.exec(`
     source_used_m3 REAL NOT NULL DEFAULT 0,
     delivered_m3 REAL NOT NULL DEFAULT 0,
     lost_m3 REAL NOT NULL DEFAULT 0,
+    total_demand_m3 REAL NOT NULL DEFAULT 0,
+    total_delivered_m3 REAL NOT NULL DEFAULT 0,
+    total_unmet_m3 REAL NOT NULL DEFAULT 0,
+    interval_hours REAL NOT NULL DEFAULT 0,
     allocation_json TEXT NOT NULL DEFAULT '{}',
     updated_at TEXT NOT NULL,
     PRIMARY KEY (province_id, locality_id)
   );
 `);
+
+const waterSettlementColumns = db.pragma("table_info(locality_water_distribution_settlements)") as { name: string }[];
+for (const [name, declaration] of [
+  ["total_demand_m3", "REAL NOT NULL DEFAULT 0"],
+  ["total_delivered_m3", "REAL NOT NULL DEFAULT 0"],
+  ["total_unmet_m3", "REAL NOT NULL DEFAULT 0"],
+  ["interval_hours", "REAL NOT NULL DEFAULT 0"]
+] as const) {
+  if (!waterSettlementColumns.some(column => column.name === name)) {
+    db.exec(`ALTER TABLE locality_water_distribution_settlements ADD COLUMN ${name} ${declaration}`);
+  }
+}
 
  
 // Directed physical pipe segments connect plants, tanks, pumps and neighborhoods.
