@@ -11314,6 +11314,7 @@ app.post<{ Body: {
   db.prepare("UPDATE locality_mobile_network_site_incidents SET affected_neighborhoods_json = ? WHERE id = ?")
     .run(JSON.stringify(affectedNeighborhoods), incidentId);
   notifyMobileNetworkSiteIncidentCharacters(incidentId, "outage", description, timestamp);
+  syncPublicEnterpriseOperations(provinceId, localityId);
   audit(null, "mobile_network.site_failure", {
     incidentId, orderId, siteId, provinceId, localityId, failureType, severity, affectedNeighborhoods
   });
