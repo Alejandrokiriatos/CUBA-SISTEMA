@@ -1490,6 +1490,7 @@ db.exec(`
     storage_capacity_m3 REAL NOT NULL CHECK (storage_capacity_m3 >= 0),
     stored_volume_m3 REAL NOT NULL CHECK (stored_volume_m3 >= 0),
     local_source_capacity_m3_day REAL NOT NULL DEFAULT 0 CHECK (local_source_capacity_m3_day >= 0),
+    daily_demand_m3 REAL NOT NULL DEFAULT 0 CHECK (daily_demand_m3 >= 0),
     pump_power_kw REAL NOT NULL DEFAULT 0 CHECK (pump_power_kw >= 0),
     backup_power_kw REAL NOT NULL DEFAULT 0 CHECK (backup_power_kw >= 0),
     energy_kwh_per_m3 REAL NOT NULL DEFAULT 1 CHECK (energy_kwh_per_m3 > 0),
