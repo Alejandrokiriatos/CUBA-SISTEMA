@@ -7199,7 +7199,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
 
   const maintenanceRows = db.prepare(`SELECT id, company_id, job_id, title, description, priority,
       required_work, completed_work, fuel_units_per_work, spare_parts_units_per_work, created_at,
-      generator_unit_id, power_generation_incident_id, water_incident_id
+      generator_unit_id, power_generation_incident_id, water_incident_id, mobile_network_site_incident_id
     FROM public_enterprise_maintenance_orders
     WHERE province_id = ? AND locality_id = ? AND source_incident_id IS NULL
       AND status IN ('open','in_progress')
@@ -7210,7 +7210,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       priority: string; required_work: number; completed_work: number;
       fuel_units_per_work: number; spare_parts_units_per_work: number; created_at: string;
       generator_unit_id: string | null; power_generation_incident_id: string | null;
-      water_incident_id: string | null;
+      water_incident_id: string | null; mobile_network_site_incident_id: string | null;
     }[];
   const maintenanceOrders = maintenanceRows.map((order) => {
     const usedByIncident = shift
@@ -7248,6 +7248,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       generatorUnitId: order.generator_unit_id,
       powerGenerationIncidentId: order.power_generation_incident_id,
       waterIncidentId: order.water_incident_id,
+      mobileNetworkSiteIncidentId: order.mobile_network_site_incident_id,
       canContribute, reason, createdAt: order.created_at
     };
   });
@@ -7329,6 +7330,7 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
       fuel_units_per_work: number; spare_parts_units_per_work: number;
       generator_unit_id: string | null; power_generation_incident_id: string | null;
       water_incident_id: string | null;
+      mobile_network_site_incident_id: string | null;
     } | undefined;
   if (!order) return reply.code(404).send({ error: "La orden no está disponible." });
   if (employment.company_id !== order.company_id || employment.job_id !== order.job_id
@@ -7471,6 +7473,25 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
           waterRestored = true;
         }
       }
+      let mobileNetworkSiteRestored = false;
+      if (completed && order.mobile_network_site_incident_id) {
+        const incident = db.prepare(`SELECT site_id, previous_active
+          FROM locality_mobile_network_site_incidents
+          WHERE id = ? AND status = 'open'`)
+          .get(order.mobile_network_site_incident_id) as {
+            site_id: string; previous_active: number;
+          } | undefined;
+        if (incident) {
+          db.prepare(`UPDATE locality_mobile_network_sites
+            SET active = ?, updated_at = ? WHERE id = ? AND province_id = ? AND locality_id = ?`)
+            .run(incident.previous_active, timestamp, incident.site_id, order.province_id, order.locality_id);
+          db.prepare(`UPDATE locality_mobile_network_site_incidents
+            SET status = 'resolved', resolved_at = ?
+            WHERE id = ? AND status = 'open'`)
+            .run(timestamp, order.mobile_network_site_incident_id);
+          mobileNetworkSiteRestored = true;
+        }
+      }
       if (completed) {
         const resources = getPublicEnterpriseResourceState(order.company_id, order.province_id, order.locality_id);
         equipmentConditionPercent = Math.min(100, resources.equipmentConditionPercent + 5);
@@ -7494,9 +7515,12 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
       return {
         completedWork, requiredWork: current.required_work, completed,
         equipmentConditionPercent, generatorRestored, generatorConditionPercent,
-        waterRestored, waterNeighborhood
+        waterRestored, waterNeighborhood, mobileNetworkSiteRestored
       };
     })();
+    if (result.mobileNetworkSiteRestored && order.mobile_network_site_incident_id) {
+      notifyMobileNetworkSiteIncidentCharacters(order.mobile_network_site_incident_id, "restored", "", timestamp);
+    }
     if (result.waterRestored) {
       if (result.waterNeighborhood) {
         getWaterSectorSnapshot(order.province_id, order.locality_id, result.waterNeighborhood);
