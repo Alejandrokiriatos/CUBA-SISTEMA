@@ -5741,7 +5741,7 @@ function consumePublicEnterpriseStock(companyId: string, provinceId: string, loc
     "operational_consumption", reason, key, actorCharacterId, referenceId);
 }
 
-const PUBLIC_SUPPLY_LOW_WATER_PERCENT = 25;
+const PUBLIC_SUPPLY_REORDER_TRIGGER_PERCENT = 55;
 const PUBLIC_SUPPLY_TARGET_PERCENT = 60;
 const PUBLIC_SUPPLY_SOURCE_RESERVE_PERCENT = 70;
 const PUBLIC_SUPPLY_BATCH_LIMITS: Record<PublicEnterpriseStockType, number> = {
@@ -5766,7 +5766,7 @@ function dispatchPublicEnterpriseSupplyForStock(destination: {
   company_id: string; province_id: string; locality_id: string;
   resource_type: PublicEnterpriseStockType; quantity_units: number; capacity_units: number;
 }) {
-  if (destination.quantity_units > Math.floor(destination.capacity_units * PUBLIC_SUPPLY_LOW_WATER_PERCENT / 100))
+  if (destination.quantity_units > Math.floor(destination.capacity_units * PUBLIC_SUPPLY_REORDER_TRIGGER_PERCENT / 100))
     return null;
 
   const active = db.prepare("SELECT 1 FROM public_enterprise_supply_deliveries WHERE company_id = ? AND resource_type = ? AND destination_province_id = ? AND destination_locality_id = ? AND status IN ('in_transit','arrived')")
@@ -5775,8 +5775,8 @@ function dispatchPublicEnterpriseSupplyForStock(destination: {
 
   const supplierCompanies = preferredSupplyCompany(destination.company_id, destination.resource_type);
   const placeholders = supplierCompanies.map(() => "?").join(",");
-  const donors = db.prepare("SELECT company_id, province_id, locality_id, quantity_units, capacity_units FROM public_enterprise_stock WHERE resource_type = ? AND company_id IN (" + placeholders + ") AND NOT (province_id = ? AND locality_id = ?)")
-    .all(destination.resource_type, ...supplierCompanies, destination.province_id, destination.locality_id) as {
+  const donors = db.prepare("SELECT company_id, province_id, locality_id, quantity_units, capacity_units FROM public_enterprise_stock WHERE resource_type = ? AND company_id IN (" + placeholders + ") AND NOT (province_id = ? AND locality_id = ? AND company_id = ?)")
+    .all(destination.resource_type, ...supplierCompanies, destination.province_id, destination.locality_id, destination.company_id) as {
       company_id: string; province_id: string; locality_id: string;
       quantity_units: number; capacity_units: number;
     }[];
@@ -5941,7 +5941,7 @@ function processPublicEnterpriseSupplyArrivals() {
 
 function dispatchPublicEnterpriseSupplyCycle() {
   const lowStocks = db.prepare("SELECT company_id, province_id, locality_id, resource_type, quantity_units, capacity_units FROM public_enterprise_stock WHERE quantity_units <= CAST(capacity_units * ? / 100 AS INTEGER) ORDER BY quantity_units * 1.0 / capacity_units ASC LIMIT 300")
-    .all(PUBLIC_SUPPLY_LOW_WATER_PERCENT) as {
+    .all(PUBLIC_SUPPLY_REORDER_TRIGGER_PERCENT) as {
       company_id: string; province_id: string; locality_id: string;
       resource_type: PublicEnterpriseStockType; quantity_units: number; capacity_units: number;
     }[];
