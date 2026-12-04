@@ -82,7 +82,7 @@
 - `GET /api/admin/water/state?provinceId=...` devuelve la red local y los sectores configurados con su presión, condición, válvula e historial reciente.
 - Si una residencia pertenece a un sector sin configurar, hereda el estado general de la localidad.
 
-La sectorización actual es una primera capa de control por barrio: todavía no modela una red física de tuberías, topología, nodos, diámetros, caudales ni depósitos separados.
+La sectorización evolucionó a una red física dirigida por tramos, con capacidad horaria, condición, fugas, válvulas, depósitos secundarios y bombeo por barrio. La asignación multipunto persistida se documenta en `INTERFACES/ETAPA_4_REPARTO_HIDRAULICO.md`.
 
 ## Empresas públicas y acueductos
 
@@ -132,8 +132,8 @@ Todas las rutas administrativas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-w
 ## Límites actuales
 
 - Las capacidades, demandas, consumos, presiones y desgaste son parámetros de simulación; no son mediciones oficiales por circuito, barrio o vivienda.
-- La sectorización calcula la presión del barrio aplicando condición de tubería y válvula sobre el suministro de la localidad. No simula todavía la topología real ni caudales de una red de tuberías.
-- Faltan depósitos secundarios, bombas por sector, válvulas conectadas por tramos, roturas localizadas con reparación laboral y consumos detallados por aparato.
+- Los equipos secundarios, los tramos físicos, las averías por tramo y su reparación laboral están conectados al servidor.
+- La asignación común evita duplicar la capacidad entre barrios equipados; sigue pendiente unificar ese presupuesto con el depósito/demanda agregados y todos los hogares de la localidad.
 - Las averías de acueducto todavía tienen tipos y reglas iniciales. Faltan catálogos de piezas específicas, depósitos de repuestos, brigadas por turno y tiempos de reparación diferenciados.
 - Faltan respaldo doméstico, integración del almacenamiento con los modos manual/rotativo, depósitos intermedios, rutas de retorno y planificación automática de cisternas.
 - El panel visual de administración de redes y logística sigue pendiente; la configuración actual se realiza mediante APIs protegidas.
