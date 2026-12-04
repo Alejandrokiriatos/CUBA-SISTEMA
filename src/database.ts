@@ -1506,3 +1506,29 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_water_sector_equipment_location
     ON locality_water_sector_equipment(province_id, locality_id, neighborhood);
 `);
+
+ 
+// Directed physical pipe segments connect plants, tanks, pumps and neighborhoods.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS locality_water_pipe_segments (
+    id TEXT PRIMARY KEY,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    segment_name TEXT NOT NULL,
+    from_node TEXT NOT NULL,
+    to_node TEXT NOT NULL,
+    capacity_m3_hour REAL NOT NULL DEFAULT 0 CHECK (capacity_m3_hour >= 0),
+    condition_percent REAL NOT NULL DEFAULT 100 CHECK (condition_percent BETWEEN 0 AND 100),
+    leakage_percent REAL NOT NULL DEFAULT 0 CHECK (leakage_percent BETWEEN 0 AND 100),
+    valve_open INTEGER NOT NULL DEFAULT 1 CHECK (valve_open IN (0,1)),
+    active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0,1)),
+    updated_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE (province_id, locality_id, segment_name),
+    CHECK (from_node <> to_node)
+  );
+  CREATE INDEX IF NOT EXISTS idx_water_pipe_segments_route
+    ON locality_water_pipe_segments(province_id, locality_id, from_node, active);
+  CREATE INDEX IF NOT EXISTS idx_water_pipe_segments_destination
+    ON locality_water_pipe_segments(province_id, locality_id, to_node);
+`);
