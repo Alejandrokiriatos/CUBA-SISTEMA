@@ -110,6 +110,19 @@ Pruebas escritas en `tests/water-network-allocation.test.ts` para troncal compar
 **Integración completada:** `getWaterSectorSnapshot` y `GET /api/admin/water/sector-equipment` leen la liquidación común de `locality_water_distribution_settlements`. `settleConfiguredWaterNetworks` actualiza la red cada 30 segundos aunque no haya jugadores conectados. La transacción SQLite inmediata liquida todos los equipos de la localidad, consume cada troncal una sola vez y guarda el resultado completo para las consultas posteriores. Las pruebas nuevas están escritas, pero todavía no se han ejecutado.
 
 
+## Balance único del acueducto y los barrios equipados
+
+El depósito principal ahora es la fuente común de la distribución secundaria, en lugar de volver a entregar a los barrios la producción diaria completa:
+
+- El servidor suma la demanda diaria configurada en equipos secundarios y la trata como parte de la demanda total de la localidad. Si esa suma supera la demanda agregada de la localidad, prevalece la suma de los sectores.
+- El acueducto principal liquida primero solo la demanda no sectorizada; la demanda de cada barrio equipado queda reservada para su propia estación secundaria.
+- Después de cubrir la demanda no sectorizada, la red multipunto dispone del volumen restante del depósito principal más el excedente de producción que desbordaría su capacidad.
+- Se utiliza primero ese excedente y después se descuenta del depósito principal el agua que realmente entró en las tuberías hacia los barrios. Las pérdidas en las tuberías también consumen agua del presupuesto.
+- Al terminar la liquidación se persiste el depósito principal restante; un intervalo posterior empieza desde ese volumen y no vuelve a contar el agua anterior.
+- La tabla de liquidaciones guarda demanda, entrega y demanda no cubierta de la localidad para consultar la cobertura agregada del intervalo.
+
+La regla presupone que la demanda de cada equipo secundario representa una parte de la demanda local agregada. Para localidades sin sectores equipados, el modelo principal conserva su demanda completa. Los pozos/fuentes locales configurados en cada estación secundaria siguen siendo fuentes adicionales independientes.
+
 ## Liquidación multipunto persistente
 
 - Tabla `locality_water_distribution_settlements`: guarda el último intervalo liquidado, volumen de fuente disponible/usado, volumen entregado, pérdidas y resultado por barrio.
@@ -120,4 +133,4 @@ Pruebas escritas en `tests/water-network-allocation.test.ts` para troncal compar
 - Si todavía no hay tramos físicos configurados, se usa una conexión directa virtual por barrio, conservando un único presupuesto de fuente compartido.
 - Después de recibir agua de la red principal, cada sector aplica su reserva, bombeo local, respaldo eléctrico, válvula, demanda y fuga secundaria.
 
-**Límite de conservación pendiente:** el presupuesto común evita duplicaciones entre los sectores que tienen equipo secundario y entre las ramas de sus tuberías. El depósito/demanda agregados de `locality_water_infrastructure` siguen siendo una capa separada; falta integrarlos en un único balance con viviendas y sectores sin equipo secundario para que toda el agua de la localidad salga de un solo depósito lógico.
+**Límite restante:** el balance conserva el volumen común entre acueducto principal y equipos secundarios. La lectura de contadores domésticos sigue siendo un libro de consumo asignado y no descuenta todavía cada aparato del depósito en tiempo real; tampoco hay balance por ramal interno de cada edificio.
