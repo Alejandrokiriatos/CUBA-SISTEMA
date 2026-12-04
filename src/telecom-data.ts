@@ -68,7 +68,9 @@ export function parseProvinceTelecomPage(html: string): ProvinceTelecomObservati
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/\s+/g, " ")
     .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "");
+    .replace(/\p{Diacritic}/gu, "")
+    // The source separates columns with middle dots; normalize them to spaces.
+    .replace(/[·•]/g, " ");
   const lower = plain.toLowerCase();
   const sectionStart = lower.indexOf("province ranking");
   if (sectionStart < 0) return [];
