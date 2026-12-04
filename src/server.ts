@@ -3864,7 +3864,7 @@ function getMobileLocalityQuality(provinceId: string, localityId: string) {
     SELECT c.neighborhood FROM locality_mobile_network_site_coverage c
     JOIN locality_mobile_network_sites s ON s.id = c.site_id
     WHERE s.province_id = ? AND s.locality_id = ?
-    ORDER BY neighborhood COLLATE NOCASE`)
+    ORDER BY 1 COLLATE NOCASE`)
     .all(provinceId, localityId, provinceId, localityId) as { neighborhood: string }[];
   if (!neighborhoods.length) {
     const count = (db.prepare(`SELECT COUNT(*) AS count FROM locality_mobile_network_sites
@@ -11038,6 +11038,8 @@ app.post<{ Body: {
   const batteryChargeKw = b.batteryChargeKw ?? 0;
   const numeric = [capacityMbps, subscriberCapacity, powerConsumptionKw, batteryCapacityKwh, batteryChargeKw];
   if (numeric.some(value => !Number.isFinite(value) || Number(value) < 0)
+    || Number(capacityMbps) <= 0 || Number(subscriberCapacity) <= 0
+    || Number(powerConsumptionKw) <= 0
     || Number(capacityMbps) > 100_000 || Number(subscriberCapacity) > 10_000_000
     || !Number.isSafeInteger(subscriberCapacity)
     || Number(powerConsumptionKw) > 100_000 || Number(batteryCapacityKwh) > 1_000_000
@@ -11047,6 +11049,7 @@ app.post<{ Body: {
         || Number(b.initialBatteryKwh) > Number(batteryCapacityKwh))))
     return reply.code(400).send({ error: "La capacidad, consumo o batería de la antena no son válidos." });
 
+  settleLocalityMobileNetworkSites(provinceId, localityId);
   const existingByName = db.prepare(`SELECT id, battery_remaining_kwh, active
     FROM locality_mobile_network_sites
     WHERE province_id = ? AND locality_id = ? AND site_name = ? COLLATE NOCASE`)
