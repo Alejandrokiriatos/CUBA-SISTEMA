@@ -8353,7 +8353,12 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
     );
     const driver = transportStaffing.npcRoster.find((npc) =>
       /conductor|chofer|camion/i.test(npc.jobTitle)
-    ) ?? transportStaffing.npcRoster[0];
+      && !db.prepare("SELECT 1 FROM locality_market_supply_deliveries WHERE transport_staff_id = ? AND status IN ('in_transit','arrived')").get(npc.id)
+      && !db.prepare("SELECT 1 FROM public_enterprise_supply_deliveries WHERE transport_staff_id = ? AND status IN ('in_transit','arrived')").get(npc.id)
+    ) ?? transportStaffing.npcRoster.find((npc) =>
+      !db.prepare("SELECT 1 FROM locality_market_supply_deliveries WHERE transport_staff_id = ? AND status IN ('in_transit','arrived')").get(npc.id)
+      && !db.prepare("SELECT 1 FROM public_enterprise_supply_deliveries WHERE transport_staff_id = ? AND status IN ('in_transit','arrived')").get(npc.id)
+    );
     if (!driver) continue;
     const transportOperation = getPublicEnterpriseOperation(
       "transporte-provincial", warehouse.province_id, warehouse.locality_id
