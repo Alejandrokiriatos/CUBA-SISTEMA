@@ -84,3 +84,39 @@ test("invalid wholesale stock and reserve settings are rejected", () => {
   assert.equal(calculateMarketWarehouseDispatch({ ...input, warehouseStock: -1 }), null);
   assert.equal(calculateMarketWarehouseDispatch({ ...input, reserveRatio: 1 }), null);
 });
+
+test("a full shelf never requests another wholesale delivery", () => {
+  const plan = calculateMarketWarehouseDispatch({
+    shelfStock: 40, productStartingStock: 20, shelfCapacityRatio: 2,
+    targetStockRatio: 1.5, reorderRatio: 0.5, warehouseStock: 100,
+    warehouseCapacity: 100, reserveRatio: 0.2
+  });
+  assert.equal(plan?.requiredUnits, 0);
+  assert.equal(plan?.deliveryUnits, 0);
+  assert.equal(plan?.shouldDispatch, false);
+});
+
+test("an empty warehouse cannot dispatch goods even when the shelf is empty", () => {
+  const plan = calculateMarketWarehouseDispatch({
+    shelfStock: 0, productStartingStock: 20, shelfCapacityRatio: 2,
+    targetStockRatio: 1.5, reorderRatio: 0.5, warehouseStock: 0,
+    warehouseCapacity: 100, reserveRatio: 0.2
+  });
+  assert.equal(plan?.availableUnits, 0);
+  assert.equal(plan?.deliveryUnits, 0);
+  assert.equal(plan?.shortageUnits, 30);
+  assert.equal(plan?.shouldDispatch, false);
+});
+
+test("route delay and fuel estimates remain bounded for worst-case conditions", () => {
+  const profile = calculatePublicSupplyTravelProfile({
+    baseTravelSeconds: 604800,
+    originOperatingPercent: 0,
+    destinationOperatingPercent: 0,
+    vehicleConditionPercent: 0
+  });
+  assert.equal(profile.durationSeconds, 604800);
+  assert.equal(profile.routeOperatingPercent, 0);
+  assert.equal(profile.vehicleConditionPercent, 0);
+  assert.equal(profile.vehicleFuelCostPercent, 35);
+});
