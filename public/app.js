@@ -3969,6 +3969,7 @@ function renderBusinesses() {
   renderBusinessContacts();
   renderBusinessMembers(activeBusiness);
   loadBusinessPayroll();
+  loadBusinessOperatingCosts();
   renderBusinessLedger(activeBusiness);
   renderBusinessStock(activeBusiness);
   renderBusinessPos(activeBusiness);
@@ -4511,6 +4512,48 @@ async function loadBusinessProduction() {
   }
 }
 
+let pendingBusinessOperatingCostKey = null;
+async function loadBusinessOperatingCosts() {
+  const business = businessState?.businesses?.find((item) => item.status === "active");
+  const panel = $("#business-operating-cost-tool");
+  if (!business || !business.permissions?.manageFunds) {
+    panel.classList.add("hidden");
+    return;
+  }
+  panel.classList.remove("hidden");
+  try {
+    const data = await api("/api/businesses/" + encodeURIComponent(business.id) + "/operating-costs");
+    $("#business-operating-cost-amount").value = (data.dailyCostCents / 100).toFixed(2);
+    $("#business-operating-cost-next").textContent = data.dailyCostCents > 0 && data.nextChargeAt
+      ? "Próximo cobro: " + new Date(data.nextChargeAt).toLocaleString("es-ES")
+      : "Cobro automático desactivado.";
+    const list = $("#business-operating-cost-list");
+    list.replaceChildren();
+    if (!data.events?.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "Todavía no hay cargos operativos.";
+      list.append(empty);
+      return;
+    }
+    for (const event of data.events) {
+      const row = document.createElement("article");
+      row.className = "business-stock-row";
+      const copy = document.createElement("span");
+      copy.className = "business-stock-copy";
+      const title = document.createElement("strong");
+      title.textContent = (event.status === "paid" ? "Costo pagado · " : "Pendiente por falta de fondos · ") + formatCUP(event.amountCents);
+      const detail = document.createElement("small");
+      detail.textContent = "Vencimiento " + new Date(event.dueAt).toLocaleString("es-ES");
+      copy.append(title, detail);
+      row.append(copy);
+      list.append(row);
+    }
+  } catch (error) {
+    $("#business-operating-cost-feedback").textContent = error.message || "No se pudieron consultar los costos.";
+  }
+}
+
 let pendingBusinessPayrollKey = null;
 async function loadBusinessPayroll() {
   const business = businessState?.businesses?.find((item) => item.status === "active");
@@ -4685,6 +4728,37 @@ $("#business-expense-form").addEventListener("submit", async (event) => {
     $("#business-expense-feedback").style.color = "var(--danger)";
     $("#business-expense-feedback").textContent = error.message || "No se pudo registrar el gasto.";
     if (!(error instanceof TypeError)) pendingBusinessExpenseKey = null;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#business-operating-cost-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.permissions?.manageFunds);
+  if (!business) return;
+  const amount = Number($("#business-operating-cost-amount").value);
+  const dailyCostCents = Math.round(amount * 100);
+  if (!Number.isFinite(amount) || dailyCostCents < 0) {
+    $("#business-operating-cost-feedback").textContent = "Introduce un importe válido.";
+    return;
+  }
+  const button = $("#business-operating-cost-submit");
+  button.disabled = true;
+  $("#business-operating-cost-feedback").textContent = "Guardando costos...";
+  try {
+    await api("/api/businesses/" + encodeURIComponent(business.id) + "/operating-costs", {
+      method: "POST",
+      body: JSON.stringify({ dailyCostCents })
+    });
+    $("#business-operating-cost-feedback").style.color = "var(--mint)";
+    $("#business-operating-cost-feedback").textContent = dailyCostCents > 0
+      ? "Costo diario configurado. El primer cobro será dentro de 24 horas."
+      : "Cobro automático desactivado.";
+    await loadBusinessOperatingCosts();
+  } catch (error) {
+    $("#business-operating-cost-feedback").style.color = "var(--danger)";
+    $("#business-operating-cost-feedback").textContent = error.message || "No se pudo guardar el costo.";
   } finally {
     button.disabled = false;
   }
