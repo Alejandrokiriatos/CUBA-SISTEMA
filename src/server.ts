@@ -7613,6 +7613,12 @@ app.get("/api/jobs/tasks", async (request, reply) => {
                 : shiftElapsedSeconds < 60
                   ? "Completa al menos un minuto de turno para aportar."
                   : "Puedes aportar un punto de trabajo.";
+      const brigadeStock = incident.maintenance_order_id && incident.maintenance_company_id
+        ? getPublicEnterpriseStockState(incident.maintenance_company_id, character.province_id, character.locality_id)
+        : null;
+      const brigadeHasMaterials = Boolean(brigadeStock
+        && brigadeStock.fuel.quantityUnits >= (incident.fuel_units_per_work ?? 0)
+        && brigadeStock.spareParts.quantityUnits >= (incident.spare_parts_units_per_work ?? 0));
       return {
         id: incident.id,
         serviceType: incident.service_type,
@@ -7630,9 +7636,11 @@ app.get("/api/jobs/tasks", async (request, reply) => {
           && Date.now() - Date.parse(incident.last_npc_work_at) <= 90_000),
         brigadeMessage: !incident.maintenance_order_id
           ? "La brigada está preparando la orden."
-          : incident.last_npc_work_at && Date.now() - Date.parse(incident.last_npc_work_at) <= 90_000
-            ? "Brigada trabajando · reparación en curso."
-            : "Brigada asignada · esperando su siguiente avance.",
+          : !brigadeHasMaterials
+            ? "La brigada está detenida: faltan combustible o repuestos."
+            : incident.last_npc_work_at && Date.now() - Date.parse(incident.last_npc_work_at) <= 90_000
+              ? "Brigada trabajando · reparación en curso."
+              : "Brigada asignada · esperando su siguiente avance.",
         canContribute,
         reason
       };
