@@ -30,6 +30,7 @@ import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
 import { MARKET_PRODUCTS, findMarketProduct } from "./market-data.js";
 import { registerFleetRoutes } from "./fleet.js";
 import { calculateMessageSendDelayMs, calculateTelecomQualityScore, parseProvinceTelecomPage, TELECOM_OBSERVATION_SOURCE } from "./telecom-data.js";
+import { calculateMobileNeighborhoodQuality, settleMobileCellSitePower } from "./mobile-network-simulation.js";
 import {
   calculatePublicEnterpriseOperation,
   calculatePublicEnterpriseStaffing,
@@ -3709,11 +3710,211 @@ function getProvinceTelecomObservation(provinceId: string): ProvinceTelecomObser
     .get(provinceId) as ProvinceTelecomObservationRow | undefined) ?? null;
 }
 
-function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
+type MobileSiteRow = {
+  id: string; province_id: string; locality_id: string; site_name: string;
+  capacity_mbps: number; subscriber_capacity: number; power_consumption_kw: number;
+  battery_capacity_kwh: number; battery_remaining_kwh: number; battery_charge_kw: number;
+  active: number; last_settled_at: string; updated_at: string; notes: string;
+};
+
+function settleLocalityMobileNetworkSites(provinceId: string, localityId: string) {
+  return db.transaction(() => {
+    const rows = db.prepare(`SELECT * FROM locality_mobile_network_sites
+      WHERE province_id = ? AND locality_id = ? ORDER BY site_name COLLATE NOCASE`)
+      .all(provinceId, localityId) as MobileSiteRow[];
+    if (!rows.length) return new Map<string, ReturnType<typeof settleMobileCellSitePower>>();
+
+    const timestamp = now();
+    const timestampMs = Date.parse(timestamp);
+    const electricityAvailable = Boolean(getLocalityInfrastructure(provinceId, localityId).electricity_available);
+    const update = db.prepare(`UPDATE locality_mobile_network_sites
+      SET battery_remaining_kwh = ?, last_settled_at = ?, updated_at = ?
+      WHERE id = ?`);
+    const states = new Map<string, ReturnType<typeof settleMobileCellSitePower>>();
+    for (const row of rows) {
+      const lastMs = Date.parse(row.last_settled_at);
+      const elapsedHours = Number.isFinite(lastMs)
+        ? Math.min(168, Math.max(0, (timestampMs - lastMs) / 3_600_000))
+        : 0;
+      const due = elapsedHours >= 30 / 3_600;
+      const state = settleMobileCellSitePower({
+        active: Boolean(row.active),
+        electricityAvailable,
+        capacityMbps: row.capacity_mbps,
+        subscriberCapacity: row.subscriber_capacity,
+        powerConsumptionKw: row.power_consumption_kw,
+        batteryCapacityKwh: row.battery_capacity_kwh,
+        batteryRemainingKwh: row.battery_remaining_kwh,
+        batteryChargeKw: row.battery_charge_kw,
+        elapsedHours: due ? elapsedHours : 0
+      });
+      if (due) update.run(state.batteryRemainingKwh, timestamp, timestamp, row.id);
+      states.set(row.id, state);
+    }
+    return states;
+  }).immediate();
+}
+
+function countNeighborhoodMobileUsers(provinceId: string, localityId: string, neighborhood: string) {
+  const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
+  const result = db.prepare(`SELECT COUNT(DISTINCT p.character_id) AS count
+    FROM player_presence p
+    JOIN housing_residences r ON r.character_id = p.character_id
+    WHERE p.province_id = ? AND p.locality_id = ?
+      AND r.province_id = ? AND r.locality_id = ?
+      AND r.neighborhood = ? COLLATE NOCASE AND p.last_seen >= ?`)
+    .get(provinceId, localityId, provinceId, localityId, neighborhood, cutoff) as { count: number };
+  return result.count;
+}
+
+function getMobileNeighborhoodQuality(
+  provinceId: string,
+  localityId: string,
+  neighborhood: string,
+  siteStates = settleLocalityMobileNetworkSites(provinceId, localityId)
+) {
+  const infrastructure = getLocalityInfrastructure(provinceId, localityId);
+  const observation = getProvinceTelecomObservation(provinceId);
+  const coverageRows = db.prepare(`SELECT c.site_id, c.neighborhood, c.signal_percent,
+      c.background_users, c.background_traffic_mbps,
+      s.capacity_mbps, s.subscriber_capacity, s.active
+    FROM locality_mobile_network_site_coverage c
+    JOIN locality_mobile_network_sites s ON s.id = c.site_id
+    WHERE s.province_id = ? AND s.locality_id = ?
+      AND c.neighborhood = ? COLLATE NOCASE
+    ORDER BY s.site_name COLLATE NOCASE`)
+    .all(provinceId, localityId, neighborhood) as {
+      site_id: string; neighborhood: string; signal_percent: number;
+      background_users: number; background_traffic_mbps: number;
+      capacity_mbps: number; subscriber_capacity: number; active: number;
+    }[];
+  const configuredSites = (db.prepare(`SELECT COUNT(*) AS count
+    FROM locality_mobile_network_sites WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId) as { count: number }).count;
+  if (configuredSites === 0) return null;
+  const activeUsers = countNeighborhoodMobileUsers(provinceId, localityId, neighborhood);
+  const provincial = observation ?? {
+    download_mbps: 0, upload_mbps: 0, latency_ms: 0, sample_count: 0
+  };
+  const result = calculateMobileNeighborhoodQuality({
+    provincialDownloadMbps: provincial.download_mbps,
+    provincialUploadMbps: provincial.upload_mbps,
+    provincialLatencyMs: provincial.latency_ms,
+    provincialQualityScore: observation ? calculateTelecomQualityScore({
+      provinceId, downloadMbps: observation.download_mbps, uploadMbps: observation.upload_mbps,
+      latencyMs: observation.latency_ms, sampleCount: observation.sample_count
+    }) : 0,
+    mobileNetworkAvailable: Boolean(infrastructure.mobile_network_available),
+    activeUsers,
+    coverages: coverageRows.map(row => ({
+      signalPercent: row.signal_percent,
+      backgroundUsers: row.background_users,
+      backgroundTrafficMbps: row.background_traffic_mbps
+    })),
+    sites: coverageRows.map(row => {
+      const state = siteStates.get(row.site_id);
+      return {
+        active: Boolean(row.active) && Boolean(state?.active),
+        capacityMbps: row.capacity_mbps,
+        subscriberCapacity: row.subscriber_capacity,
+        signalPercent: row.signal_percent
+      };
+    })
+  });
+  return {
+    ...result,
+    available: Boolean(infrastructure.mobile_network_available) && result.coveragePercent > 0
+      && result.activeSites > 0,
+    neighborhood
+  };
+}
+
+function getMobileLocalityQuality(provinceId: string, localityId: string) {
+  const siteStates = settleLocalityMobileNetworkSites(provinceId, localityId);
+  const neighborhoods = db.prepare(`SELECT DISTINCT neighborhood
+    FROM locality_mobile_network_site_coverage c
+    JOIN locality_mobile_network_sites s ON s.id = c.site_id
+    WHERE s.province_id = ? AND s.locality_id = ?
+    ORDER BY neighborhood COLLATE NOCASE`)
+    .all(provinceId, localityId) as { neighborhood: string }[];
+  if (!neighborhoods.length) {
+    const count = (db.prepare(`SELECT COUNT(*) AS count FROM locality_mobile_network_sites
+      WHERE province_id = ? AND locality_id = ?`)
+      .get(provinceId, localityId) as { count: number }).count;
+    return count ? getMobileNeighborhoodQuality(provinceId, localityId, "", siteStates) : null;
+  }
+  const results = neighborhoods.map(item =>
+    getMobileNeighborhoodQuality(provinceId, localityId, item.neighborhood, siteStates)
+  ).filter((item): item is NonNullable<typeof item> => item !== null);
+  if (!results.length) return null;
+  const totalWeight = results.reduce((sum, item) => sum + Math.max(1, item.connectedUsers), 0);
+  const weighted = (key: "coveragePercent" | "congestionPercent" | "effectiveDownloadMbps"
+    | "effectiveUploadMbps" | "effectiveLatencyMs" | "qualityScore") =>
+    Math.round(results.reduce((sum, item) => sum + item[key] * Math.max(1, item.connectedUsers), 0) / totalWeight * 100) / 100;
+  return {
+    available: results.some(item => item.available),
+    status: results.every(item => !item.available) ? "Sin cobertura"
+      : results.some(item => item.status === "Saturada") ? "Saturada"
+        : results.some(item => item.status === "Limitada") ? "Limitada" : "Disponible",
+    coveragePercent: weighted("coveragePercent"),
+    congestionPercent: weighted("congestionPercent"),
+    effectiveDownloadMbps: weighted("effectiveDownloadMbps"),
+    effectiveUploadMbps: weighted("effectiveUploadMbps"),
+    effectiveLatencyMs: weighted("effectiveLatencyMs"),
+    qualityScore: weighted("qualityScore"),
+    activeSites: siteStates ? [...siteStates.values()].filter(state => state.active).length : 0,
+    configuredSites: (db.prepare(`SELECT COUNT(*) AS count FROM locality_mobile_network_sites
+      WHERE province_id = ? AND locality_id = ?`)
+      .get(provinceId, localityId) as { count: number }).count,
+    connectedUsers: results.reduce((sum,item)=>sum+item.connectedUsers,0),
+    capacityMbps: results.reduce((sum,item)=>sum+item.capacityMbps,0),
+    demandMbps: results.reduce((sum,item)=>sum+item.demandMbps,0),
+    qualityFactor: results.reduce((sum,item)=>sum+item.qualityFactor,0)/results.length
+  };
+}
+
+function applyMobileNetworkOverlay(
+  provinceId: string,
+  localityId: string,
+  neighborhood: string | undefined,
+  base: Record<string, any>
+) {
+  const configured = (db.prepare(`SELECT COUNT(*) AS count FROM locality_mobile_network_sites
+    WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId) as { count: number }).count > 0;
+  if (!configured) return base;
+  const cellular = neighborhood
+    ? getMobileNeighborhoodQuality(provinceId, localityId, neighborhood)
+    : getMobileLocalityQuality(provinceId, localityId);
+  if (!cellular) return { ...base, cellularNetworkConfigured: true, coveragePercent: 0,
+    congestionPercent: 100, activeSites: 0, configuredSites: configured ? 1 : 0,
+    available: false, status: "Sin cobertura", qualityScore: 0,
+    downloadMbps: 0, uploadMbps: 0 };
+  return {
+    ...base,
+    available: Boolean(base.available) && Boolean(cellular.available),
+    status: !cellular.available ? "Sin cobertura" : cellular.status,
+    qualityScore: cellular.qualityScore,
+    downloadMbps: cellular.effectiveDownloadMbps,
+    uploadMbps: cellular.effectiveUploadMbps,
+    latencyMs: cellular.effectiveLatencyMs,
+    cellularNetworkConfigured: true,
+    localNetworkFactor: cellular.qualityFactor,
+    coveragePercent: cellular.coveragePercent,
+    congestionPercent: cellular.congestionPercent,
+    activeSites: cellular.activeSites,
+    configuredSites: cellular.configuredSites,
+    connectedUsers: cellular.connectedUsers,
+    capacityMbps: cellular.capacityMbps,
+    demandMbps: cellular.demandMbps
+  };
+}
+
+function getTelecomQualitySnapshot(provinceId: string, localityId: string, neighborhood?: string) {
   const observation = getProvinceTelecomObservation(provinceId);
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   if (!observation) {
-    return {
+    const base = {
       available: Boolean(infrastructure.mobile_network_available),
       status: infrastructure.mobile_network_available ? "Sin mediciones" : "Sin conexión",
       qualityScore: null,
@@ -3728,6 +3929,7 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
       measurementTimeNote: TELECOM_OBSERVATION_SOURCE.timestampNote,
       importedAt: null
     };
+    return applyMobileNetworkOverlay(provinceId, localityId, neighborhood, base);
   }
 
   const measuredScore = calculateTelecomQualityScore({
@@ -3749,7 +3951,6 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
     waterPressurePercent: water.configured ? water.waterPressurePercent : null,
     resources: getPublicEnterpriseResourceState("telecomunicaciones", provinceId, localityId)
   });
-  // A weakened public telecom operator adds congestion on top of measured provincial speed.
   const telecomEfficiencyFactor = telecomOperation
     ? 0.8 + telecomOperation.operatingPercent / 500
     : 1;
@@ -3760,11 +3961,8 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
         : qualityScore < 55 ? "Lenta"
           : qualityScore < 75 ? "Regular"
             : "Estable";
-
-  return {
-    available,
-    status,
-    qualityScore,
+  const base = {
+    available, status, qualityScore,
     downloadMbps: observation.download_mbps,
     uploadMbps: observation.upload_mbps,
     latencyMs: observation.latency_ms,
@@ -3776,6 +3974,7 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string) {
     measurementTimeNote: observation.measurement_time_note,
     importedAt: observation.imported_at
   };
+  return applyMobileNetworkOverlay(provinceId, localityId, neighborhood, base);
 }
 
 function getPublicServiceRepairWorkRequirement(
