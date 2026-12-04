@@ -528,3 +528,13 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Al finalizar la orden de acueducto se envía aviso de restablecimiento a la misma zona afectada.
 - Los avisos son persistentes y aparecen en la API de notificaciones existente.
 - Pendiente de validación: ejecutar typecheck, pruebas SQLite y pruebas de integración con rutas alternativas y residentes reales. No se ejecutó GitHub Actions.
+
+
+### Nómina de negocios privados — primera versión
+- El propietario puede liquidar salarios a empleados activos (encargados, cajeros y trabajadores) desde la caja empresarial.
+- El pago se transfiere directamente a la cuenta bancaria del empleado; no exige que el destinatario esté conectado.
+- Cada movimiento conserva empleado, importe, período AAAA-MM, concepto, fecha y clave de idempotencia.
+- El débito empresarial y el abono bancario se ejecutan en una sola transacción SQLite: si falla una parte, se revierte todo.
+- El empleado consulta sus propios pagos; el propietario consulta el historial completo del negocio.
+- La interfaz de Empresas incorpora formulario de nómina e historial de pagos.
+- Limitación explícita: el propietario liquida manualmente cada pago; aún no existen contratos salariales ni calendario automático.
