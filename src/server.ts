@@ -6923,15 +6923,19 @@ app.get("/api/jobs/tasks", async (request, reply) => {
     const matchingJob = Boolean(employment && shift
       && employment.company_id === order.company_id && employment.job_id === order.job_id
       && shift.company_id === order.company_id && shift.job_id === order.job_id);
+    const stock = getPublicEnterpriseStockState(order.company_id, character.province_id, character.locality_id);
+    const hasRepairMaterials = stock.fuel.quantityUnits >= order.fuel_units_per_work
+      && stock.spareParts.quantityUnits >= order.spare_parts_units_per_work;
     const canContribute = matchingJob && !usedByIncident && !usedByOrder
-      && shiftElapsedSeconds >= 60 && travel.status !== "in_transit";
+      && shiftElapsedSeconds >= 60 && travel.status !== "in_transit" && hasRepairMaterials;
     const reason = travel.status === "in_transit" ? "No puedes trabajar mientras viajas."
       : !employment ? "Necesitas un empleo activo."
         : !shift ? "Comienza un turno para aportar trabajo."
           : !matchingJob ? "Tu puesto no corresponde a esta orden."
             : usedByIncident || usedByOrder ? "Ya utilizaste este turno para otra aportación."
               : shiftElapsedSeconds < 60 ? "Completa al menos un minuto de turno."
-                : "Puedes aportar trabajo de mantenimiento.";
+                : !hasRepairMaterials ? "La empresa no tiene suficiente combustible o repuestos."
+                  : "Puedes aportar trabajo de mantenimiento.";
     return {
       id: order.id, companyId: order.company_id, jobId: order.job_id,
       title: order.title, description: order.description, priority: order.priority,
@@ -6939,6 +6943,9 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       progressPercent: Math.min(100, Math.round(order.completed_work / order.required_work * 100)),
       fuelUnitsPerWork: order.fuel_units_per_work,
       sparePartsUnitsPerWork: order.spare_parts_units_per_work,
+      availableFuelUnits: stock.fuel.quantityUnits,
+      availableSparePartsUnits: stock.spareParts.quantityUnits,
+      hasRepairMaterials,
       generatorUnitId: order.generator_unit_id,
       powerGenerationIncidentId: order.power_generation_incident_id,
       waterIncidentId: order.water_incident_id,
