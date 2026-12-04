@@ -8,6 +8,15 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 ## Trabajo implementado
 
+### Costes operativos estatales — valoración y obligaciones pendientes
+- Se añadió un catálogo explícito de coste unitario por empresa y recurso (combustible/repuestos), configurable por administración en céntimos. No se inventan precios predeterminados.
+- Cada consumo físico nuevo de combustible o repuestos crea, si existe un precio configurado, una obligación pendiente vinculada al movimiento de inventario original. La clave única evita duplicar el coste al repetir una operación.
+- Se añadieron consultas administrativas de obligaciones y un flujo de pago que descuenta el saldo de la cuenta estatal y registra el gasto contable en una transacción atómica.
+- Si no hay precio configurado, el inventario sigue consumiéndose y queda en su libro físico, pero no se inventa una valoración monetaria. Las transferencias de inventario entre almacenes no se cobran como consumo final.
+- Las obligaciones pendientes no se descuentan del saldo hasta pagarse; el pago exige fondos suficientes. La tarifa configurada se copia a cada obligación, por lo que cambiar el precio futuro no reescribe costes históricos.
+
+**Pendiente:** ejecutar typecheck y pruebas en entorno local, conectar ingresos reales por servicios/ventas y añadir una interfaz administrativa para configurar precios y pagar obligaciones.
+
 ### Multijugador y presencia — base inicial
 - Nuevo endpoint autenticado `GET /api/world/nearby` para consultar ciudadanos conectados en la misma provincia y localidad.
 - La consulta usa una ventana de presencia reciente de 45 segundos, excluye al propio personaje y devuelve solo identificador de personaje, nombre visible y última señal.
