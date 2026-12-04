@@ -7826,6 +7826,241 @@ type MarketStockRow = {
   updated_at: string;
 };
 
+
+const MARKET_WAREHOUSE_COMPANY_ID = "comercio-abastecimiento";
+const MARKET_SHOP_REORDER_RATIO = 0.25;
+const MARKET_SHOP_TARGET_RATIO = 1;
+const MARKET_SHOP_CAPACITY_RATIO = 2;
+const MARKET_WAREHOUSE_CAPACITY_RATIO = 10;
+const MARKET_WAREHOUSE_OPENING_RATIO = 5;
+const MARKET_WAREHOUSE_RESERVE_RATIO = 0.3;
+
+type MarketWarehouseStockRow = {
+  company_id: string; province_id: string; locality_id: string; item_id: string;
+  quantity_units: number; capacity_units: number; updated_at: string;
+};
+
+type MarketSupplyDeliveryRow = {
+  id: string; item_id: string; shop_id: string; quantity_units: number;
+  origin_province_id: string; origin_locality_id: string;
+  destination_province_id: string; destination_locality_id: string;
+  status: string; arrival_at: string;
+};
+
+function ensureMarketWarehouseStockRow(
+  provinceId: string, localityId: string, productId: string
+): MarketWarehouseStockRow {
+  const product = findMarketProduct(productId);
+  if (!product) throw new Error("MARKET_PRODUCT_NOT_FOUND");
+  const capacity = Math.max(product.startingStock, Math.floor(product.startingStock * MARKET_WAREHOUSE_CAPACITY_RATIO));
+  const openingQuantity = Math.min(capacity,
+    Math.max(1, Math.floor(product.startingStock * MARKET_WAREHOUSE_OPENING_RATIO)));
+  const timestamp = now();
+  const inserted = db.prepare("INSERT OR IGNORE INTO public_enterprise_goods_stock (company_id, province_id, locality_id, item_id, quantity_units, capacity_units, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(MARKET_WAREHOUSE_COMPANY_ID, provinceId, localityId, productId,
+      openingQuantity, capacity, timestamp);
+  if (inserted.changes === 1) {
+    db.prepare("INSERT OR IGNORE INTO public_enterprise_goods_movements (id, idempotency_key, company_id, province_id, locality_id, item_id, movement_type, quantity_delta, quantity_after, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, 'opening_balance', ?, ?, ?, ?)")
+      .run(randomUUID(), "market-warehouse-opening:" + provinceId + ":" + localityId + ":" + productId,
+        MARKET_WAREHOUSE_COMPANY_ID, provinceId, localityId, productId, openingQuantity,
+        openingQuantity, "Saldo inicial simulado del almacén estatal de comercio.", timestamp);
+  }
+  const row = db.prepare("SELECT company_id, province_id, locality_id, item_id, quantity_units, capacity_units, updated_at FROM public_enterprise_goods_stock WHERE company_id = ? AND province_id = ? AND locality_id = ? AND item_id = ?")
+    .get(MARKET_WAREHOUSE_COMPANY_ID, provinceId, localityId, productId) as MarketWarehouseStockRow | undefined;
+  if (!row) throw new Error("No se pudo consultar el almacén estatal de mercancías.");
+  return row;
+}
+
+function changeMarketWarehouseStock(
+  provinceId: string, localityId: string, productId: string, quantityDelta: number,
+  movementType: "admin_restock" | "delivery_out", reason: string, idempotencyKey: string,
+  referenceId: string | null = null
+) {
+  const previous = db.prepare("SELECT quantity_after FROM public_enterprise_goods_movements WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { quantity_after: number } | undefined;
+  if (previous) return { replayed: true, quantityUnits: previous.quantity_after };
+  const stock = ensureMarketWarehouseStockRow(provinceId, localityId, productId);
+  const delta = Math.trunc(quantityDelta);
+  const next = stock.quantity_units + delta;
+  if (!Number.isSafeInteger(delta) || delta === 0) throw new Error("INVALID_MARKET_WAREHOUSE_DELTA");
+  if (next < 0) throw new Error("MARKET_WAREHOUSE_INSUFFICIENT");
+  if (next > stock.capacity_units) throw new Error("MARKET_WAREHOUSE_CAPACITY");
+  const timestamp = now();
+  const updated = db.prepare("UPDATE public_enterprise_goods_stock SET quantity_units = ?, updated_at = ? WHERE company_id = ? AND province_id = ? AND locality_id = ? AND item_id = ? AND quantity_units = ?")
+    .run(next, timestamp, MARKET_WAREHOUSE_COMPANY_ID, provinceId, localityId, productId, stock.quantity_units);
+  if (updated.changes !== 1) throw new Error("MARKET_WAREHOUSE_CONFLICT");
+  db.prepare("INSERT INTO public_enterprise_goods_movements (id, idempotency_key, company_id, province_id, locality_id, item_id, movement_type, quantity_delta, quantity_after, reason, reference_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(randomUUID(), idempotencyKey, MARKET_WAREHOUSE_COMPANY_ID,
+      provinceId, localityId, productId, movementType, delta, next,
+      reason.slice(0, 240), referenceId, timestamp);
+  return { replayed: false, quantityUnits: next };
+}
+
+function recordMarketShelfMovement(
+  provinceId: string, localityId: string, shopId: string, productId: string,
+  movementType: "opening_balance" | "sale" | "delivery_in" | "admin_adjustment",
+  quantityDelta: number, quantityAfter: number, idempotencyKey: string,
+  referenceId: string | null, reason: string, timestamp: string
+) {
+  db.prepare("INSERT OR IGNORE INTO locality_market_stock_movements (id, idempotency_key, province_id, locality_id, shop_id, item_id, movement_type, quantity_delta, quantity_after, reference_id, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .run(randomUUID(), idempotencyKey, provinceId, localityId, shopId, productId,
+      movementType, quantityDelta, quantityAfter, referenceId, reason.slice(0, 240), timestamp);
+}
+
+function dispatchMarketSupplyForStock(stock: MarketStockRow) {
+  const product = findMarketProduct(stock.item_id);
+  if (!product) return null;
+  const reorderAt = Math.max(1, Math.floor(product.startingStock * MARKET_SHOP_REORDER_RATIO));
+  if (stock.stock > reorderAt) return null;
+  const active = db.prepare("SELECT 1 FROM locality_market_supply_deliveries WHERE destination_province_id = ? AND destination_locality_id = ? AND shop_id = ? AND item_id = ? AND status IN ('in_transit','arrived')")
+    .get(stock.province_id, stock.locality_id, stock.shop_id, stock.item_id);
+  if (active) return null;
+
+  const warehouseRows = db.prepare("SELECT company_id, province_id, locality_id, item_id, quantity_units, capacity_units, updated_at FROM public_enterprise_goods_stock WHERE company_id = ? AND item_id = ? ORDER BY CASE WHEN province_id = ? AND locality_id = ? THEN 0 WHEN province_id = ? THEN 1 ELSE 2 END, quantity_units DESC")
+    .all(MARKET_WAREHOUSE_COMPANY_ID, stock.item_id,
+      stock.province_id, stock.locality_id, stock.province_id) as MarketWarehouseStockRow[];
+  const targetStock = Math.max(1, Math.floor(product.startingStock * MARKET_SHOP_TARGET_RATIO));
+  const shelfCapacity = Math.max(product.startingStock, Math.floor(product.startingStock * MARKET_SHOP_CAPACITY_RATIO));
+  const required = Math.min(targetStock, shelfCapacity) - stock.stock;
+  if (required < 1) return null;
+
+  for (const warehouse of warehouseRows) {
+    const reserveFloor = Math.ceil(warehouse.capacity_units * MARKET_WAREHOUSE_RESERVE_RATIO);
+    const available = warehouse.quantity_units - reserveFloor;
+    if (available < 1) continue;
+
+    const warehouseStaffing = getPublicEnterpriseStaffingState(
+      MARKET_WAREHOUSE_COMPANY_ID, warehouse.province_id, warehouse.locality_id
+    );
+    const warehouseStaff = warehouseStaffing.npcRoster.find((npc) =>
+      /almacen|inventario|mercanc[ií]a|despach/i.test(npc.jobTitle)
+    ) ?? warehouseStaffing.npcRoster[0];
+    if (!warehouseStaff) continue;
+
+    const transportStaffing = getPublicEnterpriseStaffingState(
+      "transporte-provincial", warehouse.province_id, warehouse.locality_id
+    );
+    const driver = transportStaffing.npcRoster[0];
+    if (!driver) continue;
+    const transportFuelCost = warehouse.province_id === stock.province_id ? 3 : 8;
+    const transportFuel = getPublicEnterpriseStockState(
+      "transporte-provincial", warehouse.province_id, warehouse.locality_id
+    ).fuel.quantityUnits;
+    if (transportFuel < transportFuelCost) continue;
+
+    const deliveryQuantity = Math.min(required, available);
+    if (deliveryQuantity < 1) continue;
+    const deliveryId = randomUUID();
+    const idempotencyKey = "market-supply:" + deliveryId;
+    const departureAt = now();
+    const arrivalAt = new Date(Date.now()
+      + getTravelDurationSeconds(warehouse.province_id, stock.province_id) * 1000).toISOString();
+    try {
+      const result = db.transaction(() => {
+        const alreadyActive = db.prepare("SELECT 1 FROM locality_market_supply_deliveries WHERE destination_province_id = ? AND destination_locality_id = ? AND shop_id = ? AND item_id = ? AND status IN ('in_transit','arrived')")
+          .get(stock.province_id, stock.locality_id, stock.shop_id, stock.item_id);
+        if (alreadyActive) return null;
+
+        const liveShelf = ensureMarketStockRow(stock.province_id, stock.locality_id, stock.item_id);
+        const liveWarehouse = ensureMarketWarehouseStockRow(
+          warehouse.province_id, warehouse.locality_id, stock.item_id
+        );
+        const liveRequired = Math.min(targetStock, shelfCapacity) - liveShelf.stock;
+        const liveSurplus = liveWarehouse.quantity_units
+          - Math.ceil(liveWarehouse.capacity_units * MARKET_WAREHOUSE_RESERVE_RATIO);
+        const quantity = Math.min(liveRequired, liveSurplus);
+        if (quantity < 1) return null;
+
+        db.prepare("INSERT INTO locality_market_supply_deliveries (id, idempotency_key, company_id, item_id, shop_id, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, quantity_units, warehouse_staff_id, transport_staff_id, transport_fuel_units, status, departure_at, arrival_at, created_at, updated_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_transit', ?, ?, ?, ?, ?)")
+          .run(deliveryId, idempotencyKey, MARKET_WAREHOUSE_COMPANY_ID, stock.item_id,
+            stock.shop_id, warehouse.province_id, warehouse.locality_id,
+            stock.province_id, stock.locality_id, quantity,
+            warehouseStaff.id, driver.id, transportFuelCost,
+            departureAt, arrivalAt, departureAt, departureAt,
+            "Reposición automática de tienda desde almacén estatal; mercancía descontada al despacho.");
+        changeMarketWarehouseStock(
+          warehouse.province_id, warehouse.locality_id, stock.item_id, -quantity,
+          "delivery_out", "Salida de mercancía hacia " + stock.shop_id + ".",
+          "market-warehouse-out:" + deliveryId, deliveryId
+        );
+        consumePublicEnterpriseStock(
+          "transporte-provincial", warehouse.province_id, warehouse.locality_id,
+          "fuel", transportFuelCost, "Combustible para reparto de mercancías estatales.",
+          "market-delivery-transport:" + deliveryId, null, deliveryId
+        );
+        return { id: deliveryId, quantityUnits: quantity, arrivalAt };
+      }).immediate();
+      if (result) return result;
+    } catch (error) {
+      if (error instanceof Error && error.message === "PUBLIC_STOCK_INSUFFICIENT"
+        || error instanceof Error && error.message === "MARKET_WAREHOUSE_INSUFFICIENT") continue;
+      app.log.error({ error, itemId: stock.item_id, provinceId: stock.province_id,
+        localityId: stock.locality_id }, "No se pudo despachar mercancía al comercio");
+    }
+  }
+  return null;
+}
+
+function processMarketSupplyArrivals() {
+  const timestamp = now();
+  const ready = db.prepare("SELECT * FROM locality_market_supply_deliveries WHERE status IN ('in_transit','arrived') AND arrival_at <= ? ORDER BY arrival_at, id LIMIT 300")
+    .all(timestamp) as MarketSupplyDeliveryRow[];
+  let delivered = 0;
+  let waitingForShelfSpace = 0;
+  for (const delivery of ready) {
+    const product = findMarketProduct(delivery.item_id);
+    if (!product) continue;
+    try {
+      const result = db.transaction(() => {
+        const current = db.prepare("SELECT status, quantity_units FROM locality_market_supply_deliveries WHERE id = ?")
+          .get(delivery.id) as { status: string; quantity_units: number } | undefined;
+        if (!current || !["in_transit", "arrived"].includes(current.status)) return "skipped";
+        if (current.status === "in_transit") {
+          db.prepare("UPDATE locality_market_supply_deliveries SET status = 'arrived', updated_at = ? WHERE id = ? AND status = 'in_transit'")
+            .run(timestamp, delivery.id);
+        }
+        const shelf = ensureMarketStockRow(
+          delivery.destination_province_id, delivery.destination_locality_id, delivery.item_id
+        );
+        const capacity = Math.max(product.startingStock,
+          Math.floor(product.startingStock * MARKET_SHOP_CAPACITY_RATIO));
+        if (capacity - shelf.stock < current.quantity_units) return "waiting";
+
+        const updated = db.prepare("UPDATE locality_market_stock SET stock = stock + ?, updated_at = ? WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ? AND stock + ? <= ?")
+          .run(current.quantity_units, timestamp, delivery.destination_province_id,
+            delivery.destination_locality_id, delivery.shop_id, delivery.item_id,
+            current.quantity_units, capacity);
+        if (updated.changes !== 1) return "waiting";
+        const nextStock = shelf.stock + current.quantity_units;
+        recordMarketShelfMovement(delivery.destination_province_id,
+          delivery.destination_locality_id, delivery.shop_id, delivery.item_id,
+          "delivery_in", current.quantity_units, nextStock,
+          "market-supply-in:" + delivery.id, delivery.id,
+          "Entrada de mercancía recibida desde almacén estatal.", timestamp);
+        db.prepare("UPDATE locality_market_supply_deliveries SET status = 'delivered', delivered_at = ?, updated_at = ? WHERE id = ? AND status = 'arrived'")
+          .run(timestamp, timestamp, delivery.id);
+        return "delivered";
+      }).immediate();
+      if (result === "delivered") delivered += 1;
+      else if (result === "waiting") waitingForShelfSpace += 1;
+    } catch (error) {
+      app.log.error({ error, deliveryId: delivery.id }, "No se pudo recibir una entrega de mercancías");
+    }
+  }
+  return { delivered, waitingForShelfSpace };
+}
+
+function runMarketSupplyCycle() {
+  const arrivals = processMarketSupplyArrivals();
+  const lowStockRows = db.prepare("SELECT province_id, locality_id, shop_id, item_id, stock, unit_price_cents, updated_at FROM locality_market_stock ORDER BY stock ASC LIMIT 500")
+    .all() as MarketStockRow[];
+  let dispatched = 0;
+  for (const stock of lowStockRows) {
+    if (dispatchMarketSupplyForStock(stock)) dispatched += 1;
+  }
+  return { ...arrivals, dispatched };
+}
+
 function ensureMarketStockRow(provinceId: string, localityId: string, productId: string): MarketStockRow {
   const product = findMarketProduct(productId);
   if (!product) throw new Error("MARKET_PRODUCT_NOT_FOUND");
