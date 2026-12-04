@@ -53,6 +53,7 @@ No compartas ese valor ni lo guardes en el repositorio. Sin esa variable, las ru
 - MiBarrio: red social de amistades sin fotos ni vídeos; permite enviar/aceptar solicitudes solo a contactos guardados y abrir conversaciones en TropiChat.
 - Servicios compartidos de electricidad y red móvil por localidad; los apagones desconectan la carga.
 - Presencia inicial de jugadores por localidad mediante señales periódicas.
+- Consulta de ciudadanos cercanos por localidad: el servidor solo muestra personajes con señal reciente en la misma localidad, excluye al propio jugador, limita resultados y no revela correos ni datos de cuenta.
 - Contactos mutuos y mensajes privados persistentes, con estados enviado/entregado/leído y dependencia de red móvil.
 - Billetera CUP con efectivo, cuenta bancaria y transferencias entre contactos.
 - Cajeros iniciales en las 15 capitales provinciales y Nueva Gerona para depositar o retirar efectivo; operaciones persistentes, con saldo validado y claves de idempotencia.
