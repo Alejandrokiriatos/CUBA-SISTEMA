@@ -56,10 +56,12 @@ export function advanceWaterNetwork(input: WaterNetworkInput): WaterNetworkState
   const volumeAvailableM3 = storedBeforeM3 + producedM3;
   const deliveredM3 = roundVolume(Math.min(demandForIntervalM3, volumeAvailableM3));
   const unmetDemandM3 = roundVolume(Math.max(0, demandForIntervalM3 - deliveredM3));
-  const storedVolumeM3 = roundVolume(Math.min(
-    storageCapacityM3,
-    Math.max(0, volumeAvailableM3 - deliveredM3)
-  ));
+  // During powered operation, the tank remains a capped reserve while the
+  // pump supplies the interval. During a complete outage, stored water is
+  // drawn down to meet demand.
+  const storedVolumeM3 = roundVolume(input.electricityAvailable
+    ? Math.min(storageCapacityM3, volumeAvailableM3)
+    : Math.max(0, storedBeforeM3 - deliveredM3));
 
   const productionCoveragePercent = dailyDemandM3 > 0
     ? Math.min(100, dailyProductionCapacityM3 / dailyDemandM3 * 100)
@@ -72,9 +74,9 @@ export function advanceWaterNetwork(input: WaterNetworkInput): WaterNetworkState
     : 0;
   const waterPressurePercent = Math.round(Math.min(
     100,
-    productionCoveragePercent * 0.7 + storagePercent * 0.3
+    productionCoveragePercent * 0.7 + (supplyCoveragePercent >= 90 ? storagePercent * 0.3 : 0)
   ));
-  const waterAvailable = dailyProductionCapacityM3 > 0 || storedVolumeM3 > 0 || deliveredM3 > 0;
+  const waterAvailable = dailyProductionCapacityM3 > 0 || storedVolumeM3 > 0;
   const status = !waterAvailable ? "outage"
     : waterPressurePercent >= 65 && supplyCoveragePercent >= 90 ? "stable"
       : waterPressurePercent >= 25 ? "low_pressure"
