@@ -2931,6 +2931,60 @@ function notifyWaterIncidentCharacters(
   return recipients.length;
 }
 
+
+function notifyMobileNetworkSiteIncidentCharacters(
+  incidentId: string,
+  state: "outage" | "restored",
+  reason: string,
+  createdAt: string
+) {
+  const incident = db.prepare(`SELECT province_id, locality_id, affected_neighborhoods_json
+    FROM locality_mobile_network_site_incidents WHERE id = ?`)
+    .get(incidentId) as {
+      province_id: string; locality_id: string; affected_neighborhoods_json: string;
+    } | undefined;
+  if (!incident) return 0;
+  let neighborhoods: string[] = [];
+  try {
+    const parsed = JSON.parse(incident.affected_neighborhoods_json);
+    if (Array.isArray(parsed)) neighborhoods = parsed.filter((item): item is string =>
+      typeof item === "string" && item.length > 0);
+  } catch {
+    return 0;
+  }
+  if (!neighborhoods.length) return 0;
+
+  const insert = db.prepare(`INSERT INTO player_notifications
+    (id, character_id, category, type, title, body, created_at)
+    VALUES (?, ?, 'mobile_network', ?, ?, ?, ?)`);
+  const recipients = new Set<string>();
+  for (const neighborhood of neighborhoods) {
+    if (state === "restored") {
+      const network = getMobileNeighborhoodQuality(incident.province_id, incident.locality_id, neighborhood);
+      if (!network?.available) continue;
+    }
+    const rows = db.prepare(`SELECT DISTINCT r.character_id
+      FROM housing_residences r
+      JOIN characters c ON c.id = r.character_id
+      WHERE r.province_id = ? AND r.locality_id = ?
+        AND c.province_id = ? AND c.locality_id = ?
+        AND r.neighborhood = ? COLLATE NOCASE`)
+      .all(incident.province_id, incident.locality_id,
+        incident.province_id, incident.locality_id, neighborhood) as { character_id: string }[];
+    for (const row of rows) recipients.add(row.character_id);
+  }
+  const title = state === "outage" ? "Antena móvil fuera de servicio" : "Antena móvil restablecida";
+  const body = state === "outage"
+    ? (reason || "Una avería en una antena está afectando la cobertura móvil de tu barrio.")
+    : "La cobertura móvil de tu barrio ha sido recuperada.";
+  for (const characterId of recipients) {
+    insert.run(randomUUID(), characterId,
+      state === "outage" ? "service_outage" : "service_restored",
+      title, body, createdAt);
+  }
+  return recipients.size;
+}
+
 function getLocalityInfrastructure(provinceId: string, localityId: string): LocalityInfrastructureRow {
   let row = db.prepare("SELECT * FROM locality_infrastructure WHERE province_id = ? AND locality_id = ?")
     .get(provinceId, localityId) as LocalityInfrastructureRow | undefined;
