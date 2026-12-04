@@ -84,7 +84,43 @@ function issueSession(reply: any, accountId: string) {
   return getSession(token);
 }
 
+// Liveness: confirms that the HTTP process is responding.
 app.get("/api/health", async () => ({ ok: true, service: "cuba-drak-api", version: "0.1.0" }));
+
+// Readiness: verifies SQLite and the minimum schema required to accept players.
+app.get("/api/ready", async (_request, reply) => {
+  try {
+    db.prepare("SELECT 1").get();
+    const requiredTables = ["accounts", "sessions", "characters", "player_wallets", "player_phones"];
+    const placeholders = requiredTables.map(() => "?").join(", ");
+    const rows = db.prepare(`SELECT name FROM sqlite_master
+      WHERE type = 'table' AND name IN (${placeholders})`).all(...requiredTables) as { name: string }[];
+    const available = new Set(rows.map((row) => row.name));
+    const missing = requiredTables.filter((name) => !available.has(name));
+    if (missing.length > 0) {
+      return reply.code(503).send({
+        ok: false,
+        service: "cuba-drak-api",
+        database: "connected",
+        schema: "incomplete",
+        missing
+      });
+    }
+    return {
+      ok: true,
+      service: "cuba-drak-api",
+      database: "connected",
+      schema: "ready"
+    };
+  } catch (error) {
+    app.log.error(error, "Falló la comprobación de disponibilidad del servicio");
+    return reply.code(503).send({
+      ok: false,
+      service: "cuba-drak-api",
+      database: "unavailable"
+    });
+  }
+});
 
 app.post<{ Body: { email?: string; password?: string } }>("/api/auth/register", async (request, reply) => {
   const email = String(request.body?.email ?? "").trim().toLowerCase();
