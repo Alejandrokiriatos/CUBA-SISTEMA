@@ -7890,9 +7890,20 @@ function changeMarketWarehouseStock(
   movementType: "admin_restock" | "delivery_out", reason: string, idempotencyKey: string,
   referenceId: string | null = null
 ) {
-  const previous = db.prepare("SELECT quantity_after FROM public_enterprise_goods_movements WHERE idempotency_key = ?")
-    .get(idempotencyKey) as { quantity_after: number } | undefined;
-  if (previous) return { replayed: true, quantityUnits: previous.quantity_after };
+  const previous = db.prepare("SELECT company_id, province_id, locality_id, item_id, movement_type, quantity_delta, quantity_after FROM public_enterprise_goods_movements WHERE idempotency_key = ?")
+    .get(idempotencyKey) as {
+      company_id: string; province_id: string; locality_id: string; item_id: string;
+      movement_type: string; quantity_delta: number; quantity_after: number;
+    } | undefined;
+  if (previous) {
+    if (previous.company_id !== MARKET_WAREHOUSE_COMPANY_ID
+      || previous.province_id !== provinceId || previous.locality_id !== localityId
+      || previous.item_id !== productId || previous.movement_type !== movementType
+      || previous.quantity_delta !== Math.trunc(quantityDelta)) {
+      throw new Error("MARKET_WAREHOUSE_IDEMPOTENCY_CONFLICT");
+    }
+    return { replayed: true, quantityUnits: previous.quantity_after };
+  }
   const stock = ensureMarketWarehouseStockRow(provinceId, localityId, productId);
   const delta = Math.trunc(quantityDelta);
   const next = stock.quantity_units + delta;
@@ -9754,9 +9765,20 @@ app.post<{ Body: {
   if (!findLocality(provinceId, localityId))
     return reply.code(400).send({ error: "La provincia o localidad no existe." });
   const idempotencyKey = "market-warehouse-admin:" + key;
-  const previous = db.prepare("SELECT quantity_after FROM public_enterprise_goods_movements WHERE idempotency_key = ?")
-    .get(idempotencyKey) as { quantity_after: number } | undefined;
-  if (previous) return { ok: true, replayed: true, itemId, quantityUnits: previous.quantity_after };
+  const previous = db.prepare("SELECT company_id, province_id, locality_id, item_id, movement_type, quantity_delta, quantity_after FROM public_enterprise_goods_movements WHERE idempotency_key = ?")
+    .get(idempotencyKey) as {
+      company_id: string; province_id: string; locality_id: string; item_id: string;
+      movement_type: string; quantity_delta: number; quantity_after: number;
+    } | undefined;
+  if (previous) {
+    if (previous.company_id !== MARKET_WAREHOUSE_COMPANY_ID
+      || previous.province_id !== provinceId || previous.locality_id !== localityId
+      || previous.item_id !== itemId || previous.movement_type !== "admin_restock"
+      || previous.quantity_delta !== Number(quantity)) {
+      return reply.code(409).send({ error: "La clave de reposición ya se utilizó con otros datos." });
+    }
+    return { ok: true, replayed: true, itemId, quantityUnits: previous.quantity_after };
+  }
   try {
     const result = db.transaction(() => changeMarketWarehouseStock(
       provinceId, localityId, itemId, Number(quantity), "admin_restock",
@@ -9770,6 +9792,8 @@ app.post<{ Body: {
   } catch (error) {
     if (error instanceof Error && error.message === "MARKET_WAREHOUSE_CAPACITY")
       return reply.code(409).send({ error: "La reposición supera la capacidad del almacén." });
+    if (error instanceof Error && error.message === "MARKET_WAREHOUSE_IDEMPOTENCY_CONFLICT")
+      return reply.code(409).send({ error: "La clave de reposición ya se utilizó con otros datos." });
     request.log.error(error);
     return reply.code(409).send({ error: "No se pudo reponer el almacén comercial." });
   }
