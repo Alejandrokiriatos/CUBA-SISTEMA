@@ -23,6 +23,7 @@ import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.j
 import { advanceWaterSectorNetwork } from "./water-sector-network.js";
 import { routeWaterThroughSegments } from "./water-pipe-network.js";
 import { settleWaterRepair } from "./water-repair.js";
+import { calculatePublicSupplyTravelProfile } from "./public-supply-logistics.js";
 import { dispatchPublicMaintenanceOrders } from "./public-maintenance-dispatch.js";
 import { allocateWaterAcrossNetwork, settleMainReservoirAfterSectorAllocation } from "./water-network-allocation.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
@@ -5770,7 +5771,8 @@ type PublicEnterpriseSupplyRow = {
   origin_province_id: string; origin_locality_id: string;
   destination_province_id: string; destination_locality_id: string;
   quantity_units: number; transport_company_id: string; transport_staff_id: string;
-  transport_fuel_units: number; status: string; departure_at: string; arrival_at: string;
+  transport_vehicle_id: string | null; transport_fuel_units: number;
+  status: string; departure_at: string; arrival_at: string;
 };
 
 function preferredSupplyCompany(destinationCompanyId: string, resourceType: PublicEnterpriseStockType) {
