@@ -40,7 +40,7 @@ export function assessPublicEnterpriseFinancialHealth(input: {
     throw new RangeError("Invalid public enterprise financial metrics");
   const averageDailyExpenseCents = Math.ceil(expense30dCents / 30);
   const estimatedRunwayDays = averageDailyExpenseCents > 0
-    ? Math.floor(balanceCents / averageDailyExpenseCents) : null;
+    ? Math.ceil(balanceCents / averageDailyExpenseCents) : null;
   const net30dCents = income30dCents - expense30dCents;
   let status: "healthy" | "warning" | "critical" | "inactive";
   if (income30dCents === 0 && expense30dCents === 0) status = "inactive";
