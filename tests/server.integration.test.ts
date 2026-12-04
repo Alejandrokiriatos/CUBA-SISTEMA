@@ -2743,8 +2743,8 @@ test("two accounts share server-managed presence, travel and phone charging rule
     payload: {
       provinceId: "matanzas",
       unitCode: "MTZ-G2",
-      name: "Generador auxiliar de prueba",
-      generationType: "diesel",
+      name: "Generador solar auxiliar de prueba",
+      generationType: "solar",
       capacityKw: 1200,
       availablePercent: 100,
       fuelPercent: 100,
