@@ -1088,6 +1088,48 @@
                   <button class="primary-button" type="submit">Registrar entrada al almacén</button>
                   <p class="feedback" id="power-admin-stock-feedback" role="status" aria-live="polite"></p>
                 </form>
+                <form id="power-admin-supply-vehicle-form" class="power-admin-form">
+                  <h4>Registrar camión de abastecimiento</h4>
+                  <p class="muted">Crea un vehículo de carga y lo asigna al almacén de esta provincia y localidad. Solo los camiones y furgones operativos participan en los envíos automáticos.</p>
+                  <div class="power-admin-form-grid">
+                    <label>Código del vehículo
+                      <input id="power-admin-supply-vehicle-code" maxlength="16" pattern="[A-Za-z0-9-]{2,16}" placeholder="CAM-001" required>
+                    </label>
+                    <label>Nombre
+                      <input id="power-admin-supply-vehicle-name" maxlength="60" minlength="2" placeholder="Camión de distribución" required>
+                    </label>
+                    <label>Tipo de vehículo
+                      <select id="power-admin-supply-vehicle-type">
+                        <option value="truck">Camión</option>
+                        <option value="van">Furgón</option>
+                      </select>
+                    </label>
+                    <label>Empresa propietaria
+                      <select id="power-admin-supply-vehicle-company">
+                        <option value="empresa-transporte">Empresa de Transporte</option>
+                        <option value="transporte-provincial">Transporte Provincial</option>
+                      </select>
+                    </label>
+                    <label>Capacidad de carga (unidades)
+                      <input id="power-admin-supply-vehicle-capacity" type="number" min="1" max="100000" step="1" value="160" required>
+                    </label>
+                  </div>
+                  <button class="primary-button" type="submit">Crear y asignar vehículo</button>
+                  <p class="feedback" id="power-admin-supply-vehicle-feedback" role="status" aria-live="polite"></p>
+                </form>
+                <div class="power-admin-state">
+                  <div class="power-admin-state-heading">
+                    <h4>Camiones de esta localidad</h4>
+                    <button class="chat-refresh" id="refresh-public-supply-logistics" type="button" aria-label="Actualizar logística de almacenes">↻</button>
+                  </div>
+                  <div id="power-admin-supply-vehicle-list" class="power-admin-item-list">
+                    <p class="presence-empty">Consulta la flota después de verificar el acceso.</p>
+                  </div>
+                  <div class="power-admin-state-heading"><h4>Entregas a este almacén</h4></div>
+                  <div id="power-admin-supply-delivery-list" class="power-admin-item-list">
+                    <p class="presence-empty">Todavía no hay entregas para mostrar.</p>
+                  </div>
+                </div>
                 <form id="power-admin-maintenance-form" class="power-admin-form">
                   <h4>Crear orden de mantenimiento</h4>
                   <p class="muted">La tarea quedará disponible para trabajadores de la empresa y oficio correspondiente en esta localidad.</p>
