@@ -1220,6 +1220,10 @@ app.post<{ Body: {
     .get(vehicleId);
   if (activeDelivery)
     return reply.code(409).send({ error: "El camión tiene una entrega pendiente." });
+  const activeFuelTanker = db.prepare("SELECT status FROM power_fuel_tankers WHERE vehicle_id = ?")
+    .get(vehicleId);
+  if (activeFuelTanker)
+    return reply.code(409).send({ error: "Este vehículo ya pertenece al sistema de cisternas de generación; registra otro camión para la distribución de almacenes." });
   const timestamp = now();
   db.prepare(`INSERT INTO public_enterprise_supply_vehicles
     (vehicle_id, capacity_units, current_province_id, current_locality_id, status, updated_at)
@@ -5934,6 +5938,8 @@ function dispatchPublicEnterpriseSupplyForStock(destination: {
         AND sv.current_province_id = ? AND sv.current_locality_id = ?
         AND v.vehicle_type IN ('truck','van') AND v.status = 'active'
         AND v.assigned_route_id IS NULL AND v.condition_percent > 0
+        AND NOT EXISTS (SELECT 1 FROM power_fuel_tankers pt
+          WHERE pt.vehicle_id = v.id AND pt.status IN ('in_transit','arrived'))
       ORDER BY v.condition_percent DESC, v.fuel_percent DESC, v.code COLLATE NOCASE
       LIMIT 1`)
       .get(donor.province_id, donor.locality_id) as {
@@ -5979,7 +5985,9 @@ function dispatchPublicEnterpriseSupplyForStock(destination: {
             v.status AS vehicle_status, v.vehicle_type, v.assigned_route_id
           FROM public_enterprise_supply_vehicles sv
           JOIN fleet_vehicles v ON v.id = sv.vehicle_id
-          WHERE sv.vehicle_id = ?`)
+          WHERE sv.vehicle_id = ?
+            AND NOT EXISTS (SELECT 1 FROM power_fuel_tankers pt
+              WHERE pt.vehicle_id = v.id AND pt.status IN ('in_transit','arrived'))`)
           .get(vehicle.vehicle_id) as {
             capacity_units: number; current_province_id: string; current_locality_id: string;
             supply_status: string; fuel_percent: number; condition_percent: number;
