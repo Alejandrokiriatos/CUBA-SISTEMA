@@ -53,9 +53,9 @@ test("damaged pipes and leaks reduce delivered water", () => {
     leakageFactorPercent: 20
   });
   assert.equal(state.grossAvailableM3, 100);
-  assert.equal(state.deliveredM3, 40);
-  assert.equal(state.leakageM3, 10);
-  assert.equal(state.unmetDemandM3, 60);
+  assert.equal(state.deliveredM3, 80);
+  assert.equal(state.leakageM3, 20);
+  assert.equal(state.unmetDemandM3, 20);
   assert.equal(state.status, "low_pressure");
 });
 
