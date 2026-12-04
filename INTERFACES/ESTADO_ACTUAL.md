@@ -610,3 +610,10 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 **Limitación importante:** este bloque proporciona libro contable y control de saldo administrativo, pero todavía no descuenta automáticamente nóminas, combustible o repuestos de estas cuentas al ocurrir cada operación. Esa conexión automática será el siguiente trabajo. Tampoco existe todavía una pantalla de contabilidad para administradores.
 
 **Validación pendiente:** ejecutar TypeScript, migraciones SQLite sobre una copia de una base existente y pruebas de concurrencia/idempotencia e insuficiencia de fondos. No se han ejecutado pruebas en esta sesión.
+
+
+#### Reglas contables aisladas y pruebas unitarias añadidas
+- Se extrajeron las reglas puras a `src/public-enterprise-finance.ts`: validación de categorías, importes en centavos y cálculo de saldo sin permitir sobregiros.
+- El endpoint contable utiliza ahora esas mismas reglas.
+- Se añadió `tests/public-enterprise-finance.test.ts` con casos de categorías incompatibles, importes inválidos, ingresos, gastos, saldo cero y fondos insuficientes.
+- Las pruebas están añadidas al repositorio, pero aún no se han ejecutado localmente.
