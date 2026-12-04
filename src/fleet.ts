@@ -198,9 +198,13 @@ export function registerFleetRoutes({
   app.patch("/api/admin/fleet/vehicles/:vehicleId", async (request: any, reply: any) => {
     if (!admin(request, reply)) return;
     const b = request.body ?? {};
-    const vehicle = db.prepare("SELECT id FROM fleet_vehicles WHERE id = ?").get(request.params.vehicleId);
+    const vehicle = db.prepare("SELECT id, status, condition_percent, assigned_route_id FROM fleet_vehicles WHERE id = ?")
+      .get(request.params.vehicleId) as {
+        id: string; status: string; condition_percent: number; assigned_route_id: string | null;
+      } | undefined;
     if (!vehicle) return reply.code(404).send({ error: "Vehículo no encontrado." });
-    const routeId = b.routeId === null || b.routeId === "" ? null : (b.routeId === undefined ? undefined : String(b.routeId));
+    const routeId = b.routeId === null || b.routeId === ""
+      ? null : (b.routeId === undefined ? vehicle.assigned_route_id : String(b.routeId));
     if (routeId && !db.prepare("SELECT id FROM transport_routes WHERE id = ?").get(routeId))
       return reply.code(400).send({ error: "La ruta indicada no existe." });
     const fuel = b.fuelPercent === undefined ? undefined : Number(b.fuelPercent);
@@ -210,12 +214,26 @@ export function registerFleetRoutes({
         (condition !== undefined && (!Number.isFinite(condition) || condition < 0 || condition > 100)) ||
         (status !== undefined && !["active","maintenance","out_of_service"].includes(status)))
       return reply.code(400).send({ error: "Estado del vehículo inválido." });
-    db.prepare(`UPDATE fleet_vehicles SET
-      assigned_route_id = COALESCE(?, assigned_route_id),
-      fuel_percent = COALESCE(?, fuel_percent),
-      condition_percent = COALESCE(?, condition_percent),
-      status = COALESCE(?, status)
-      WHERE id = ?`).run(routeId === undefined ? null : routeId, fuel ?? null, condition ?? null, status ?? null, request.params.vehicleId);
+
+    const activeDelivery = db.prepare("SELECT 1 FROM public_enterprise_supply_deliveries WHERE transport_vehicle_id = ? AND status IN ('in_transit','arrived')")
+      .get(request.params.vehicleId);
+    if (activeDelivery)
+      return reply.code(409).send({ error: "No puedes modificar un vehículo mientras lleva una entrega estatal." });
+
+    const nextStatus = status ?? vehicle.status;
+    const nextCondition = condition ?? vehicle.condition_percent;
+    db.transaction(() => {
+      db.prepare(`UPDATE fleet_vehicles SET
+        assigned_route_id = ?, fuel_percent = COALESCE(?, fuel_percent),
+        condition_percent = COALESCE(?, condition_percent),
+        status = COALESCE(?, status)
+        WHERE id = ?`)
+        .run(routeId, fuel ?? null, condition ?? null, status ?? null, request.params.vehicleId);
+      const supplyStatus = nextStatus === "active" && nextCondition > 0 && routeId === null
+        ? "available" : "maintenance";
+      db.prepare("UPDATE public_enterprise_supply_vehicles SET status = ?, updated_at = ? WHERE vehicle_id = ?")
+        .run(supplyStatus, now(), request.params.vehicleId);
+    })();
     audit(null, "fleet.vehicle_updated", { vehicleId: request.params.vehicleId });
     return { ok: true };
   });
@@ -224,13 +242,21 @@ export function registerFleetRoutes({
     if (!admin(request, reply)) return;
     const vehicle = db.prepare("SELECT id FROM fleet_vehicles WHERE id = ?").get(request.params.vehicleId);
     if (!vehicle) return reply.code(404).send({ error: "Vehículo no encontrado." });
+    const activeDelivery = db.prepare("SELECT 1 FROM public_enterprise_supply_deliveries WHERE transport_vehicle_id = ? AND status IN ('in_transit','arrived')")
+      .get(request.params.vehicleId);
+    if (activeDelivery)
+      return reply.code(409).send({ error: "El camión tiene una entrega estatal activa; espera a que termine antes de enviarlo al taller." });
     const b = request.body ?? {};
     const title = String(b.title ?? "Mantenimiento preventivo").trim().slice(0, 100);
     const description = String(b.description ?? "").trim().slice(0, 500);
     const id = randomUUID();
-    db.prepare(`INSERT INTO fleet_maintenance (id, vehicle_id, title, description, status, created_at)
-      VALUES (?, ?, ?, ?, 'open', ?)`).run(id, vehicle.id, title, description, now());
-    db.prepare("UPDATE fleet_vehicles SET status = 'maintenance' WHERE id = ?").run(vehicle.id);
+    db.transaction(() => {
+      db.prepare(`INSERT INTO fleet_maintenance (id, vehicle_id, title, description, status, created_at)
+        VALUES (?, ?, ?, ?, 'open', ?)`).run(id, vehicle.id, title, description, now());
+      db.prepare("UPDATE fleet_vehicles SET status = 'maintenance' WHERE id = ?").run(vehicle.id);
+      db.prepare("UPDATE public_enterprise_supply_vehicles SET status = 'maintenance', updated_at = ? WHERE vehicle_id = ?")
+        .run(now(), vehicle.id);
+    })();
     audit(null, "fleet.maintenance_opened", { maintenanceId: id, vehicleId: vehicle.id });
     return reply.code(201).send({ ok: true, maintenanceId: id });
   });
@@ -246,6 +272,8 @@ export function registerFleetRoutes({
       db.prepare("UPDATE fleet_maintenance SET status='completed', completed_at=? WHERE id=?").run(now(), task.id);
       db.prepare("UPDATE fleet_vehicles SET condition_percent=?, fuel_percent=?, status='active' WHERE id=?")
         .run(condition, fuel, task.vehicle_id);
+      db.prepare("UPDATE public_enterprise_supply_vehicles SET status='available', updated_at=? WHERE vehicle_id=? AND status='maintenance'")
+        .run(now(), task.vehicle_id);
     })();
     audit(null, "fleet.maintenance_completed", { maintenanceId: task.id, vehicleId: task.vehicle_id });
     return { ok: true };
