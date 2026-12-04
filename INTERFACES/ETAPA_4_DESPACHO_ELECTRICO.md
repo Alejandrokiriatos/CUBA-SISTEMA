@@ -132,7 +132,7 @@ Todas las rutas administrativas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-w
 - La sectorización calcula la presión del barrio aplicando condición de tubería y válvula sobre el suministro de la localidad. No simula todavía la topología real ni caudales de una red de tuberías.
 - Faltan depósitos secundarios, bombas por sector, válvulas conectadas por tramos, roturas localizadas con reparación laboral y consumos detallados por aparato.
 - Las averías de acueducto todavía tienen tipos y reglas iniciales. Faltan catálogos de piezas específicas, depósitos de repuestos, brigadas por turno y tiempos de reparación diferenciados.
-- Faltan almacenamiento eléctrico compartido, respaldo doméstico, depósitos intermedios, rutas de retorno y planificación automática de cisternas.
+- Faltan respaldo doméstico, integración del almacenamiento con los modos manual/rotativo, depósitos intermedios, rutas de retorno y planificación automática de cisternas.
 - El panel visual de administración de redes y logística sigue pendiente; la configuración actual se realiza mediante APIs protegidas.
 
 ## Siguiente bloque
