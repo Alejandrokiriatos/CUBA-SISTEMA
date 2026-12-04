@@ -314,13 +314,19 @@ db.exec(`
     status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved','cancelled')),
     maintenance_order_id TEXT,
     created_at TEXT NOT NULL,
-    resolved_at TEXT
+    resolved_at TEXT,
+    restoration_notified_at TEXT
   );
   CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_mobile_site_incident
     ON locality_mobile_network_site_incidents(site_id) WHERE status = 'open';
   CREATE INDEX IF NOT EXISTS idx_mobile_site_incidents_location
     ON locality_mobile_network_site_incidents(province_id, locality_id, status, created_at DESC);
 `);
+
+const mobileIncidentColumns = db.pragma("table_info(locality_mobile_network_site_incidents)") as { name: string }[];
+if (!mobileIncidentColumns.some(column => column.name === "restoration_notified_at")) {
+  db.exec("ALTER TABLE locality_mobile_network_site_incidents ADD COLUMN restoration_notified_at TEXT");
+}
 
 // National SEN reference data, kept separate from the simulated province/circuit
 // allocation so national forecasts are never presented as exact local schedules.
