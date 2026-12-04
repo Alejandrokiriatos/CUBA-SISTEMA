@@ -1151,6 +1151,95 @@ app.post<{ Body: {
 });
 
 
+app.get<{ Querystring: { provinceId?: string; localityId?: string; status?: string } }>(
+  "/api/admin/public-enterprises/supply-vehicles", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Flota de abastecimiento no habilitada." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const provinceId = String(request.query.provinceId ?? "").trim();
+    const localityId = String(request.query.localityId ?? "").trim();
+    const status = String(request.query.status ?? "").trim();
+    if (Boolean(provinceId) !== Boolean(localityId))
+      return reply.code(400).send({ error: "Indica provincia y localidad juntas." });
+    if (provinceId) {
+      const { findLocality } = await import("./world-data.js");
+      if (!findLocality(provinceId, localityId))
+        return reply.code(400).send({ error: "La provincia o localidad no existe." });
+    }
+    if (status && !["available","in_transit","arrived","maintenance"].includes(status))
+      return reply.code(400).send({ error: "Estado de vehículo no válido." });
+    const vehicles = db.prepare(`SELECT sv.vehicle_id, sv.capacity_units,
+        sv.current_province_id, sv.current_locality_id, sv.status, sv.updated_at,
+        v.code, v.name, v.vehicle_type, v.fuel_percent, v.condition_percent, v.status AS fleet_status
+      FROM public_enterprise_supply_vehicles sv
+      JOIN fleet_vehicles v ON v.id = sv.vehicle_id
+      WHERE (? = '' OR (sv.current_province_id = ? AND sv.current_locality_id = ?))
+        AND (? = '' OR sv.status = ?)
+      ORDER BY sv.current_province_id, sv.current_locality_id, v.code COLLATE NOCASE`)
+      .all(provinceId, provinceId, localityId, status, status);
+    return { ok: true, vehicles, updatedAt: now() };
+  }
+);
+
+app.post<{ Body: {
+  vehicleId?: string; provinceId?: string; localityId?: string; capacityUnits?: number;
+} }>("/api/admin/public-enterprises/supply-vehicles", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Configuración de flota de abastecimiento no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const vehicleId = String(request.body?.vehicleId ?? "").trim();
+  const provinceId = String(request.body?.provinceId ?? "").trim();
+  const localityId = String(request.body?.localityId ?? "").trim();
+  const capacityUnits = request.body?.capacityUnits;
+  if (!Number.isSafeInteger(capacityUnits) || Number(capacityUnits) < 1 || Number(capacityUnits) > 100000)
+    return reply.code(400).send({ error: "La capacidad de carga debe ser un entero entre 1 y 100000 unidades." });
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad del almacén no existe." });
+  const vehicle = db.prepare(`SELECT id, company_id, code, name, vehicle_type, status,
+      assigned_route_id, fuel_percent, condition_percent
+    FROM fleet_vehicles WHERE id = ?`)
+    .get(vehicleId) as {
+      id: string; company_id: string; code: string; name: string; vehicle_type: string;
+      status: string; assigned_route_id: string | null; fuel_percent: number; condition_percent: number;
+    } | undefined;
+  if (!vehicle)
+    return reply.code(404).send({ error: "El vehículo no existe en la flota nacional." });
+  if (!["empresa-transporte","transporte-provincial"].includes(vehicle.company_id)
+    || !["truck","van"].includes(vehicle.vehicle_type)
+    || vehicle.status !== "active" || vehicle.assigned_route_id !== null
+    || vehicle.condition_percent <= 0)
+    return reply.code(409).send({ error: "Solo se pueden asignar camiones o furgones operativos, sin ruta de pasajeros." });
+  const existing = db.prepare("SELECT status FROM public_enterprise_supply_vehicles WHERE vehicle_id = ?")
+    .get(vehicleId) as { status: string } | undefined;
+  if (existing && ["in_transit","arrived"].includes(existing.status))
+    return reply.code(409).send({ error: "No puedes reubicar un vehículo que está realizando o esperando una entrega." });
+  const activeDelivery = db.prepare("SELECT 1 FROM public_enterprise_supply_deliveries WHERE transport_vehicle_id = ? AND status IN ('in_transit','arrived')")
+    .get(vehicleId);
+  if (activeDelivery)
+    return reply.code(409).send({ error: "El camión tiene una entrega pendiente." });
+  const timestamp = now();
+  db.prepare(`INSERT INTO public_enterprise_supply_vehicles
+    (vehicle_id, capacity_units, current_province_id, current_locality_id, status, updated_at)
+    VALUES (?, ?, ?, ?, 'available', ?)
+    ON CONFLICT(vehicle_id) DO UPDATE SET
+      capacity_units = excluded.capacity_units,
+      current_province_id = excluded.current_province_id,
+      current_locality_id = excluded.current_locality_id,
+      status = 'available', updated_at = excluded.updated_at`)
+    .run(vehicleId, Number(capacityUnits), provinceId, localityId, timestamp);
+  audit(null, "public_enterprise.supply_vehicle_configured", {
+    vehicleId, vehicleCode: vehicle.code, provinceId, localityId, capacityUnits
+  });
+  return reply.code(existing ? 200 : 201).send({
+    ok: true, vehicleId, vehicleCode: vehicle.code, vehicleName: vehicle.name,
+    capacityUnits: Number(capacityUnits), provinceId, localityId,
+    status: "available", updatedAt: timestamp
+  });
+});
+
 app.get<{ Querystring: {
   companyId?: string; provinceId?: string; localityId?: string; status?: string;
 } }>("/api/admin/public-enterprises/supply-deliveries", async (request, reply) => {
@@ -1184,7 +1273,7 @@ app.get<{ Querystring: {
   }
   if (status) { filters.push("d.status = ?"); values.push(status); }
   const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
-  const deliveries = db.prepare("SELECT d.id, d.company_id, d.origin_company_id, d.resource_type, d.origin_province_id, d.origin_locality_id, d.destination_province_id, d.destination_locality_id, d.quantity_units, d.transport_company_id, d.transport_fuel_units, d.status, d.departure_at, d.arrival_at, d.delivered_at, d.created_at, d.notes, n.display_name AS transport_staff_name, n.job_title AS transport_staff_title FROM public_enterprise_supply_deliveries d JOIN public_enterprise_npc_staff n ON n.id = d.transport_staff_id " + where + " ORDER BY d.created_at DESC LIMIT 100")
+  const deliveries = db.prepare("SELECT d.id, d.company_id, d.origin_company_id, d.resource_type, d.origin_province_id, d.origin_locality_id, d.destination_province_id, d.destination_locality_id, d.quantity_units, d.transport_company_id, d.transport_staff_id, d.transport_vehicle_id, d.transport_fuel_units, d.status, d.departure_at, d.arrival_at, d.delivered_at, d.created_at, d.notes, n.display_name AS transport_staff_name, n.job_title AS transport_staff_title, v.code AS transport_vehicle_code, v.name AS transport_vehicle_name, sv.capacity_units AS transport_vehicle_capacity_units, sv.status AS transport_vehicle_status FROM public_enterprise_supply_deliveries d JOIN public_enterprise_npc_staff n ON n.id = d.transport_staff_id LEFT JOIN fleet_vehicles v ON v.id = d.transport_vehicle_id LEFT JOIN public_enterprise_supply_vehicles sv ON sv.vehicle_id = d.transport_vehicle_id " + where + " ORDER BY d.created_at DESC LIMIT 100")
     .all(...values);
   const summary = db.prepare("SELECT status, COUNT(*) AS count FROM public_enterprise_supply_deliveries " + where + " GROUP BY status")
     .all(...values) as { status: string; count: number }[];
