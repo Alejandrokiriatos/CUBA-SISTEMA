@@ -1102,6 +1102,114 @@ app.post<{ Body: {
 });
 
 
+app.post<{ Body: {
+  companyId?: string; provinceId?: string; localityId?: string;
+  movementType?: string; category?: string; amountCents?: number;
+  idempotencyKey?: string; description?: string; referenceId?: string;
+} }>("/api/admin/public-enterprises/finance-entry", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Contabilidad estatal no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const body = request.body ?? {};
+  const companyId = String(body.companyId ?? "").trim();
+  const provinceId = String(body.provinceId ?? "").trim();
+  const localityId = String(body.localityId ?? "").trim();
+  const movementType = String(body.movementType ?? "");
+  const category = String(body.category ?? "");
+  const amountCents = body.amountCents;
+  const idempotencyKey = String(body.idempotencyKey ?? "").trim().slice(0, 120);
+  const description = String(body.description ?? "").trim().slice(0, 240);
+  const referenceId = String(body.referenceId ?? "").trim().slice(0, 120) || null;
+  const categories = ["budget_allocation","service_revenue","sales_revenue","salary","fuel","spare_parts","maintenance","logistics","operating_cost","adjustment"];
+  if (!PUBLIC_COMPANIES.some((company) => company.id === companyId))
+    return reply.code(400).send({ error: "Empresa estatal no válida." });
+  if (!["income","expense"].includes(movementType) || !categories.includes(category))
+    return reply.code(400).send({ error: "Tipo o categoría contable no válida." });
+  if (!Number.isSafeInteger(amountCents) || Number(amountCents) <= 0 || Number(amountCents) > 2_000_000_000)
+    return reply.code(400).send({ error: "El importe debe ser un entero positivo en centavos." });
+  if (!idempotencyKey) return reply.code(400).send({ error: "Falta la clave de operación." });
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad indicada no existe." });
+  const existing = db.prepare("SELECT id, movement_type, category, amount_cents, balance_after_cents, created_at FROM public_enterprise_financial_movements WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; movement_type: string; category: string; amount_cents: number; balance_after_cents: number; created_at: string } | undefined;
+  if (existing) return { ok: true, duplicate: true, movement: existing };
+  const timestamp = now();
+  const movementId = randomUUID();
+  try {
+    const result = db.transaction(() => {
+      db.prepare(`INSERT OR IGNORE INTO public_enterprise_financial_accounts
+        (company_id, province_id, locality_id, balance_cents, updated_at)
+        VALUES (?, ?, ?, 0, ?)`).run(companyId, provinceId, localityId, timestamp);
+      const account = db.prepare(`SELECT balance_cents FROM public_enterprise_financial_accounts
+        WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+        .get(companyId, provinceId, localityId) as { balance_cents: number };
+      const delta = movementType === "income" ? Number(amountCents) : -Number(amountCents);
+      const nextBalance = account.balance_cents + delta;
+      if (nextBalance < 0) throw new Error("PUBLIC_ENTERPRISE_INSUFFICIENT_FUNDS");
+      db.prepare(`UPDATE public_enterprise_financial_accounts SET balance_cents = ?, updated_at = ?
+        WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+        .run(nextBalance, timestamp, companyId, provinceId, localityId);
+      db.prepare(`INSERT INTO public_enterprise_financial_movements
+        (id, idempotency_key, company_id, province_id, locality_id, movement_type,
+         category, amount_cents, balance_after_cents, description, reference_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(movementId, idempotencyKey, companyId, provinceId, localityId,
+          movementType, category, Number(amountCents), nextBalance, description, referenceId, timestamp);
+      return nextBalance;
+    })();
+    audit(null, "public_enterprise.finance_entry", {
+      movementId, companyId, provinceId, localityId, movementType, category, amountCents, referenceId
+    });
+    return { ok: true, duplicate: false, movementId, companyId, provinceId, localityId,
+      movementType, category, amountCents, balanceCents: result, createdAt: timestamp };
+  } catch (error) {
+    if (error instanceof Error && error.message === "PUBLIC_ENTERPRISE_INSUFFICIENT_FUNDS")
+      return reply.code(409).send({ error: "Fondos insuficientes: la empresa no puede gastar más de su saldo." });
+    if (String(error).includes("UNIQUE constraint failed"))
+      return reply.code(409).send({ error: "La clave de operación ya fue utilizada." });
+    throw error;
+  }
+});
+
+app.get<{ Querystring: { companyId?: string; provinceId?: string; localityId?: string } }>(
+  "/api/admin/public-enterprises/finance", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Contabilidad estatal no habilitada." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const companyId = String(request.query.companyId ?? "").trim();
+    const provinceId = String(request.query.provinceId ?? "").trim();
+    const localityId = String(request.query.localityId ?? "").trim();
+    if (companyId && !PUBLIC_COMPANIES.some((company) => company.id === companyId))
+      return reply.code(400).send({ error: "Empresa estatal no válida." });
+    if (Boolean(provinceId) !== Boolean(localityId))
+      return reply.code(400).send({ error: "Indica provincia y localidad juntas." });
+    const filters: string[] = [];
+    const values: string[] = [];
+    if (companyId) { filters.push("company_id = ?"); values.push(companyId); }
+    if (provinceId) { filters.push("province_id = ? AND locality_id = ?"); values.push(provinceId, localityId); }
+    const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
+    const accounts = db.prepare(`SELECT company_id, province_id, locality_id, balance_cents, updated_at
+      FROM public_enterprise_financial_accounts ${where}
+      ORDER BY company_id, province_id, locality_id`).all(...values);
+    const totals = db.prepare(`SELECT
+        COALESCE(SUM(CASE WHEN movement_type = 'income' THEN amount_cents ELSE 0 END), 0) AS income_cents,
+        COALESCE(SUM(CASE WHEN movement_type = 'expense' THEN amount_cents ELSE 0 END), 0) AS expense_cents,
+        COUNT(*) AS movement_count
+      FROM public_enterprise_financial_movements ${where}`).get(...values) as {
+        income_cents: number; expense_cents: number; movement_count: number;
+      };
+    const movements = db.prepare(`SELECT id, company_id, province_id, locality_id, movement_type,
+        category, amount_cents, balance_after_cents, description, reference_id, created_at
+      FROM public_enterprise_financial_movements ${where}
+      ORDER BY created_at DESC LIMIT 100`).all(...values);
+    return { ok: true, accounts, totals: { ...totals,
+      net_cents: totals.income_cents - totals.expense_cents }, movements, updatedAt: now() };
+  }
+);
+
 app.get<{ Querystring: { companyId?: string; provinceId?: string; localityId?: string } }>(
   "/api/admin/public-enterprises/stock", async (request, reply) => {
     if (!process.env.WORLD_ADMIN_TOKEN)
