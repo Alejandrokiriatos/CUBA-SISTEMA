@@ -569,3 +569,15 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Administración dispone de consulta de almacenes, reposición administrativa idempotente y consulta de entregas comerciales mediante las rutas `/api/admin/market/warehouses`, `/api/admin/market/warehouse-restock` y `/api/admin/market/supply-deliveries`.
 
 **Pendiente antes de considerar cerrado este sistema:** ejecutar las pruebas localmente; validar con una base SQLite real una entrega entre dos provincias; integrar los vehículos de carga de forma explícita en las entregas comerciales (actualmente la entrega comercial registra conductor y consumo de combustible, pero no asigna un vehículo concreto); y añadir paneles de análisis de escasez, demanda no cubierta y rotación por producto/provincia. Los saldos iniciales de almacenes siguen siendo valores de simulación configurables, no datos económicos reales.
+
+
+### Panel administrativo de escasez comercial — 4 de diciembre de 2026
+- Se añadió `GET /api/admin/market/shortages`, protegido por `WORLD_ADMIN_TOKEN` y la cabecera `x-world-admin-token`.
+- Permite filtrar por provincia/localidad y producto; valida que la localidad exista y que el producto pertenezca al catálogo.
+- Devuelve líneas de tienda por debajo del umbral de reposición, con nivel `out_of_stock`, `critical` o `low`.
+- Para cada línea calcula existencias actuales, umbral, objetivo, cantidad requerida, unidades que ya vienen en camino y déficit aún no cubierto.
+- Incluye resumen de líneas con escasez, tiendas sin existencias, líneas críticas, unidades en tránsito y unidades no cubiertas.
+- Las entregas en tránsito o recibidas pendientes se descuentan de la demanda no cubierta para evitar duplicar pedidos mientras la mercancía está viajando.
+- Es un endpoint de consulta administrativa; no modifica existencias ni crea entregas.
+
+**Validación pendiente:** ejecutar TypeScript y pruebas locales; verificar el endpoint con datos SQLite de varias provincias y contrastar que las entregas activas se asocian a la tienda/producto correcto. El panel es API de backend: todavía falta construir su pantalla visual de administración.
