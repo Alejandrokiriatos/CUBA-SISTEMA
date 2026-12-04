@@ -661,6 +661,15 @@ app.get("/api/world/power", async (request, reply) => {
       previous_available: number; current_available: number; mode: string;
       reason: string; source: string; created_at: string;
     }[];
+  const nationalRows = db.prepare(`SELECT date, peak_available_mw, peak_demand_mw,
+      peak_deficit_mw, forecast_affected_mw, source_name, source_url, source_data_url,
+      source_note, caveat
+    FROM national_power_observations ORDER BY date DESC LIMIT 7`)
+    .all() as {
+      date: string; peak_available_mw: number; peak_demand_mw: number;
+      peak_deficit_mw: number; forecast_affected_mw: number; source_name: string;
+      source_url: string; source_data_url: string; source_note: string; caveat: string;
+    }[];
   const provincialRows = db.prepare(`SELECT date, province_id, province_name, source_name,
       max_outage_mw, max_outage_time, share_of_national_pct, latest_outage_mw,
       latest_outage_time, latest_served_mw, latest_served_time, service_hours_min,
@@ -1355,7 +1364,8 @@ app.post<{ Body: { obligationId?: string; idempotencyKey?: string } }>(
       const result = db.transaction(() => {
         const obligation = db.prepare("SELECT * FROM public_enterprise_cost_obligations WHERE id = ?")
           .get(obligationId) as { id: string; company_id: string; province_id: string; locality_id: string;
-            amount_cents: number; status: string; paid_movement_id: string | null } | undefined;
+            resource_type: string; reason: string; amount_cents: number; status: string;
+            paid_movement_id: string | null } | undefined;
         if (!obligation) throw new Error("PUBLIC_COST_NOT_FOUND");
         const prior = db.prepare("SELECT id FROM public_enterprise_financial_movements WHERE idempotency_key = ?")
           .get(key) as { id: string } | undefined;
@@ -3037,6 +3047,7 @@ app.post<{ Body: {
   if (reason.length < 8)
     return reply.code(400).send({ error: "Describe brevemente la avería del acueducto." });
   const isSectorFailure = failureType === "pipe_break" || failureType === "valve_failure";
+  const pipeSegmentId = String(request.body?.pipeSegmentId ?? "").trim();
   if (pipeSegmentId && !isSectorFailure)
     return reply.code(400).send({ error: "pipeSegmentId solo se admite para roturas o fallos de válvula." });
   if (isSectorFailure && !pipeSegmentId && (neighborhood.length < 2 || neighborhood.length > 50))
@@ -3780,6 +3791,7 @@ function settleWaterLocalityDistribution(
     deliveredM3SinceUpdate?: number | null;
     unmetDemandM3SinceUpdate?: number | null;
     nonSectorDemandM3SinceUpdate?: number | null;
+    elapsedHoursSinceUpdate?: number | null;
   }
 ): Record<string, any> {
   return db.transaction(() => {
@@ -4071,7 +4083,7 @@ function getWaterSectorSnapshot(
   localityId: string,
   neighborhood: string,
   base = getLocalityWaterSnapshot(provinceId, localityId)
-) {
+): HouseholdWaterNetworkState & Record<string, any> {
   let localityBase = applyWaterDistributionSummaryToLocalitySnapshot(
     provinceId, localityId, base as Record<string, any>
   );
@@ -6134,6 +6146,7 @@ function updatePublicEnterpriseStockPercentages(companyId: string, provinceId: s
     FROM public_enterprise_resource_controls WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
     .get(companyId, provinceId, localityId) as {
       staffing_coverage_percent: number; equipment_condition_percent: number; notes: string;
+      updated_at: string;
     } | undefined;
   db.prepare(`INSERT INTO public_enterprise_resource_controls
     (company_id, province_id, locality_id, staffing_coverage_percent, fuel_reserve_percent,
@@ -6743,6 +6756,7 @@ type NpcMaintenanceOrderRow = {
   id: string; company_id: string; province_id: string; locality_id: string;
   title: string; priority: string; status: string; required_work: number; completed_work: number;
   fuel_units_per_work: number; spare_parts_units_per_work: number; last_npc_work_at: string | null;
+  created_at: string;
   source_incident_id: string | null; water_incident_id: string | null;
   mobile_network_site_incident_id: string | null; generator_unit_id: string | null;
   power_generation_incident_id: string | null;
@@ -7110,7 +7124,7 @@ function processMessageOutbox(characterId: string) {
     && Boolean(phone.is_powered_on)
     && phone.battery_percent > 0;
 
-  if (!canTransmit) {
+  if (!connection || !canTransmit) {
     db.prepare(`UPDATE player_messages SET send_status = 'queued', send_after = NULL
       WHERE sender_character_id = ? AND send_status = 'sending'`).run(characterId);
     const counts = db.prepare(`SELECT
@@ -9588,11 +9602,11 @@ app.post<{ Params: { incidentId: string } }>("/api/jobs/tasks/:incidentId/work",
         .get(shift.id);
       if (duplicate || duplicateMaintenance) throw new Error("SHIFT_ALREADY_CONTRIBUTED");
 
-      const incident = db.prepare(`SELECT id, province_id, locality_id, service_type,
+      const incident = db.prepare(`SELECT id, province_id, locality_id, service_type, title,
           required_work, completed_work, status
         FROM locality_service_incidents WHERE id = ?`)
         .get(incidentId) as {
-          id: string; province_id: string; locality_id: string; service_type: string;
+          id: string; province_id: string; locality_id: string; service_type: string; title: string;
           required_work: number; completed_work: number; status: string;
         } | undefined;
       if (!incident || incident.status !== "open") throw new Error("INCIDENT_NOT_OPEN");
@@ -13598,7 +13612,7 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
         stored_volume_m3: number; storage_capacity_m3: number;
       } | undefined;
     return {
-      ok: true, provinceId, localityId, sectors,
+      ok: true, provinceId, localityId, sectors: results,
       distribution: distribution ? {
         sourceAvailableM3: distribution.source_available_m3,
         sourceUsedM3: distribution.source_used_m3,
