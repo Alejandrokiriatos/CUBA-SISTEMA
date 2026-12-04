@@ -20,6 +20,7 @@ import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.
 import { settlePowerFuelTank } from "./power-grid-fuel.js";
 import { limitPowerStorageFlow, settlePowerStorage } from "./power-grid-storage.js";
 import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.js";
+import { advanceWaterSectorNetwork } from "./water-sector-network.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
@@ -10169,6 +10170,116 @@ registerFleetRoutes({
   isWorldAdmin, getTravelDurationSeconds, getPublicEnterpriseOperation,
   consumePublicEnterpriseFuelReserve, syncLocalityPowerState
 });
+
+
+app.post<{ Body: {
+  provinceId?: string; localityId?: string; neighborhood?: string;
+  storageCapacityM3?: number; storedVolumeM3?: number; localSourceCapacityM3PerDay?: number;
+  dailyDemandM3?: number; pumpPowerKw?: number; backupPowerKw?: number;
+  energyKwhPerM3?: number; leakageFactorPercent?: number; notes?: string;
+} }>("/api/admin/water/sector-equipment", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de equipos de agua no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const b = request.body ?? {};
+  const provinceId = String(b.provinceId ?? "").trim();
+  const localityId = String(b.localityId ?? "").trim();
+  const neighborhood = String(b.neighborhood ?? "").trim().replace(/\s+/g, " ");
+  const numbers = [
+    b.storageCapacityM3, b.storedVolumeM3 ?? 0, b.localSourceCapacityM3PerDay ?? 0,
+    b.dailyDemandM3 ?? 0, b.pumpPowerKw ?? 0, b.backupPowerKw ?? 0,
+    b.energyKwhPerM3 ?? 1, b.leakageFactorPercent ?? 0
+  ];
+  if (numbers.some((v) => !Number.isFinite(v) || Number(v) < 0)
+    || Number(b.energyKwhPerM3 ?? 1) <= 0
+    || Number(b.leakageFactorPercent ?? 0) > 100
+    || Number(b.storedVolumeM3 ?? 0) > Number(b.storageCapacityM3 ?? 0))
+    return reply.code(400).send({ error: "Los parámetros del depósito o la estación de bombeo no son válidos." });
+  if (neighborhood.length < 2 || neighborhood.length > 50)
+    return reply.code(400).send({ error: "Indica un barrio o reparto válido." });
+  const sector = db.prepare(`SELECT 1 FROM locality_water_sectors
+    WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+    .get(provinceId, localityId, neighborhood);
+  if (!sector) return reply.code(409).send({ error: "Configura primero el sector de agua del barrio." });
+  const timestamp = now();
+  db.prepare(`INSERT INTO locality_water_sector_equipment
+    (province_id, locality_id, neighborhood, storage_capacity_m3, stored_volume_m3,
+     local_source_capacity_m3_day, daily_demand_m3, pump_power_kw, backup_power_kw,
+     energy_kwh_per_m3, leakage_factor_percent, last_settled_at, updated_at, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(province_id, locality_id, neighborhood) DO UPDATE SET
+      storage_capacity_m3 = excluded.storage_capacity_m3,
+      stored_volume_m3 = MIN(locality_water_sector_equipment.stored_volume_m3, excluded.storage_capacity_m3),
+      local_source_capacity_m3_day = excluded.local_source_capacity_m3_day,
+      daily_demand_m3 = excluded.daily_demand_m3,
+      pump_power_kw = excluded.pump_power_kw,
+      backup_power_kw = excluded.backup_power_kw,
+      energy_kwh_per_m3 = excluded.energy_kwh_per_m3,
+      leakage_factor_percent = excluded.leakage_factor_percent,
+      last_settled_at = excluded.last_settled_at,
+      updated_at = excluded.updated_at,
+      notes = excluded.notes`)
+    .run(provinceId, localityId, neighborhood, Number(b.storageCapacityM3),
+      Number(b.storedVolumeM3 ?? 0), Number(b.localSourceCapacityM3PerDay ?? 0),
+      Number(b.dailyDemandM3 ?? 0), Number(b.pumpPowerKw ?? 0), Number(b.backupPowerKw ?? 0),
+      Number(b.energyKwhPerM3 ?? 1), Number(b.leakageFactorPercent ?? 0),
+      timestamp, timestamp, String(b.notes ?? "").trim().slice(0, 240));
+  audit(null, "water.sector_equipment_configured", { provinceId, localityId, neighborhood });
+  return { ok: true, updatedAt: timestamp };
+});
+
+app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
+  "/api/admin/water/sector-equipment", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Gestión de equipos de agua no habilitada." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const provinceId = String(request.query.provinceId ?? "").trim();
+    const localityId = String(request.query.localityId ?? "").trim();
+    if (!provinceId || !localityId)
+      return reply.code(400).send({ error: "Indica provincia y localidad." });
+    const base = getLocalityWaterSnapshot(provinceId, localityId);
+    if (!base.configured)
+      return reply.code(409).send({ error: "Configura primero el acueducto principal." });
+    const electricity = getLocalityInfrastructure(provinceId, localityId);
+    const rows = db.prepare(`SELECT * FROM locality_water_sector_equipment
+      WHERE province_id = ? AND locality_id = ? ORDER BY neighborhood COLLATE NOCASE`)
+      .all(provinceId, localityId) as {
+        neighborhood: string; storage_capacity_m3: number; stored_volume_m3: number;
+        local_source_capacity_m3_day: number; daily_demand_m3: number;
+        pump_power_kw: number; backup_power_kw: number; energy_kwh_per_m3: number;
+        leakage_factor_percent: number; last_settled_at: string; notes: string;
+      }[];
+    const timestamp = now();
+    const results = rows.map((row) => {
+      const elapsedHours = Math.min(168, Math.max(0,
+        (Date.parse(timestamp) - Date.parse(row.last_settled_at)) / 3_600_000 || 0));
+      const state = advanceWaterSectorNetwork({
+        storageCapacityM3: row.storage_capacity_m3,
+        storedVolumeM3: row.stored_volume_m3,
+        mainNetworkSupplyM3: Math.max(0, Number(base.deliveredM3SinceUpdate ?? 0)),
+        localSourceCapacityM3PerDay: row.local_source_capacity_m3_day,
+        dailyDemandM3: row.daily_demand_m3,
+        pumpPowerKw: row.pump_power_kw,
+        backupPowerKw: row.backup_power_kw,
+        energyKwhPerM3: row.energy_kwh_per_m3,
+        pipeConditionPercent: 100,
+        leakageFactorPercent: row.leakage_factor_percent,
+        electricityAvailable: Boolean(electricity.electricity_available),
+        valveOpen: true,
+        elapsedHours
+      });
+      db.prepare(`UPDATE locality_water_sector_equipment
+        SET stored_volume_m3 = ?, last_settled_at = ?, updated_at = ?
+        WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+        .run(state.storedVolumeM3, timestamp, timestamp, provinceId, localityId, row.neighborhood);
+      return { neighborhood: row.neighborhood, ...state, dailyDemandM3: row.daily_demand_m3,
+        storageCapacityM3: row.storage_capacity_m3, notes: row.notes };
+    });
+    return { ok: true, provinceId, localityId, sectors: results, updatedAt: timestamp };
+  }
+);
 
 app.setNotFoundHandler((request, reply) => {
   if (request.url.startsWith("/api/")) return reply.code(404).send({ error: "Ruta API inexistente." });
