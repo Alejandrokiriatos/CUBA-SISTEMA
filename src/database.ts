@@ -1698,6 +1698,9 @@ db.exec(`
     ON business_sales(buyer_character_id, created_at);
 `);
 
+db.exec("CREATE TABLE IF NOT EXISTS business_production_batches (id TEXT PRIMARY KEY, idempotency_key TEXT NOT NULL UNIQUE, business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE, character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE, recipe_id TEXT NOT NULL, batch_count INTEGER NOT NULL CHECK (batch_count BETWEEN 1 AND 10), inputs_json TEXT NOT NULL, output_item_id TEXT NOT NULL, output_quantity INTEGER NOT NULL CHECK (output_quantity > 0), duration_seconds INTEGER NOT NULL CHECK (duration_seconds > 0), created_at TEXT NOT NULL)");
+db.exec("CREATE INDEX IF NOT EXISTS idx_business_production_batches_business ON business_production_batches(business_id, created_at)");
+
 
 // Business cash registers keep each employee's float and cash reconciliation separate.
 db.exec(`
