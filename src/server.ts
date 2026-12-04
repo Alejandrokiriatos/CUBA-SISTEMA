@@ -1307,7 +1307,7 @@ app.post<{ Body: { obligationId?: string; idempotencyKey?: string } }>(
         const prior = db.prepare("SELECT id FROM public_enterprise_financial_movements WHERE idempotency_key = ?")
           .get(key) as { id: string } | undefined;
         if (prior) {
-          if (obligation.paid_movement_id !== prior.id && obligation.status !== "paid")
+          if (obligation.paid_movement_id !== prior.id)
             throw new Error("PUBLIC_COST_IDEMPOTENCY_CONFLICT");
           return { replayed: true, movementId: prior.id };
         }
@@ -6135,29 +6135,31 @@ function consumePublicEnterpriseStock(companyId: string, provinceId: string, loc
   actorCharacterId: string | null = null, referenceId: string | null = null) {
   const quantity = Math.max(0, Math.floor(amount));
   if (quantity === 0) return { replayed: false, quantityUnits: ensurePublicEnterpriseStock(companyId, provinceId, localityId, resourceType).quantity_units };
-  const result = changePublicEnterpriseStock(companyId, provinceId, localityId, resourceType, -quantity,
-    "operational_consumption", reason, key, actorCharacterId, referenceId);
-  if (!result.replayed) {
-    const movement = db.prepare("SELECT id FROM public_enterprise_stock_movements WHERE idempotency_key = ?")
-      .get(key) as { id: string } | undefined;
-    const price = db.prepare("SELECT unit_cost_cents FROM public_enterprise_resource_prices WHERE company_id = ? AND resource_type = ?")
-      .get(companyId, resourceType) as { unit_cost_cents: number } | undefined;
-    // Without an administrator-defined unit cost, keep the physical consumption
-    // recorded but do not invent a monetary valuation.
-    if (movement && price && Number.isSafeInteger(price.unit_cost_cents) && price.unit_cost_cents > 0) {
-      const total = price.unit_cost_cents * quantity;
-      if (Number.isSafeInteger(total) && total > 0) {
-        db.prepare(`INSERT OR IGNORE INTO public_enterprise_cost_obligations
-          (id, idempotency_key, stock_movement_id, company_id, province_id, locality_id,
-           resource_type, quantity_units, unit_cost_cents, amount_cents, status, reason, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ?, ?)`)
-          .run(randomUUID(), "public-stock-cost:" + movement.id, movement.id, companyId,
-            provinceId, localityId, resourceType, quantity, price.unit_cost_cents, total,
-            reason.slice(0, 240), now());
+  return db.transaction(() => {
+    const result = changePublicEnterpriseStock(companyId, provinceId, localityId, resourceType, -quantity,
+      "operational_consumption", reason, key, actorCharacterId, referenceId);
+    if (!result.replayed) {
+      const movement = db.prepare("SELECT id FROM public_enterprise_stock_movements WHERE idempotency_key = ?")
+        .get(key) as { id: string } | undefined;
+      const price = db.prepare("SELECT unit_cost_cents FROM public_enterprise_resource_prices WHERE company_id = ? AND resource_type = ?")
+        .get(companyId, resourceType) as { unit_cost_cents: number } | undefined;
+      // Without an administrator-defined unit cost, keep the physical consumption
+      // recorded but do not invent a monetary valuation.
+      if (movement && price && Number.isSafeInteger(price.unit_cost_cents) && price.unit_cost_cents > 0) {
+        const total = price.unit_cost_cents * quantity;
+        if (Number.isSafeInteger(total) && total > 0) {
+          db.prepare(`INSERT OR IGNORE INTO public_enterprise_cost_obligations
+            (id, idempotency_key, stock_movement_id, company_id, province_id, locality_id,
+             resource_type, quantity_units, unit_cost_cents, amount_cents, status, reason, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'unpaid', ?, ?)`)
+            .run(randomUUID(), "public-stock-cost:" + movement.id, movement.id, companyId,
+              provinceId, localityId, resourceType, quantity, price.unit_cost_cents, total,
+              reason.slice(0, 240), now());
+        }
       }
     }
-  }
-  return result;
+    return result;
+  })();
 }
 
 const PUBLIC_SUPPLY_REORDER_TRIGGER_PERCENT = 55;
