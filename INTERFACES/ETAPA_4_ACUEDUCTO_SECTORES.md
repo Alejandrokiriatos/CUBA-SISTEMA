@@ -34,7 +34,7 @@ Todas las rutas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-world-admin-token
 | `POST /api/admin/water/sector-equipment` | Crear o actualizar depósito, fuente, bomba, respaldo, demanda y fugas de un barrio ya configurado. |
 | `GET /api/admin/water/sector-equipment?provinceId=...&localityId=...` | Liquidar y consultar los equipos secundarios de una localidad. |
 
-El endpoint ciudadano existente `GET /api/world/water` incorpora el estado del equipo secundario del barrio de residencia en `network.secondaryEquipment`, cuando está configurado. La consulta administrativa también devuelve el mismo cálculo persistido.
+El endpoint ciudadano existente `GET /api/world/water` incorpora el estado del equipo secundario del barrio de residencia en `network.secondaryEquipment`, cuando está configurado. La consulta administrativa también devuelve el mismo cálculo persistido y añade `distribution` (volumen disponible/usado, pérdidas, demanda, entrega y déficit del intervalo) y `mainReservoir` (volumen restante/capacidad del depósito principal). La vista provincial liquida primero los sectores y después expone el resumen agregado de la localidad.
 
 ## Archivos
 
@@ -119,7 +119,7 @@ El depósito principal ahora es la fuente común de la distribución secundaria,
 - Después de cubrir la demanda no sectorizada, la red multipunto dispone del volumen restante del depósito principal más el excedente de producción que desbordaría su capacidad.
 - Se utiliza primero ese excedente y después se descuenta del depósito principal el agua que realmente entró en las tuberías hacia los barrios. Las pérdidas en las tuberías también consumen agua del presupuesto.
 - Al terminar la liquidación se persiste el depósito principal restante; un intervalo posterior empieza desde ese volumen y no vuelve a contar el agua anterior.
-- La tabla de liquidaciones guarda demanda, entrega y demanda no cubierta de la localidad para consultar la cobertura agregada del intervalo.
+- La tabla de liquidaciones guarda demanda, entrega y demanda no cubierta de la localidad para consultar la cobertura agregada del intervalo. La presión agregada usa la entrega combinada (incluidas fuentes locales de los sectores) y el volumen restante del depósito principal; no depende solamente de la capacidad nominal de la planta central.
 
 La regla presupone que la demanda de cada equipo secundario representa una parte de la demanda local agregada. Para localidades sin sectores equipados, el modelo principal conserva su demanda completa. Los pozos/fuentes locales configurados en cada estación secundaria siguen siendo fuentes adicionales independientes.
 
