@@ -10,6 +10,7 @@ El motor de sectores ahora cuenta con cálculo, persistencia SQLite y rutas admi
 - Una válvula cerrada aísla el sector y conserva su reserva local.
 - Calcula volumen entregado, pérdidas, demanda no cubierta, presión, cobertura y activación del respaldo.
 - La liquidación se limita a siete días de tiempo transcurrido y persiste el volumen remanente.
+- La producción principal disponible se reparte provisionalmente a partes iguales entre los sectores que tengan equipo secundario; aún no es una distribución hidráulica por caudal, demanda ni topología.
 - Si un sector no tiene equipo secundario, conserva el comportamiento anterior de válvula y condición de tuberías.
 
 ## Persistencia
@@ -33,7 +34,7 @@ Todas las rutas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-world-admin-token
 | `POST /api/admin/water/sector-equipment` | Crear o actualizar depósito, fuente, bomba, respaldo, demanda y fugas de un barrio ya configurado. |
 | `GET /api/admin/water/sector-equipment?provinceId=...&localityId=...` | Liquidar y consultar los equipos secundarios de una localidad. |
 
-El endpoint ciudadano existente `GET /api/world/water` incorpora el estado del equipo secundario del barrio de residencia en `network.secondaryEquipment`, cuando está configurado.
+El endpoint ciudadano existente `GET /api/world/water` incorpora el estado del equipo secundario del barrio de residencia en `network.secondaryEquipment`, cuando está configurado. La consulta administrativa también devuelve el mismo cálculo persistido.
 
 ## Archivos
 
