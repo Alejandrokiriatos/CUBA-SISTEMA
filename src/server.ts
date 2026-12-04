@@ -3858,12 +3858,14 @@ function getMobileNeighborhoodQuality(
 
 function getMobileLocalityQuality(provinceId: string, localityId: string) {
   const siteStates = settleLocalityMobileNetworkSites(provinceId, localityId);
-  const neighborhoods = db.prepare(`SELECT DISTINCT neighborhood
-    FROM locality_mobile_network_site_coverage c
+  const neighborhoods = db.prepare(`SELECT neighborhood FROM housing_residences
+    WHERE province_id = ? AND locality_id = ?
+    UNION
+    SELECT c.neighborhood FROM locality_mobile_network_site_coverage c
     JOIN locality_mobile_network_sites s ON s.id = c.site_id
     WHERE s.province_id = ? AND s.locality_id = ?
     ORDER BY neighborhood COLLATE NOCASE`)
-    .all(provinceId, localityId) as { neighborhood: string }[];
+    .all(provinceId, localityId, provinceId, localityId) as { neighborhood: string }[];
   if (!neighborhoods.length) {
     const count = (db.prepare(`SELECT COUNT(*) AS count FROM locality_mobile_network_sites
       WHERE province_id = ? AND locality_id = ?`)
@@ -3921,7 +3923,8 @@ function applyMobileNetworkOverlay(
     ...base,
     available: Boolean(base.available) && Boolean(cellular.available),
     status: !cellular.available ? "Sin cobertura" : cellular.status,
-    qualityScore: cellular.qualityScore,
+    qualityScore: Math.round(Math.max(0, Number(base.qualityScore ?? cellular.qualityScore))
+      * Number(cellular.qualityFactor ?? 0)),
     downloadMbps: cellular.effectiveDownloadMbps,
     uploadMbps: cellular.effectiveUploadMbps,
     latencyMs: cellular.effectiveLatencyMs,
@@ -6382,7 +6385,7 @@ app.post<{ Body: { contactId?: string } }>("/api/phone/calls", async (request, r
     recipient?.network.qualityScore ?? 45
   );
   const recipientPhoneOff = !recipient || !recipient.phone.is_powered_on || recipient.phone.battery_percent <= 0;
-  const recipientHasNoCoverage = !recipient || !recipient.infrastructure.mobile_network_available;
+  const recipientHasNoCoverage = !isPhoneNetworkAvailable(recipient);
   const missedReason = recipientBusy ? "Ocupado"
     : !recipientPresent ? "No disponible"
       : recipientPhoneOff ? "Teléfono apagado"
@@ -11212,7 +11215,6 @@ if (process.env.NODE_ENV !== "test") {
       settlePowerGenerationFuel();
       processPowerFuelDeliveryArrivals();
       settleConfiguredWaterNetworks();
-      settleConfiguredMobileNetworkSites();
       const scheduledCircuits = db.prepare(`SELECT c.province_id, c.locality_id
         FROM locality_power_circuits c
         LEFT JOIN province_power_grid g ON g.province_id = c.province_id
@@ -11228,6 +11230,7 @@ if (process.env.NODE_ENV !== "test") {
             "No se pudo actualizar el circuito eléctrico programado");
         }
       }
+      settleConfiguredMobileNetworkSites();
     } catch (error) {
       app.log.error(error, "Falló el ciclo de despacho eléctrico");
     }
