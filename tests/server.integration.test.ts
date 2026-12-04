@@ -2774,6 +2774,25 @@ test("two accounts share server-managed presence, travel and phone charging rule
     .get(sharedBattery.json().storageUnit.id) as { count: number };
   assert.ok(batteryChargeEvents.count >= 1);
 
+  const stopManagedDispatch = await app.inject({
+    method: "POST",
+    url: "/api/admin/power-grid/province",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      provinceId: "matanzas",
+      defaultMode: "manual",
+      availableGenerationKw: 1200,
+      totalDemandKw: 1000,
+      rotationCycleMinutes: 60,
+      rotationOutageMinutes: 0,
+      notes: "La batería debe detener su flujo al salir del despacho gestionado."
+    }
+  });
+  assert.equal(stopManagedDispatch.statusCode, 200, stopManagedDispatch.body);
+  const stoppedBattery = db.prepare("SELECT last_flow_kw FROM power_storage_units WHERE id = ?")
+    .get(sharedBattery.json().storageUnit.id) as { last_flow_kw: number };
+  assert.equal(stoppedBattery.last_flow_kw, 0);
+
   const logout = await request("POST", "/api/auth/logout", alice.cookie);
   assert.equal(logout.statusCode, 200);
   const afterLogout = await request("GET", "/api/presence/locality", alice.cookie);
