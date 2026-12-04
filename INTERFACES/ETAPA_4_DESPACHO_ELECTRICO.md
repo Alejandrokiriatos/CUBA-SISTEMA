@@ -24,6 +24,7 @@
 - El flujo se limita para no prometer más energía de la que la batería puede entregar o absorber durante el siguiente ciclo de 30 segundos.
 - Si el servidor estuvo detenido, la liquidación histórica se limita a siete días y no crea energía ante marcas temporales futuras.
 - Los cambios de carga y descarga dejan un historial en SQLite. El estado administrativo devuelve energía disponible, porcentaje, flujo y eventos recientes.
+- Si la provincia abandona el modo gestionado o deshabilita todos sus circuitos gestionados, el servidor liquida el último intervalo y congela el flujo de las baterías para que no sigan cargando o descargando por accidente.
 - El almacenamiento compartido está conectado al despacho gestionado. Los modos manual y rotativo todavía no lo utilizan.
 
 ## Combustible y mantenimiento de centrales
@@ -120,6 +121,8 @@ Todas las rutas administrativas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-w
 
 - `tests/power-grid-simulation.test.ts`: generación, prioridades, respaldo y despacho parcial.
 - `tests/power-grid-fuel.test.ts`: consumo temporal, tanque vacío y límite de recuperación.
+- `tests/power-grid-storage.test.ts`: carga/descarga con eficiencia, límites por energía y potencia del siguiente ciclo.
+- `tests/server.integration.test.ts`: combustible, cisternas, averías y reparación de centrales, descarga/recarga de baterías y congelación del flujo al salir del modo gestionado; también agua residencial, contadores, sectorización y reparación del acueducto.
 - `tests/water-system.test.ts`: bombeo, apagones, respaldo, almacenamiento, válvulas y tuberías deterioradas.
 - `tests/public-enterprise-operations.test.ts`: dependencia empresarial del agua y la presión.
 - `tests/server.integration.test.ts`: combustible, cisternas, averías de centrales, reparación de generadores, agua residencial, contadores, sectorización, averías de acueducto y reparación por operarios de agua.
