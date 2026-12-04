@@ -3877,7 +3877,9 @@ function renderBusinessLedger(business) {
     copy.className = "business-ledger-copy";
     const title = document.createElement("strong");
     title.textContent = transaction.kind === "capital_contribution" ? "Aporte de capital"
-      : transaction.kind === "expense" ? "Gasto de empresa"
+      : transaction.kind === "expense" && String(transaction.note || "").startsWith("Nómina ") ? "Pago de nómina"
+        : transaction.kind === "expense" && String(transaction.note || "").startsWith("Costo operativo diario") ? "Costo operativo"
+          : transaction.kind === "expense" ? "Gasto de empresa"
         : ownerView ? "Venta registrada" : "Venta POS procesada";
     const detail = document.createElement("small");
     detail.textContent = (transaction.note || "Movimiento empresarial") + " · "
