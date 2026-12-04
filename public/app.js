@@ -2258,6 +2258,19 @@ function renderMarket() {
       : "Red móvil disponible · Teléfono operativo" + serviceText;
   $("#market-network-status").classList.toggle("service-degraded", Boolean(commerce && commercePercent < 75));
   $("#market-network-status").classList.toggle("service-stopped", commerceStopped);
+  const stockStatus = $("#market-stock-status");
+  if (stockStatus) {
+    const available = Number(commerce?.availableProducts ?? 0);
+    const total = Number(commerce?.totalProducts ?? 0);
+    const outOfStock = Number(commerce?.outOfStockProducts ?? 0);
+    const incoming = Number(commerce?.incomingUnits ?? 0);
+    stockStatus.textContent = total
+      ? available + "/" + total + " productos disponibles"
+        + (incoming > 0 ? " · " + incoming + " unidades en reparto" : "")
+        + (outOfStock > 0 ? " · " + outOfStock + " agotados" : "")
+      : "Consultando inventario de las tiendas...";
+    stockStatus.classList.toggle("service-degraded", outOfStock > 0);
+  }
   $("#market-wallet-balance").textContent = marketWallet
     ? "Efectivo " + formatCUP(marketWallet.cashCents) + " · Banco " + formatCUP(marketWallet.bankCents)
     : "Saldos no disponibles";
@@ -2318,6 +2331,21 @@ function renderMarket() {
       stock.textContent = product.stock > 0 ? product.stock + " disponibles" : "Agotado";
       facts.append(price, stock);
 
+      const supplyStatus = document.createElement("small");
+      supplyStatus.className = "market-supply-status";
+      if (product.supplyStatus === "in_transit") {
+        supplyStatus.textContent = "Reposición en camino · " + Number(product.incomingStock || 0) + " unidades";
+        supplyStatus.classList.add("in-transit");
+      } else if (product.supplyStatus === "arrived") {
+        supplyStatus.textContent = "Reparto llegado · preparando la recepción";
+        supplyStatus.classList.add("arrived");
+      } else if (product.supplyStatus === "waiting_for_supply") {
+        supplyStatus.textContent = "Pocas existencias · reposición pendiente";
+        supplyStatus.classList.add("waiting");
+      } else {
+        supplyStatus.textContent = "Existencias disponibles";
+      }
+
       const controls = document.createElement("div");
       controls.className = "market-buy-controls";
       const quantity = document.createElement("input");
@@ -2335,12 +2363,13 @@ function renderMarket() {
       const buy = document.createElement("button");
       buy.type = "button";
       buy.className = "market-buy-button";
-      buy.textContent = product.stock > 0 ? "Comprar" : "Sin stock";
+      buy.textContent = product.stock > 0 ? "Comprar"
+        : Number(product.incomingStock || 0) > 0 ? "Reposición en camino" : "Sin stock";
       buy.disabled = product.stock < 1 || !networkOk || !phoneOk || commerceStopped;
       buy.addEventListener("click", () => purchaseMarketProduct(product, quantity, buy));
       controls.append(quantity, buy);
 
-      card.append(top, name, description, facts, controls);
+      card.append(top, name, description, facts, supplyStatus, controls);
       grid.append(card);
     }
     section.append(grid);
