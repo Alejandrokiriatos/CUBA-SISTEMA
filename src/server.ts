@@ -5905,11 +5905,13 @@ function dispatchPublicEnterpriseSupplyForStock(destination: {
     const destinationTransportOperation = getPublicEnterpriseOperation(
       "transporte-provincial", destination.province_id, destination.locality_id
     );
-    const originOperatingPercent = transportOperation?.operatingPercent ?? 0;
-    // Delivering fuel to the transport company must remain possible when its
-    // destination reserve is low; the origin truck still needs a live shift.
+    // A truck with its own remaining fuel can perform a limited emergency
+    // self-refill trip even when the transport company's warehouse reserve is empty.
     const isTransportSelfRefill = destination.company_id === "transporte-provincial"
       && destination.resource_type === "fuel";
+    const originOperatingPercent = isTransportSelfRefill
+      ? Math.max(25, transportOperation?.operatingPercent ?? 0)
+      : transportOperation?.operatingPercent ?? 0;
     const destinationOperatingPercent = isTransportSelfRefill
       ? 100 : destinationTransportOperation?.operatingPercent ?? 0;
     if (originOperatingPercent < 25 || destinationOperatingPercent < 25) continue;
@@ -6103,10 +6105,15 @@ function processPublicEnterpriseSupplyArrivals() {
           if (changed.changes !== 1) return "skipped";
           if (delivery.transport_vehicle_id) {
             db.prepare(`UPDATE public_enterprise_supply_vehicles
-              SET status = 'arrived', current_province_id = ?, current_locality_id = ?, updated_at = ?
+              SET status = CASE WHEN EXISTS (
+                    SELECT 1 FROM fleet_vehicles v
+                    WHERE v.id = ? AND v.status = 'active'
+                      AND v.condition_percent > 0 AND v.assigned_route_id IS NULL
+                  ) THEN 'arrived' ELSE 'maintenance' END,
+                  current_province_id = ?, current_locality_id = ?, updated_at = ?
               WHERE vehicle_id = ? AND status = 'in_transit'`)
-              .run(delivery.destination_province_id, delivery.destination_locality_id,
-                timestamp, delivery.transport_vehicle_id);
+              .run(delivery.transport_vehicle_id, delivery.destination_province_id,
+                delivery.destination_locality_id, timestamp, delivery.transport_vehicle_id);
           }
         }
 
@@ -6127,10 +6134,15 @@ function processPublicEnterpriseSupplyArrivals() {
           .run(timestamp, timestamp, delivery.id);
         if (delivery.transport_vehicle_id) {
           db.prepare(`UPDATE public_enterprise_supply_vehicles
-            SET status = 'available', current_province_id = ?, current_locality_id = ?, updated_at = ?
+            SET status = CASE WHEN EXISTS (
+                  SELECT 1 FROM fleet_vehicles v
+                  WHERE v.id = ? AND v.status = 'active'
+                    AND v.condition_percent > 0 AND v.assigned_route_id IS NULL
+                ) THEN 'available' ELSE 'maintenance' END,
+                current_province_id = ?, current_locality_id = ?, updated_at = ?
             WHERE vehicle_id = ? AND status = 'arrived'`)
-            .run(delivery.destination_province_id, delivery.destination_locality_id,
-              timestamp, delivery.transport_vehicle_id);
+            .run(delivery.transport_vehicle_id, delivery.destination_province_id,
+              delivery.destination_locality_id, timestamp, delivery.transport_vehicle_id);
         }
         return current.status === "in_transit" ? "arrived_delivered" : "delivered";
       }).immediate();
