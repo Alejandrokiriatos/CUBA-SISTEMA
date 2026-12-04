@@ -49,7 +49,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 **Pendiente:** batería independiente y desgaste por cada terminal conservado, teléfonos públicos/puntos de carga, respaldo energético, notificaciones push del sistema operativo cuando el juego está cerrado, SMS con teléfono apagado, transmisión de voz/WebRTC (las llamadas actuales son señalización y estados de llamada simulados) y pruebas completas de concurrencia y experiencia de llamada.
 
 
-### Electricidad y red móvil — etapa 4, parcial
+### Electricidad, acueducto y red móvil — etapa 4, parcial
 - Estado persistente de electricidad y red móvil por localidad.
 - Tablas SQLite persistentes para redes provinciales, circuitos locales, unidades generadoras y eventos de cambio de suministro.
 - API administrativa protegida para configurar provincia, circuitos y unidades generadoras.
@@ -73,23 +73,23 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - Al completar la reparación se recupera la condición anterior a la avería, se restablece el estado operativo anterior y se recalcula la electricidad local.
 - Las averías, el estado y la orden asociada quedan guardados en SQLite y se consultan desde el panel administrativo.
 - El agua se simula por localidad con depósitos, fuente, demanda diaria, bombas y respaldo eléctrico.
-- Los barrios/repartos pueden tener válvula y condición de tubería propias. El estado del sector se calcula sobre la presión y cobertura del acueducto local.
+- Los barrios/repartos tienen válvula, condición de tubería y equipos secundarios configurables: depósito, fuente local, bomba, respaldo, demanda y fugas.
 - Una válvula cerrada aísla solo ese sector; una tubería deteriorada reduce su presión sin inventar que el acueducto local completo está caído.
 - Administración puede registrar roturas de tuberías, fallos de válvulas, bombas y fuentes. Cada incidencia abre una orden para operarios de la Empresa de Acueductos.
 - La reparación consume recursos del almacén estatal y, al completarse, restaura la configuración previa y cierra la incidencia.
-- Las transiciones de presión y válvula quedan guardadas en SQLite y las consultas administrativas muestran los sectores configurados de cada localidad.
-- Los apagones detienen el bombeo principal; el respaldo puede mantener una producción parcial y la reserva se consume mientras la localidad demanda agua.
-- Las transiciones de presión y disponibilidad quedan registradas en SQLite y se consultan en `GET /api/world/water`.
+- La red física se modela por tramos dirigidos, con capacidad m³/h, condición, fugas, válvulas y estado activo; las rutas respetan cortes y topología.
+- Las averías de tramos se aíslan por ID, abren órdenes para operarios de acueducto y restauran su configuración al concluir el mantenimiento.
+- El reparto multipunto se liquida una vez por localidad e intervalo en una transacción SQLite inmediata. La capacidad de una troncal compartida no se reutiliza para varias ramas.
 - La pantalla de vivienda muestra disponibilidad, presión, volumen almacenado y contador doméstico.
 - Cada vivienda conserva su contador en SQLite; la asignación diaria por hogar es configurable, y el historial guarda consumo y presión en cada lectura.
-- La conexión o desconexión de acometidas y los límites de asignación se controlan mediante rutas administrativas protegidas.
+- El resultado de la liquidación se conserva en `locality_water_distribution_settlements`; las consultas ciudadanas y administrativas leen el mismo reparto. El ciclo autónomo lo actualiza cada 30 segundos aunque no haya jugadores conectados.
 - La disponibilidad y presión del agua afectan la capacidad operativa de las empresas públicas que dependen del acueducto y agregan restricciones cuando hay interrupciones.
 - Los cambios de electricidad se reflejan en `locality_infrastructure`, crean eventos/incidencias y afectan cargadores y empresas públicas.
 - API protegida para consultar los servicios de la localidad actual y API ciudadana para consultar el estado eléctrico provincial/local.
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** modelar tramos físicos de tuberías, bombas y depósitos secundarios por sector, ampliar los catálogos de averías y repuestos, y añadir cuadrillas/tiempos de reparación más detallados; registrar consumo detallado por aparato en cada vivienda; ampliar mantenimiento con catálogos de piezas y cuadrillas; añadir respaldo doméstico; mejorar la cobertura por antena/barrio; e incorporar depósitos intermedios y planificación automática de cisternas. El desgaste de centrales, averías, reparación laboral, bombeo, contadores de agua y efectos del acueducto sobre las empresas públicas ya tienen una primera integración. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
+**Pendiente:** unificar el presupuesto hidráulico del acueducto principal, los barrios equipados y las viviendas/sectores sin equipo secundario para conservar un único depósito lógico; completar la calibración de demanda y prioridades; ampliar catálogos de repuestos/cuadrillas y consumo por aparato; añadir respaldo doméstico, depósitos intermedios y planificación automática de cisternas; mejorar la cobertura de red móvil por antena y barrio; y terminar los paneles administrativos de infraestructura. El modelo sigue usando parámetros de simulación, no telemetría por circuito, barrio o vivienda.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
