@@ -8,6 +8,15 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 ## Trabajo implementado
 
+### Nómina de empresas estatales vinculada a caja local
+- Al finalizar un turno estatal, el salario se financia desde la cuenta de la empresa correspondiente en la provincia y localidad del trabajador.
+- El débito de caja, el movimiento contable de categoría `salary`, el crédito bancario del jugador y el cierre del turno ocurren dentro de una sola transacción.
+- Si la caja local no existe o no tiene fondos suficientes, no se acredita dinero ni se cierra el turno: queda activo para reintentar cuando la empresa reciba ingresos o una asignación presupuestaria.
+- La liquidación utiliza una clave idempotente basada en el turno para impedir duplicados. Esta regla se aplica a las ofertas de empleo público definidas en `job-data.ts`; la nómina de negocios privados mantiene su flujo separado.
+- No se ejecutaron compilaciones ni pruebas automatizadas en esta modificación.
+
+
+
 ### Costes operativos estatales — valoración y obligaciones pendientes
 - Se añadió un catálogo explícito de coste unitario por empresa y recurso (combustible/repuestos), configurable por administración en céntimos. No se inventan precios predeterminados.
 - Cada consumo físico nuevo de combustible o repuestos crea, si existe un precio configurado, una obligación pendiente vinculada al movimiento de inventario original. La clave única evita duplicar el coste al repetir una operación.
