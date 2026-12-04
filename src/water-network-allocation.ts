@@ -91,6 +91,29 @@ export function allocateWaterAcrossNetwork(input: {
     totalDeliveredM3: round(totalDeliveredM3), totalLostM3: round(totalLostM3), neighborhoods };
 }
 
+/**
+ * After the main locality reservoir has covered its non-sector demand, the
+ * multipoint network may use overflow first and then draw down stored water.
+ * This keeps the tank and the neighborhood network on one physical budget.
+ */
+export function settleMainReservoirAfterSectorAllocation(input: {
+  storedAfterMainDemandM3: number;
+  grossRemainingAfterMainDemandM3: number;
+  sectorSourceUsedM3: number;
+}) {
+  const stored = positive(input.storedAfterMainDemandM3);
+  const gross = positive(input.grossRemainingAfterMainDemandM3);
+  const used = Math.min(gross, positive(input.sectorSourceUsedM3));
+  const overflow = Math.max(0, gross - stored);
+  const drawFromStorageM3 = Math.min(stored, Math.max(0, used - overflow));
+  return {
+    overflowM3: round(overflow),
+    sourceUsedM3: round(used),
+    drawFromStorageM3: round(drawFromStorageM3),
+    storedRemainingM3: round(Math.max(0, stored - drawFromStorageM3))
+  };
+}
+
 function enumeratePaths(source: string, target: string, graph: Map<string, WaterAllocationSegment[]>): WaterAllocationSegment[][] {
   const found: WaterAllocationSegment[][] = [];
   const queue: Array<{node:string; path:WaterAllocationSegment[]; visited:Set<string>}> =
