@@ -3968,6 +3968,7 @@ function renderBusinesses() {
   $("#business-pos-tool").classList.toggle("hidden", !permissions.sellProducts || activeBusiness.type !== "local");
   renderBusinessContacts();
   renderBusinessMembers(activeBusiness);
+  loadBusinessPayroll();
   renderBusinessLedger(activeBusiness);
   renderBusinessStock(activeBusiness);
   renderBusinessPos(activeBusiness);
@@ -4510,6 +4511,59 @@ async function loadBusinessProduction() {
   }
 }
 
+let pendingBusinessPayrollKey = null;
+async function loadBusinessPayroll() {
+  const business = businessState?.businesses?.find((item) => item.status === "active");
+  const panel = $("#business-payroll-tool");
+  if (!business || !business.permissions?.manageFunds) {
+    panel.classList.add("hidden");
+    return;
+  }
+  panel.classList.remove("hidden");
+  const select = $("#business-payroll-employee");
+  const previous = select.value;
+  select.replaceChildren();
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Selecciona un empleado";
+  select.append(placeholder);
+  for (const member of (business.members || []).filter((item) => item.role !== "owner")) {
+    const option = document.createElement("option");
+    option.value = member.characterId;
+    option.textContent = member.displayName + " · " + (BUSINESS_ROLE_LABELS[member.role] || member.role);
+    select.append(option);
+  }
+  if ([...select.options].some((option) => option.value === previous)) select.value = previous;
+  if (!$("#business-payroll-period").value) $("#business-payroll-period").value = new Date().toISOString().slice(0, 7);
+  try {
+    const data = await api("/api/businesses/" + encodeURIComponent(business.id) + "/payroll");
+    const list = $("#business-payroll-list");
+    list.replaceChildren();
+    if (!data.payments?.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "Todavía no se han liquidado salarios.";
+      list.append(empty);
+      return;
+    }
+    for (const payment of data.payments) {
+      const row = document.createElement("article");
+      row.className = "business-stock-row";
+      const copy = document.createElement("span");
+      copy.className = "business-stock-copy";
+      const title = document.createElement("strong");
+      title.textContent = payment.employeeName + " · " + formatCUP(payment.amountCents);
+      const detail = document.createElement("small");
+      detail.textContent = "Período " + payment.period + (payment.note ? " · " + payment.note : "") + " · " + new Date(payment.createdAt).toLocaleString("es-ES");
+      copy.append(title, detail);
+      row.append(copy);
+      list.append(row);
+    }
+  } catch (error) {
+    $("#business-payroll-feedback").textContent = error.message || "No se pudo consultar la nómina.";
+  }
+}
+
 async function loadBusinesses() {
   try {
     if (!inventoryLoaded) await loadInventory();
@@ -4631,6 +4685,45 @@ $("#business-expense-form").addEventListener("submit", async (event) => {
     $("#business-expense-feedback").style.color = "var(--danger)";
     $("#business-expense-feedback").textContent = error.message || "No se pudo registrar el gasto.";
     if (!(error instanceof TypeError)) pendingBusinessExpenseKey = null;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$("#business-payroll-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.permissions?.manageFunds);
+  if (!business) return;
+  const amount = Number($("#business-payroll-amount").value);
+  const amountCents = Math.round(amount * 100);
+  const employeeId = $("#business-payroll-employee").value;
+  const period = $("#business-payroll-period").value;
+  if (!employeeId || !Number.isFinite(amount) || amountCents < 1 || !/^\\d{4}-\\d{2}$/.test(period)) {
+    $("#business-payroll-feedback").textContent = "Selecciona empleado, importe y período válidos.";
+    return;
+  }
+  const button = $("#business-payroll-submit");
+  button.disabled = true;
+  $("#business-payroll-feedback").textContent = "Transfiriendo el salario...";
+  pendingBusinessPayrollKey ||= (crypto.randomUUID?.() || ("business-payroll-" + Date.now() + "-" + Math.random().toString(36).slice(2)));
+  try {
+    await api("/api/businesses/" + encodeURIComponent(business.id) + "/payroll", {
+      method: "POST",
+      body: JSON.stringify({
+        employeeId, amountCents, period, note: $("#business-payroll-note").value.trim(),
+        idempotencyKey: pendingBusinessPayrollKey
+      })
+    });
+    pendingBusinessPayrollKey = null;
+    $("#business-payroll-feedback").style.color = "var(--mint)";
+    $("#business-payroll-feedback").textContent = "Salario transferido a la cuenta bancaria del empleado.";
+    $("#business-payroll-amount").value = "";
+    $("#business-payroll-note").value = "";
+    await Promise.allSettled([loadBusinesses(), loadEconomy()]);
+  } catch (error) {
+    $("#business-payroll-feedback").style.color = "var(--danger)";
+    $("#business-payroll-feedback").textContent = error.message || "No se pudo pagar el salario.";
+    if (!(error instanceof TypeError)) pendingBusinessPayrollKey = null;
   } finally {
     button.disabled = false;
   }
