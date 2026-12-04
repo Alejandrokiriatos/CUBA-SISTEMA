@@ -1260,6 +1260,22 @@ app.put<{ Body: { companyId?: string; resourceType?: string; unitCostCents?: num
   }
 );
 
+app.get<{ Querystring: { companyId?: string } }>(
+  "/api/admin/public-enterprises/resource-prices", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Valoración de recursos no habilitada." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const companyId = String(request.query.companyId ?? "").trim();
+    if (companyId && !PUBLIC_COMPANIES.some((company) => company.id === companyId))
+      return reply.code(400).send({ error: "Empresa estatal no válida." });
+    const prices = db.prepare(`SELECT company_id, resource_type, unit_cost_cents, updated_at
+      FROM public_enterprise_resource_prices ${companyId ? "WHERE company_id = ?" : ""}
+      ORDER BY company_id, resource_type`).all(...(companyId ? [companyId] : []));
+    return { ok: true, prices, updatedAt: now() };
+  }
+);
+
 app.get<{ Querystring: { companyId?: string; provinceId?: string; localityId?: string; status?: string } }>(
   "/api/admin/public-enterprises/cost-obligations", async (request, reply) => {
     if (!process.env.WORLD_ADMIN_TOKEN)
