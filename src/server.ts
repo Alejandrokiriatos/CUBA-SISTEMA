@@ -6577,7 +6577,8 @@ function getPublicEnterpriseResourceState(companyId: string, provinceId: string,
   const row = db.prepare(`SELECT staffing_coverage_percent, equipment_condition_percent, notes, updated_at
     FROM public_enterprise_resource_controls WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
     .get(companyId, provinceId, localityId) as {
-      staffing_coverage_percent: number; equipment_condition_percent: number; notes: string;
+      staffing_coverage_percent: number; equipment_condition_percent: number;
+      notes: string; updated_at: string;
     } | undefined;
   const staffingCeilingPercent = row?.staffing_coverage_percent ?? 100;
   const liveStaffing = staffing ?? getPublicEnterpriseStaffingState(companyId, provinceId, localityId, staffingCeilingPercent);
