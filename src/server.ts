@@ -3244,7 +3244,7 @@ function settleWaterLocalityDistribution(
         allocation.totalDeliveredM3, allocation.totalLostM3,
         JSON.stringify(result), timestamp);
     return result;
-  })();
+  }).immediate();
 }
 
 function getWaterSectorSnapshot(
@@ -3253,7 +3253,7 @@ function getWaterSectorSnapshot(
   neighborhood: string,
   base = getLocalityWaterSnapshot(provinceId, localityId)
 ) {
-  const normalizedNeighborhood = neighborhood.trim().replace(/\\s+/g, " ");
+  const normalizedNeighborhood = neighborhood.trim().replace(/\s+/g, " ");
   const row = db.prepare(`SELECT * FROM locality_water_sectors
     WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
     .get(provinceId, localityId, normalizedNeighborhood) as LocalityWaterSectorRow | undefined;
