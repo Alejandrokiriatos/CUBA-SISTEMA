@@ -16,11 +16,11 @@ test("shared trunk capacity and source supply are never duplicated across branch
 });
 
 test("losses consume upstream volume and are included in allocation",()=>{
-  const result=allocateWaterAcrossNetwork({sourceNode:"s",sourceAvailableM3:100,
+  const result=allocateWaterAcrossNetwork({sourceNode:"s",sourceAvailableM3:45,
     segments:[edge("leaky","s","n",100,80,10)],
     demands:[{id:"N",node:"n",demandM3:50}]});
-  assert.equal(result.totalDeliveredM3,36);
-  assert.equal(result.totalLostM3,9);
+  assert.equal(result.totalDeliveredM3,32.4);
+  assert.equal(result.totalLostM3,12.6);
   assert.equal(result.sourceUsedM3,45);
 });
 
