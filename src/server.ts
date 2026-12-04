@@ -8044,19 +8044,42 @@ function processMarketSupplyArrivals() {
   const ready = db.prepare("SELECT * FROM locality_market_supply_deliveries WHERE status IN ('in_transit','arrived') AND arrival_at <= ? ORDER BY arrival_at, id LIMIT 300")
     .all(timestamp) as MarketSupplyDeliveryRow[];
   let delivered = 0;
-  let waitingForShelfSpace = 0;
+  let waitingForReception = 0;
   for (const delivery of ready) {
     const product = findMarketProduct(delivery.item_id);
     if (!product) continue;
     try {
       const result = db.transaction(() => {
-        const current = db.prepare("SELECT status, quantity_units FROM locality_market_supply_deliveries WHERE id = ?")
-          .get(delivery.id) as { status: string; quantity_units: number } | undefined;
+        const current = db.prepare("SELECT status, quantity_units, receiving_staff_id FROM locality_market_supply_deliveries WHERE id = ?")
+          .get(delivery.id) as {
+            status: string; quantity_units: number; receiving_staff_id: string | null;
+          } | undefined;
         if (!current || !["in_transit", "arrived"].includes(current.status)) return "skipped";
         if (current.status === "in_transit") {
           db.prepare("UPDATE locality_market_supply_deliveries SET status = 'arrived', updated_at = ? WHERE id = ? AND status = 'in_transit'")
             .run(timestamp, delivery.id);
         }
+        const receivingStaffing = getPublicEnterpriseStaffingState(
+          MARKET_WAREHOUSE_COMPANY_ID,
+          delivery.destination_province_id,
+          delivery.destination_locality_id
+        );
+        if (!receivingStaffing.npcRoster.length) return "waiting";
+        const receivingOperation = getPublicEnterpriseOperation(
+          MARKET_WAREHOUSE_COMPANY_ID,
+          delivery.destination_province_id,
+          delivery.destination_locality_id
+        );
+        if (receivingOperation && receivingOperation.operatingPercent < 25) return "waiting";
+        const receivingStaff = receivingStaffing.npcRoster.find((npc) =>
+          npc.id === current.receiving_staff_id
+        ) ?? receivingStaffing.npcRoster[0];
+        if (!receivingStaff) return "waiting";
+        if (receivingStaff.id !== current.receiving_staff_id) {
+          db.prepare("UPDATE locality_market_supply_deliveries SET receiving_staff_id = ?, updated_at = ? WHERE id = ? AND status = 'arrived'")
+            .run(receivingStaff.id, timestamp, delivery.id);
+        }
+
         const shelf = ensureMarketStockRow(
           delivery.destination_province_id, delivery.destination_locality_id, delivery.item_id
         );
@@ -8080,12 +8103,12 @@ function processMarketSupplyArrivals() {
         return "delivered";
       }).immediate();
       if (result === "delivered") delivered += 1;
-      else if (result === "waiting") waitingForShelfSpace += 1;
+      else if (result === "waiting") waitingForReception += 1;
     } catch (error) {
       app.log.error({ error, deliveryId: delivery.id }, "No se pudo recibir una entrega de mercancías");
     }
   }
-  return { delivered, waitingForShelfSpace };
+  return { delivered, waitingForReception };
 }
 
 function runMarketSupplyCycle() {
