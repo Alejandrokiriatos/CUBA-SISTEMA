@@ -17,6 +17,7 @@ import {
   PHONE_MODELS
 } from "./phone-data.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
+import { calculateWorkShiftWage } from "./work-wages.js";
 import { normalizeNearbyPlayerLimit } from "./world-presence.js";
 import { assessPublicEnterpriseFinancialHealth, calculatePublicEnterpriseBalance, isValidPublicEnterpriseFinanceEntry } from "./public-enterprise-finance.js";
 import { settlePowerFuelTank } from "./power-grid-fuel.js";
@@ -9849,9 +9850,7 @@ app.post("/api/jobs/shift/end", async (request, reply) => {
 
   const offer = findJobOffer(shift.job_id);
   if (!offer) return reply.code(409).send({ error: "No se encontró la oferta vinculada al turno." });
-  const creditedHours = Math.min(8, Math.floor(elapsedSeconds / 60));
-  const hourlyRateCents = Math.floor(offer.job.salaryCentsMonthly / 160);
-  const paidCents = hourlyRateCents * creditedHours;
+  const { creditedHours, paidCents } = calculateWorkShiftWage(offer.job.salaryCentsMonthly, elapsedSeconds);
   const endedAt = now();
   const transactionId = randomUUID();
   const idempotencyKey = "wage:" + shift.id;
