@@ -18,6 +18,7 @@ import {
 } from "./phone-data.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 import { settlePowerFuelTank } from "./power-grid-fuel.js";
+import { limitPowerStorageFlow, settlePowerStorage } from "./power-grid-storage.js";
 import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
@@ -3487,6 +3488,104 @@ function processPowerFuelDeliveryArrivals() {
   }))().filter((id): id is string => Boolean(id));
 
   return { arrived: orders.length, orders };
+}
+
+type PowerStorageRow = {
+  id: string;
+  province_id: string;
+  locality_id: string;
+  unit_code: string;
+  name: string;
+  energy_capacity_kwh: number;
+  energy_stored_kwh: number;
+  max_output_kw: number;
+  max_charge_kw: number;
+  efficiency_percent: number;
+  status: "online" | "maintenance" | "offline";
+  last_flow_kw: number;
+  last_settled_at: string;
+};
+
+type PowerStorageFlowPlan = { storageUnitId: string; flowKw: number };
+
+function settlePowerStorageUnits(provinceId?: string) {
+  const timestamp = now();
+  const rows = db.prepare(`SELECT * FROM power_storage_units
+    WHERE (? IS NULL OR province_id = ?)
+    ORDER BY province_id, unit_code COLLATE NOCASE`)
+    .all(provinceId ?? null, provinceId ?? null) as PowerStorageRow[];
+  if (!rows.length) return [];
+
+  return db.transaction(() => rows.map((row) => {
+    const settlement = settlePowerStorage({
+      capacityKwh: row.energy_capacity_kwh,
+      energyKwh: row.energy_stored_kwh,
+      efficiencyPercent: row.efficiency_percent,
+      lastFlowKw: row.last_flow_kw,
+      lastSettledAt: row.last_settled_at
+    }, timestamp);
+
+    db.prepare(`UPDATE power_storage_units
+      SET energy_stored_kwh = ?, last_settled_at = ?, updated_at = ?
+      WHERE id = ?`)
+      .run(settlement.energyKwh, timestamp, timestamp, row.id);
+
+    if (Math.abs(settlement.energyDeltaKwh) > 0.000001) {
+      const charging = settlement.energyDeltaKwh > 0;
+      db.prepare(`INSERT INTO power_storage_events
+        (id, idempotency_key, storage_unit_id, province_id, locality_id,
+         event_type, quantity_kwh, energy_after_kwh, reason, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(
+          randomUUID(),
+          "storage-settle:" + row.id + ":" + row.last_settled_at + ":" + timestamp,
+          row.id, row.province_id, row.locality_id,
+          charging ? "grid_charge" : "grid_discharge",
+          Math.abs(settlement.energyDeltaKwh),
+          settlement.energyKwh,
+          charging ? "Carga automática con excedente de generación provincial."
+            : "Descarga automática para cubrir demanda de circuitos gestionados.",
+          timestamp
+        );
+    }
+
+    return { ...row, energy_stored_kwh: settlement.energyKwh, last_settled_at: timestamp };
+  }))();
+}
+
+function planPowerStorageFlows(
+  rows: PowerStorageRow[],
+  requestedFlowKw: number
+): PowerStorageFlowPlan[] {
+  let remainingKw = Math.abs(Number.isFinite(requestedFlowKw) ? requestedFlowKw : 0);
+  const charging = requestedFlowKw < 0;
+  const ordered = [...rows].sort((a, b) => a.unit_code.localeCompare(b.unit_code));
+  return ordered.map((row) => {
+    if (row.status !== "online" || remainingKw <= 0) {
+      return { storageUnitId: row.id, flowKw: 0 };
+    }
+    const powerLimit = charging ? row.max_charge_kw : row.max_output_kw;
+    const requested = Math.min(remainingKw, powerLimit);
+    const flowKw = limitPowerStorageFlow(
+      row.energy_stored_kwh,
+      row.energy_capacity_kwh,
+      row.efficiency_percent,
+      charging ? -requested : requested
+    );
+    remainingKw = Math.max(0, remainingKw - Math.abs(flowKw));
+    return { storageUnitId: row.id, flowKw };
+  });
+}
+
+function persistPowerStorageFlows(provinceId: string, flows: PowerStorageFlowPlan[]) {
+  const timestamp = now();
+  const update = db.prepare(`UPDATE power_storage_units
+    SET last_flow_kw = ?, updated_at = ?
+    WHERE id = ? AND province_id = ?`);
+  const transaction = db.transaction(() => {
+    for (const flow of flows) update.run(flow.flowKw, timestamp, flow.storageUnitId, provinceId);
+  });
+  transaction();
 }
 
 function getPowerGridSnapshot(provinceId: string, localityId: string) {
