@@ -8067,7 +8067,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
             .get(shift.id))
         : false;
       const canContribute = Boolean(shift) && matchingJob && !contributed
-        && shiftElapsedSeconds >= 60 && travel.status !== "in_transit";
+        && shiftElapsedSeconds >= 60 && travel.status !== "in_transit" && brigadeHasMaterials;
       const reason = travel.status === "in_transit"
         ? "No puedes trabajar mientras viajas."
         : !employment
@@ -8080,7 +8080,11 @@ app.get("/api/jobs/tasks", async (request, reply) => {
                 ? "Ya has contribuido durante este turno."
                 : shiftElapsedSeconds < 60
                   ? "Completa al menos un minuto de turno para aportar."
-                  : "Puedes aportar un punto de trabajo.";
+                  : !brigadeHasMaterials
+                    ? incomingSupply.deliveryCount > 0
+                      ? "El abastecimiento está en camino; todavía faltan materiales."
+                      : "La empresa no tiene combustible o repuestos suficientes."
+                    : "Puedes aportar un punto de trabajo.";
       const brigadeStock = incident.maintenance_order_id && incident.maintenance_company_id
         ? getPublicEnterpriseStockState(incident.maintenance_company_id, character.province_id, character.locality_id)
         : null;
