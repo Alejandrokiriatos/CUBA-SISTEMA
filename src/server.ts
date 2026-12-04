@@ -6358,8 +6358,15 @@ function runPublicEnterpriseNpcMaintenanceCycle() {
   const timestamp = now();
   const timestampMs = Date.parse(timestamp);
   let worked = 0;
+  let dispatched = 0;
 
-  // Group repair orders by company and locality so each on-duty NPC is assigned at most once per cycle.
+  // Close orphaned assignments when a player or another system has already closed the order.
+  db.prepare(`UPDATE public_enterprise_npc_maintenance_assignments
+    SET status = 'released', updated_at = ?
+    WHERE status IN ('en_route','on_site')
+      AND order_id IN (SELECT id FROM public_enterprise_maintenance_orders
+        WHERE status NOT IN ('open','in_progress'))`).run(timestamp);
+
   const teams = new Map<string, NpcMaintenanceOrderRow[]>();
   for (const order of orders) {
     const key = order.company_id + ":" + order.province_id + ":" + order.locality_id;
@@ -6375,19 +6382,96 @@ function runPublicEnterpriseNpcMaintenanceCycle() {
       if (!staffing.npcRoster.length) continue;
       const operation = getPublicEnterpriseOperation(first.company_id, first.province_id, first.locality_id);
       const operatingPercent = operation?.operatingPercent ?? 0;
+      const rosterById = new Map(staffing.npcRoster.map(npc => [npc.id, npc]));
+      const assignedStaffIds = new Set<string>();
+      const assignedOrderIds = new Set<string>();
+      const assignments = db.prepare(`SELECT a.id, a.order_id, a.npc_staff_id, a.status, a.arrival_at
+        FROM public_enterprise_npc_maintenance_assignments a
+        JOIN public_enterprise_maintenance_orders o ON o.id = a.order_id
+        WHERE o.company_id = ? AND o.province_id = ? AND o.locality_id = ?
+          AND a.status IN ('en_route','on_site')
+        ORDER BY a.assigned_at ASC`)
+        .all(first.company_id, first.province_id, first.locality_id) as {
+          id: string; order_id: string; npc_staff_id: string;
+          status: "en_route" | "on_site"; arrival_at: string;
+        }[];
+
+      for (const assignment of assignments) {
+        const order = teamOrders.find(item => item.id === assignment.order_id);
+        const npc = rosterById.get(assignment.npc_staff_id);
+        if (!order || !npc) {
+          db.prepare("UPDATE public_enterprise_npc_maintenance_assignments SET status = 'released', updated_at = ? WHERE id = ?")
+            .run(timestamp, assignment.id);
+          continue;
+        }
+        const hasLinkedIncident = Boolean(order.source_incident_id || order.water_incident_id
+          || order.mobile_network_site_incident_id || order.power_generation_incident_id);
+        const incidentsOpen =
+          (!order.source_incident_id || Boolean(db.prepare("SELECT 1 FROM locality_service_incidents WHERE id = ? AND status = 'open'").get(order.source_incident_id)))
+          && (!order.water_incident_id || Boolean(db.prepare("SELECT 1 FROM locality_water_incidents WHERE id = ? AND status = 'open'").get(order.water_incident_id)))
+          && (!order.mobile_network_site_incident_id || Boolean(db.prepare("SELECT 1 FROM locality_mobile_network_site_incidents WHERE id = ? AND status = 'open'").get(order.mobile_network_site_incident_id)))
+          && (!order.power_generation_incident_id || Boolean(db.prepare("SELECT 1 FROM power_generation_incidents WHERE id = ? AND status = 'open'").get(order.power_generation_incident_id)));
+        if (!hasLinkedIncident || !incidentsOpen) {
+          db.prepare("UPDATE public_enterprise_npc_maintenance_assignments SET status = 'released', updated_at = ? WHERE id = ?")
+            .run(timestamp, assignment.id);
+          if (!incidentsOpen)
+            db.prepare("UPDATE public_enterprise_maintenance_orders SET status = 'cancelled', closed_at = ? WHERE id = ? AND status IN ('open','in_progress')")
+              .run(timestamp, order.id);
+          continue;
+        }
+
+        assignedStaffIds.add(assignment.npc_staff_id);
+        assignedOrderIds.add(assignment.order_id);
+        if (assignment.status === "en_route" && Date.parse(assignment.arrival_at) > timestampMs) continue;
+        if (assignment.status === "en_route") {
+          db.prepare("UPDATE public_enterprise_npc_maintenance_assignments SET status = 'on_site', updated_at = ? WHERE id = ? AND status = 'en_route'")
+            .run(timestamp, assignment.id);
+        }
+        // A brigade remains assigned at the site, but cannot make progress while its
+        // company's operating capacity is below the minimum emergency threshold.
+        if (operatingPercent < 25) continue;
+        try {
+          const result = settleNpcMaintenanceOrder(order, npc.id, timestamp);
+          if (!result) continue;
+          worked += 1;
+          refreshedLocalities.set(order.province_id + ":" + order.locality_id, {
+            provinceId: order.province_id, localityId: order.locality_id
+          });
+          if (result.waterNeighborhood) {
+            getWaterSectorSnapshot(order.province_id, order.locality_id, result.waterNeighborhood);
+          } else if (result.completed && order.water_incident_id) {
+            getLocalityWaterSnapshot(order.province_id, order.locality_id);
+          }
+          if (result.mobileSiteRestored && order.mobile_network_site_incident_id)
+            notifyMobileNetworkSiteIncidentCharacters(order.mobile_network_site_incident_id, "restored", "", timestamp);
+          if (result.generatorRestored)
+            syncLocalityPowerState(order.province_id, order.locality_id);
+          if (result.completed) {
+            db.prepare("UPDATE public_enterprise_npc_maintenance_assignments SET status = 'released', updated_at = ? WHERE id = ?")
+              .run(timestamp, assignment.id);
+            assignedStaffIds.delete(assignment.npc_staff_id);
+            assignedOrderIds.delete(assignment.order_id);
+          }
+        } catch (error) {
+          if (!(error instanceof Error && error.message === "NPC_STOCK_INSUFFICIENT")) throw error;
+        }
+      }
+
+      const freeRoster = staffing.npcRoster.filter(npc => !assignedStaffIds.has(npc.id));
       const eligibleOrders = teamOrders.filter(order => {
+        if (assignedOrderIds.has(order.id)) return false;
         const lastWorkedAt = order.last_npc_work_at ? Date.parse(order.last_npc_work_at) : 0;
         return !Number.isFinite(lastWorkedAt) || lastWorkedAt <= 0
           || timestampMs - lastWorkedAt >= NPC_MAINTENANCE_WORK_INTERVAL_MS;
       });
-      if (!eligibleOrders.length) continue;
+      if (!freeRoster.length || !eligibleOrders.length || operatingPercent < 25) continue;
 
       const dispatches = dispatchWaterRepairOrders({
         now: timestamp,
-        maxAssignments: staffing.npcRoster.length,
+        maxAssignments: freeRoster.length,
         brigades: [{
           id: teamKey, provinceId: first.province_id, localityId: first.locality_id,
-          workersAvailable: staffing.npcRoster.length, shiftActive: true, operatingPercent
+          workersAvailable: freeRoster.length, shiftActive: true, operatingPercent
         }],
         orders: eligibleOrders.map(order => ({
           id: order.id, provinceId: order.province_id, localityId: order.locality_id,
@@ -6401,25 +6485,17 @@ function runPublicEnterpriseNpcMaintenanceCycle() {
       let rosterIndex = 0;
       for (const dispatch of dispatches) {
         const order = eligibleOrders.find(item => item.id === dispatch.orderId);
-        if (!order) continue;
-        const npc = staffing.npcRoster[rosterIndex];
-        rosterIndex += dispatch.workersAssigned;
-        if (!npc) continue;
-        const result = settleNpcMaintenanceOrder(order, npc.id, timestamp);
-        if (!result) continue;
-        worked += 1;
-        refreshedLocalities.set(order.province_id + ":" + order.locality_id, {
-          provinceId: order.province_id, localityId: order.locality_id
-        });
-        if (result.waterNeighborhood) {
-          getWaterSectorSnapshot(order.province_id, order.locality_id, result.waterNeighborhood);
-        } else if (result.completed && order.water_incident_id) {
-          getLocalityWaterSnapshot(order.province_id, order.locality_id);
+        const npc = freeRoster[rosterIndex];
+        if (!order || !npc) continue;
+        const assignmentId = randomUUID();
+        const inserted = db.prepare(`INSERT OR IGNORE INTO public_enterprise_npc_maintenance_assignments
+          (id, order_id, npc_staff_id, assigned_at, arrival_at, status, updated_at)
+          VALUES (?, ?, ?, ?, ?, 'en_route', ?)`)
+          .run(assignmentId, order.id, npc.id, timestamp, dispatch.estimatedArrivalAt, timestamp);
+        if (inserted.changes === 1) {
+          dispatched += 1;
+          rosterIndex += dispatch.workersAssigned;
         }
-        if (result.mobileSiteRestored && order.mobile_network_site_incident_id)
-          notifyMobileNetworkSiteIncidentCharacters(order.mobile_network_site_incident_id, "restored", "", timestamp);
-        if (result.generatorRestored)
-          syncLocalityPowerState(order.province_id, order.locality_id);
       }
     } catch (error) {
       if (error instanceof Error && error.message === "NPC_STOCK_INSUFFICIENT") continue;
