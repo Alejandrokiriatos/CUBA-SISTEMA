@@ -894,6 +894,7 @@ db.exec(`
     id TEXT PRIMARY KEY,
     idempotency_key TEXT NOT NULL UNIQUE,
     company_id TEXT NOT NULL,
+    origin_company_id TEXT NOT NULL,
     resource_type TEXT NOT NULL CHECK (resource_type IN ('fuel','spare_parts')),
     origin_province_id TEXT NOT NULL,
     origin_locality_id TEXT NOT NULL,
@@ -920,6 +921,13 @@ db.exec(`
     ON public_enterprise_supply_deliveries(company_id, resource_type, destination_province_id, destination_locality_id)
     WHERE status IN ('in_transit','arrived');
 `);
+
+// Additive migration for deliveries created by earlier builds of the supply module.
+const publicSupplyDeliveryColumns = db.pragma("table_info(public_enterprise_supply_deliveries)") as { name: string }[];
+if (publicSupplyDeliveryColumns.length
+  && !publicSupplyDeliveryColumns.some((column) => column.name === "origin_company_id")) {
+  db.exec("ALTER TABLE public_enterprise_supply_deliveries ADD COLUMN origin_company_id TEXT NOT NULL DEFAULT 'empresa-electrica'");
+}
 
 // Migrate the stock ledger so inter-locality transfers have explicit movement types.
 // The rebuild is safe to repeat: it runs only while the old CHECK constraint is present.
