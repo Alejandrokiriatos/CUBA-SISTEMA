@@ -11198,6 +11198,100 @@ app.post<{ Body: {
   return { ok: true, siteId, neighborhood, updatedAt: timestamp };
 });
 
+app.post<{ Body: {
+  provinceId?: string; localityId?: string; siteId?: string;
+  failureType?: "equipment_failure" | "power_system_failure" | "backhaul_failure";
+  severity?: "minor" | "major" | "critical"; reason?: string; requiredWork?: number;
+} }>("/api/admin/mobile-network/site-failure", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Registro de averías de antenas no habilitado." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const b = request.body ?? {};
+  const provinceId = String(b.provinceId ?? "").trim();
+  const localityId = String(b.localityId ?? "").trim();
+  const siteId = String(b.siteId ?? "").trim();
+  const failureType = b.failureType ?? "equipment_failure";
+  const severity = b.severity ?? "major";
+  const reason = String(b.reason ?? "").trim().slice(0, 240);
+  const defaults = { minor: 2, major: 4, critical: 6 };
+  const requiredWork = b.requiredWork ?? defaults[severity];
+  if (!["equipment_failure","power_system_failure","backhaul_failure"].includes(failureType)
+    || !["minor","major","critical"].includes(severity)
+    || !Number.isSafeInteger(requiredWork) || Number(requiredWork) < 1 || Number(requiredWork) > 100)
+    return reply.code(400).send({ error: "El tipo, severidad o trabajo requerido no son válidos." });
+  const site = db.prepare(`SELECT id, site_name, active FROM locality_mobile_network_sites
+    WHERE id = ? AND province_id = ? AND locality_id = ?`)
+    .get(siteId, provinceId, localityId) as { id: string; site_name: string; active: number } | undefined;
+  if (!site) return reply.code(404).send({ error: "La antena no existe en esa localidad." });
+  if (!site.active) return reply.code(409).send({ error: "La antena ya está deshabilitada." });
+  const coverage = db.prepare(`SELECT DISTINCT neighborhood
+    FROM locality_mobile_network_site_coverage WHERE site_id = ?
+    ORDER BY neighborhood COLLATE NOCASE`)
+    .all(siteId) as { neighborhood: string }[];
+  if (!coverage.length)
+    return reply.code(409).send({ error: "Configura primero los barrios cubiertos por esta antena." });
+
+  const timestamp = now();
+  const incidentId = randomUUID();
+  const orderId = randomUUID();
+  const priority = severity === "critical" ? "emergency" : severity === "major" ? "high" : "normal";
+  const required = Number(requiredWork);
+  const description = reason || "Avería de antena: " + failureType;
+  try {
+    db.transaction(() => {
+      const current = db.prepare(`SELECT active FROM locality_mobile_network_sites
+        WHERE id = ? AND province_id = ? AND locality_id = ?`)
+        .get(siteId, provinceId, localityId) as { active: number } | undefined;
+      if (!current || !current.active) throw new Error("SITE_NOT_ACTIVE");
+      if (db.prepare("SELECT 1 FROM locality_mobile_network_site_incidents WHERE site_id = ? AND status = 'open'")
+        .get(siteId)) throw new Error("SITE_INCIDENT_OPEN");
+      db.prepare("UPDATE locality_mobile_network_sites SET active = 0, updated_at = ? WHERE id = ?")
+        .run(timestamp, siteId);
+      db.prepare(`INSERT INTO locality_mobile_network_site_incidents
+        (id, site_id, province_id, locality_id, failure_type, severity, reason,
+         previous_active, affected_neighborhoods_json, required_work, status,
+         maintenance_order_id, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, 'open', ?, ?)`)
+        .run(incidentId, siteId, provinceId, localityId, failureType, severity,
+          description, current.active, required, orderId, timestamp);
+      db.prepare(`INSERT INTO public_enterprise_maintenance_orders
+        (id, company_id, province_id, locality_id, job_id, title, description, priority,
+         required_work, fuel_units_per_work, spare_parts_units_per_work,
+         status, created_at, mobile_network_site_incident_id)
+        VALUES (?, 'telecomunicaciones', ?, ?, 'tecnico-telecom', ?, ?, ?, ?, ?, ?, 'open', ?, ?)`)
+        .run(orderId, provinceId, localityId,
+          "Reparación de antena " + site.site_name, description, priority, required,
+          severity === "critical" ? 2 : 1,
+          failureType === "backhaul_failure" ? 2 : 1,
+          timestamp, incidentId);
+    }).immediate();
+  } catch (error) {
+    if (error instanceof Error && error.message === "SITE_NOT_ACTIVE")
+      return reply.code(409).send({ error: "La antena dejó de estar operativa antes de registrar la avería." });
+    if (error instanceof Error && error.message === "SITE_INCIDENT_OPEN")
+      return reply.code(409).send({ error: "La antena ya tiene una avería pendiente de reparación." });
+    request.log.error(error);
+    return reply.code(409).send({ error: "No se pudo registrar la avería ni crear la orden de reparación." });
+  }
+
+  const infrastructure = getLocalityInfrastructure(provinceId, localityId);
+  const affectedNeighborhoods = infrastructure.mobile_network_available
+    ? coverage.map(item => item.neighborhood).filter(neighborhood =>
+        !getMobileNeighborhoodQuality(provinceId, localityId, neighborhood)?.available)
+    : [];
+  db.prepare("UPDATE locality_mobile_network_site_incidents SET affected_neighborhoods_json = ? WHERE id = ?")
+    .run(JSON.stringify(affectedNeighborhoods), incidentId);
+  notifyMobileNetworkSiteIncidentCharacters(incidentId, "outage", description, timestamp);
+  audit(null, "mobile_network.site_failure", {
+    incidentId, orderId, siteId, provinceId, localityId, failureType, severity, affectedNeighborhoods
+  });
+  return reply.code(201).send({
+    ok: true, incidentId, orderId, siteId, status: "open",
+    affectedNeighborhoods, requiredWork: required, createdAt: timestamp
+  });
+});
+
 app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
   "/api/admin/mobile-network/sites", async (request, reply) => {
     if (!process.env.WORLD_ADMIN_TOKEN)
