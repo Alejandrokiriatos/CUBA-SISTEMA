@@ -23,7 +23,7 @@ import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.j
 import { advanceWaterSectorNetwork } from "./water-sector-network.js";
 import { routeWaterThroughSegments } from "./water-pipe-network.js";
 import { settleWaterRepair } from "./water-repair.js";
-import { dispatchWaterRepairOrders } from "./water-brigade-dispatch.js";
+import { dispatchPublicMaintenanceOrders } from "./public-maintenance-dispatch.js";
 import { allocateWaterAcrossNetwork, settleMainReservoirAfterSectorAllocation } from "./water-network-allocation.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
@@ -6466,7 +6466,7 @@ function runPublicEnterpriseNpcMaintenanceCycle() {
       });
       if (!freeRoster.length || !eligibleOrders.length || operatingPercent < 25) continue;
 
-      const dispatches = dispatchWaterRepairOrders({
+      const dispatches = dispatchPublicMaintenanceOrders({
         now: timestamp,
         maxAssignments: freeRoster.length,
         brigades: [{
