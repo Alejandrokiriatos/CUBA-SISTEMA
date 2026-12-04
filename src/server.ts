@@ -5785,6 +5785,11 @@ function getPhoneConnectivity(characterId: string) {
   return { travel, character, phone, infrastructure, network, online };
 }
 
+function isPhoneNetworkAvailable(connection: ReturnType<typeof getPhoneConnectivity>): boolean {
+  return Boolean(connection && connection.infrastructure.mobile_network_available
+    && (!connection.network.cellularNetworkConfigured || connection.network.available));
+}
+
 function hasInstalledPhoneApplication(characterId: string, appId: string): boolean {
   const phone = db.prepare("SELECT model_id FROM player_phones WHERE character_id = ?")
     .get(characterId) as { model_id: string } | undefined;
@@ -5803,8 +5808,7 @@ function processPhoneSmsOutbox(characterId: string) {
     inTransit: connection.travel.status === "in_transit",
     phonePoweredOn: Boolean(connection.phone.is_powered_on),
     batteryPercent: connection.phone.battery_percent,
-    mobileNetworkAvailable: Boolean(connection.infrastructure.mobile_network_available)
-      && (!connection.network.cellularNetworkConfigured || Boolean(connection.network.available))
+    mobileNetworkAvailable: isPhoneNetworkAvailable(connection)
   }));
   if (!canTransmit) {
     // Keep in-flight SMS in the carrier queue while the sender has no signal,
@@ -5849,8 +5853,7 @@ function deliverPhoneSms(recipientCharacterId: string) {
     inTransit: connection.travel.status === "in_transit",
     phonePoweredOn: Boolean(connection.phone.is_powered_on),
     batteryPercent: connection.phone.battery_percent,
-    mobileNetworkAvailable: Boolean(connection.infrastructure.mobile_network_available)
-      && (!connection.network.cellularNetworkConfigured || Boolean(connection.network.available))
+    mobileNetworkAvailable: isPhoneNetworkAvailable(connection)
   }));
   if (!canReceive) return 0;
   const pending = db.prepare(`SELECT sms.id, sms.body, sender.display_name AS sender_name
@@ -5913,9 +5916,9 @@ function settleActivePhoneCalls(characterId?: string) {
       && caller.travel.status !== "in_transit"
       && recipient.travel.status !== "in_transit"
       && caller.phone.is_powered_on && caller.phone.battery_percent > 0
-      && caller.infrastructure.mobile_network_available && caller.online
+      && isPhoneNetworkAvailable(caller) && caller.online
       && recipient.phone.is_powered_on && recipient.phone.battery_percent > 0
-      && recipient.infrastructure.mobile_network_available && recipient.online);
+      && isPhoneNetworkAvailable(recipient) && recipient.online);
 
     if (!bothReady) {
       const result = db.prepare(`UPDATE player_phone_calls
@@ -6226,8 +6229,8 @@ app.post<{ Body: { appId?: string; action?: string } }>("/api/phone/apps", async
 
   if (!connection.phone.is_powered_on || connection.phone.battery_percent <= 0)
     return reply.code(409).send({ error: "Enciende el teléfono y comprueba la batería antes de descargar." });
-  if (!connection.infrastructure.mobile_network_available)
-    return reply.code(503).send({ error: "No hay red móvil. La descarga no ha comenzado." });
+  if (!isPhoneNetworkAvailable(connection))
+    return reply.code(503).send({ error: "No hay cobertura móvil. La descarga no ha comenzado." });
   if (!hasInstalledPhoneApplication(characterId, "store"))
     return reply.code(403).send({ error: "Drak Apps no está instalado en este dispositivo." });
   if (existing) {
@@ -6326,7 +6329,7 @@ app.get("/api/phone/communications", async (request, reply) => {
     missedCallCount: missedCalls.count,
     incomingCallCount: incomingCalls.length,
     network: connection ? {
-      available: Boolean(connection.infrastructure.mobile_network_available),
+      available: isPhoneNetworkAvailable(connection),
       status: connection.network.status,
       qualityScore: connection.network.qualityScore,
       latencyMs: connection.network.latencyMs
@@ -6354,7 +6357,7 @@ app.post<{ Body: { contactId?: string } }>("/api/phone/calls", async (request, r
     return reply.code(409).send({ error: "No puedes llamar durante un viaje." });
   if (!caller.phone.is_powered_on || caller.phone.battery_percent <= 0)
     return reply.code(409).send({ error: "Necesitas el teléfono encendido y con batería." });
-  if (!caller.infrastructure.mobile_network_available)
+  if (!isPhoneNetworkAvailable(caller))
     return reply.code(503).send({ error: "No hay cobertura móvil para iniciar la llamada." });
 
   const activeForCaller = db.prepare(`SELECT 1 FROM player_phone_calls
@@ -6370,7 +6373,7 @@ app.post<{ Body: { contactId?: string } }>("/api/phone/calls", async (request, r
     .get(recipientId, recipientId));
   const available = Boolean(recipient && recipientPresent && recipient.travel.status !== "in_transit"
     && recipient.phone.is_powered_on && recipient.phone.battery_percent > 0
-    && recipient.infrastructure.mobile_network_available && !recipientBusy);
+    && isPhoneNetworkAvailable(recipient) && !recipientBusy);
 
   const timestamp = now();
   const callId = randomUUID();
@@ -6451,8 +6454,8 @@ app.post<{ Params: { callId: string }; Body: { action?: string } }>(
     const caller = getPhoneConnectivity(call.caller_character_id);
     const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
     const bothOnline = Boolean(self?.online && caller?.online
-      && self.phone.is_powered_on && self.phone.battery_percent > 0 && self.infrastructure.mobile_network_available
-      && caller.phone.is_powered_on && caller.phone.battery_percent > 0 && caller.infrastructure.mobile_network_available
+      && self.phone.is_powered_on && self.phone.battery_percent > 0 && isPhoneNetworkAvailable(self)
+      && caller.phone.is_powered_on && caller.phone.battery_percent > 0 && isPhoneNetworkAvailable(caller)
       && db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?").get(call.caller_character_id, cutoff));
     if (!bothOnline) {
       db.prepare("UPDATE player_phone_calls SET status = 'missed', ended_at = ?, end_reason = 'Conexión perdida' WHERE id = ? AND status = 'ringing'")
@@ -6505,8 +6508,7 @@ app.get<{ Params: { contactId: string } }>("/api/phone/sms/:contactId", async (r
     inTransit: connection.travel.status === "in_transit",
     phonePoweredOn: Boolean(connection.phone.is_powered_on),
     batteryPercent: connection.phone.battery_percent,
-    mobileNetworkAvailable: Boolean(connection.infrastructure.mobile_network_available)
-      && (!connection.network.cellularNetworkConfigured || Boolean(connection.network.available))
+    mobileNetworkAvailable: isPhoneNetworkAvailable(connection)
   })) {
     db.prepare(`UPDATE player_phone_sms SET read_at = COALESCE(read_at, ?)
       WHERE sender_character_id = ? AND recipient_character_id = ? AND delivered_at IS NOT NULL AND read_at IS NULL`)
@@ -6530,7 +6532,7 @@ app.get<{ Params: { contactId: string } }>("/api/phone/sms/:contactId", async (r
   return {
     contactId,
     network: connection ? {
-      available: Boolean(connection.infrastructure.mobile_network_available),
+      available: isPhoneNetworkAvailable(connection),
       status: connection.network.status,
       qualityScore: connection.network.qualityScore,
       latencyMs: connection.network.latencyMs
@@ -6620,8 +6622,8 @@ app.get("/api/phone/used-market", async (request, reply) => {
     return reply.code(409).send({ error: "No puedes consultar el mercado durante un viaje." });
   if (!connection.phone.is_powered_on || connection.phone.battery_percent <= 0)
     return reply.code(409).send({ error: "Necesitas el teléfono encendido." });
-  if (!connection.infrastructure.mobile_network_available)
-    return reply.code(503).send({ error: "Drak Market no está disponible sin conexión móvil." });
+  if (!isPhoneNetworkAvailable(connection))
+    return reply.code(503).send({ error: "Drak Market no está disponible sin cobertura móvil." });
   if (!hasInstalledPhoneApplication(session.character.id, "store"))
     return reply.code(403).send({ error: "Drak Apps no está instalado." });
 
@@ -6667,8 +6669,8 @@ app.post<{ Body: { modelId?: string; priceCents?: number } }>("/api/phone/used-m
   const connection = getPhoneConnectivity(characterId);
   if (!connection || connection.travel.status === "in_transit")
     return reply.code(409).send({ error: "No puedes publicar durante un viaje." });
-  if (!connection.phone.is_powered_on || !connection.infrastructure.mobile_network_available)
-    return reply.code(503).send({ error: "Necesitas el teléfono encendido y conexión móvil." });
+  if (!connection.phone.is_powered_on || !isPhoneNetworkAvailable(connection))
+    return reply.code(503).send({ error: "Necesitas el teléfono encendido y cobertura móvil." });
   if (!hasInstalledPhoneApplication(characterId, "store"))
     return reply.code(403).send({ error: "Drak Apps no está instalado." });
   if (connection.phone.model_id === modelId)
@@ -6715,8 +6717,8 @@ app.post<{ Params: { listingId: string }; Body: { paymentMethod?: string; idempo
     if (!connection || connection.travel.status === "in_transit")
       return reply.code(409).send({ error: "No puedes comprar durante un viaje." });
     if (!connection.phone.is_powered_on || connection.phone.battery_percent <= 0
-        || !connection.infrastructure.mobile_network_available)
-      return reply.code(503).send({ error: "Necesitas el teléfono encendido y conexión móvil." });
+        || !isPhoneNetworkAvailable(connection))
+      return reply.code(503).send({ error: "Necesitas el teléfono encendido y cobertura móvil." });
     if (!hasInstalledPhoneApplication(buyerId, "store"))
       return reply.code(403).send({ error: "Drak Apps no está instalado." });
 
