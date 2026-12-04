@@ -5809,54 +5809,100 @@ function dispatchPublicEnterpriseSupplyForStock(destination: {
       || b.surplus - a.surplus || a.routeSeconds - b.routeSeconds);
   if (!donorCandidates.length) return null;
 
-  const targetUnits = Math.floor(destination.capacity_units * PUBLIC_SUPPLY_TARGET_PERCENT / 100);
-  const requiredUnits = Math.max(0, targetUnits - destination.quantity_units);
-  if (requiredUnits < 1) return null;
-
   for (const donor of donorCandidates) {
+    const transportOperation = getPublicEnterpriseOperation(
+      "transporte-provincial", donor.province_id, donor.locality_id
+    );
+    const destinationTransportOperation = getPublicEnterpriseOperation(
+      "transporte-provincial", destination.province_id, destination.locality_id
+    );
+    const originOperatingPercent = transportOperation?.operatingPercent ?? 0;
+    const destinationOperatingPercent = destinationTransportOperation?.operatingPercent ?? 0;
+    if (originOperatingPercent < 25 || destinationOperatingPercent < 25) continue;
+
     const transportStaffing = getPublicEnterpriseStaffingState(
       "transporte-provincial", donor.province_id, donor.locality_id
     );
-    const driver = transportStaffing.npcRoster[0];
+    const driver = transportStaffing.npcRoster.find((npc) => !db.prepare(
+      "SELECT 1 FROM public_enterprise_supply_deliveries WHERE transport_staff_id = ? AND status IN ('in_transit','arrived')"
+    ).get(npc.id));
     if (!driver) continue;
 
-    const transportFuelCost = donor.province_id === destination.province_id ? 3 : 8;
+    const vehicle = db.prepare(`SELECT sv.vehicle_id, sv.capacity_units, sv.current_province_id,
+        sv.current_locality_id, sv.status AS supply_status,
+        v.code, v.name, v.vehicle_type, v.status AS vehicle_status,
+        v.assigned_route_id, v.fuel_percent, v.condition_percent
+      FROM public_enterprise_supply_vehicles sv
+      JOIN fleet_vehicles v ON v.id = sv.vehicle_id
+      WHERE sv.status = 'available'
+        AND sv.current_province_id = ? AND sv.current_locality_id = ?
+        AND v.vehicle_type IN ('truck','van') AND v.status = 'active'
+        AND v.assigned_route_id IS NULL AND v.condition_percent > 0
+      ORDER BY v.condition_percent DESC, v.fuel_percent DESC, v.code COLLATE NOCASE
+      LIMIT 1`)
+      .get(donor.province_id, donor.locality_id) as {
+        vehicle_id: string; capacity_units: number;
+        current_province_id: string; current_locality_id: string;
+        supply_status: string; code: string; name: string; vehicle_type: string;
+        vehicle_status: string; assigned_route_id: string | null;
+        fuel_percent: number; condition_percent: number;
+      } | undefined;
+    if (!vehicle) continue;
+
+    const travel = calculatePublicSupplyTravelProfile({
+      baseTravelSeconds: donor.routeSeconds,
+      originOperatingPercent,
+      destinationOperatingPercent,
+      vehicleConditionPercent: vehicle.condition_percent
+    });
+    const transportFuelCost = (donor.province_id === destination.province_id ? 3 : 8)
+      + Math.ceil((100 - travel.routeOperatingPercent) / 20);
     const transportStock = getPublicEnterpriseStockState(
       "transporte-provincial", donor.province_id, donor.locality_id
     ).fuel;
-    let availableSurplus = donor.surplus;
-    if (donor.company_id === "transporte-provincial" && destination.resource_type === "fuel")
-      availableSurplus -= transportFuelCost;
-    if (availableSurplus < 1 || transportStock.quantityUnits < transportFuelCost) continue;
-
-    const currentDestination = ensurePublicEnterpriseStock(
-      destination.company_id, destination.province_id, destination.locality_id, destination.resource_type
-    );
-    const currentDonor = ensurePublicEnterpriseStock(
-      donor.company_id, donor.province_id, donor.locality_id, destination.resource_type
-    );
-    const liveRequired = Math.max(0,
-      Math.floor(currentDestination.capacity_units * PUBLIC_SUPPLY_TARGET_PERCENT / 100)
-      - currentDestination.quantity_units);
-    const liveSurplus = currentDonor.quantity_units
-      - Math.ceil(currentDonor.capacity_units * PUBLIC_SUPPLY_SOURCE_RESERVE_PERCENT / 100)
-      - (donor.company_id === "transporte-provincial" && destination.resource_type === "fuel" ? transportFuelCost : 0);
-    const quantity = Math.min(
-      liveRequired,
-      liveSurplus,
-      PUBLIC_SUPPLY_BATCH_LIMITS[destination.resource_type]
-    );
-    if (quantity < 1) continue;
+    if (transportStock.quantityUnits < transportFuelCost
+      || vehicle.fuel_percent < travel.vehicleFuelCostPercent) continue;
 
     const deliveryId = randomUUID();
     const idempotencyKey = "auto-public-supply:" + deliveryId;
     const departureAt = now();
-    const arrivalAt = new Date(Date.now() + donor.routeSeconds * 1000).toISOString();
+    const arrivalAt = new Date(Date.now() + travel.durationSeconds * 1000).toISOString();
     try {
       const result = db.transaction(() => {
         const alreadyActive = db.prepare("SELECT 1 FROM public_enterprise_supply_deliveries WHERE company_id = ? AND resource_type = ? AND destination_province_id = ? AND destination_locality_id = ? AND status IN ('in_transit','arrived')")
           .get(destination.company_id, destination.resource_type, destination.province_id, destination.locality_id);
         if (alreadyActive) return null;
+
+        const driverBusy = db.prepare("SELECT 1 FROM public_enterprise_supply_deliveries WHERE transport_staff_id = ? AND status IN ('in_transit','arrived')")
+          .get(driver.id);
+        if (driverBusy) return null;
+
+        const liveVehicle = db.prepare(`SELECT sv.capacity_units, sv.current_province_id, sv.current_locality_id,
+            sv.status AS supply_status, v.fuel_percent, v.condition_percent,
+            v.status AS vehicle_status, v.vehicle_type, v.assigned_route_id
+          FROM public_enterprise_supply_vehicles sv
+          JOIN fleet_vehicles v ON v.id = sv.vehicle_id
+          WHERE sv.vehicle_id = ?`)
+          .get(vehicle.vehicle_id) as {
+            capacity_units: number; current_province_id: string; current_locality_id: string;
+            supply_status: string; fuel_percent: number; condition_percent: number;
+            vehicle_status: string; vehicle_type: string; assigned_route_id: string | null;
+          } | undefined;
+        if (!liveVehicle || liveVehicle.supply_status !== "available"
+          || liveVehicle.current_province_id !== donor.province_id
+          || liveVehicle.current_locality_id !== donor.locality_id
+          || liveVehicle.vehicle_status !== "active"
+          || !["truck","van"].includes(liveVehicle.vehicle_type)
+          || liveVehicle.assigned_route_id !== null || liveVehicle.condition_percent <= 0)
+          return null;
+
+        const liveTravel = calculatePublicSupplyTravelProfile({
+          baseTravelSeconds: donor.routeSeconds,
+          originOperatingPercent,
+          destinationOperatingPercent,
+          vehicleConditionPercent: liveVehicle.condition_percent
+        });
+        if (liveVehicle.fuel_percent < liveTravel.vehicleFuelCostPercent) return null;
 
         const destStock = ensurePublicEnterpriseStock(
           destination.company_id, destination.province_id, destination.locality_id, destination.resource_type
@@ -5864,25 +5910,36 @@ function dispatchPublicEnterpriseSupplyForStock(destination: {
         const originStock = ensurePublicEnterpriseStock(
           donor.company_id, donor.province_id, donor.locality_id, destination.resource_type
         );
-        const reservedDestinationUnits = Math.floor(destStock.capacity_units * PUBLIC_SUPPLY_TARGET_PERCENT / 100)
-          - destStock.quantity_units;
+        const reservedDestinationUnits = Math.max(0,
+          Math.floor(destStock.capacity_units * PUBLIC_SUPPLY_TARGET_PERCENT / 100)
+          - destStock.quantity_units);
         const reserveFloor = Math.ceil(originStock.capacity_units * PUBLIC_SUPPLY_SOURCE_RESERVE_PERCENT / 100);
-        const transportFuelReserve = donor.company_id === "transporte-provincial" && destination.resource_type === "fuel"
-          ? transportFuelCost : 0;
+        const transportFuelReserve = donor.company_id === "transporte-provincial"
+          && destination.resource_type === "fuel" ? transportFuelCost : 0;
         const availableUnits = originStock.quantity_units - reserveFloor - transportFuelReserve;
         const finalQuantity = Math.min(
           reservedDestinationUnits,
           availableUnits,
-          PUBLIC_SUPPLY_BATCH_LIMITS[destination.resource_type]
+          PUBLIC_SUPPLY_BATCH_LIMITS[destination.resource_type],
+          liveVehicle.capacity_units
         );
         if (finalQuantity < 1) return null;
 
-        db.prepare("INSERT INTO public_enterprise_supply_deliveries (id, idempotency_key, company_id, origin_company_id, resource_type, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, quantity_units, transport_company_id, transport_staff_id, transport_fuel_units, status, departure_at, arrival_at, created_at, updated_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'transporte-provincial', ?, ?, 'in_transit', ?, ?, ?, ?, ?)")
+        const finalArrivalAt = new Date(Date.parse(departureAt) + liveTravel.durationSeconds * 1000).toISOString();
+        const inserted = db.prepare(`INSERT INTO public_enterprise_supply_deliveries
+          (id, idempotency_key, company_id, origin_company_id, resource_type,
+           origin_province_id, origin_locality_id, destination_province_id, destination_locality_id,
+           quantity_units, transport_company_id, transport_staff_id, transport_vehicle_id,
+           transport_fuel_units, status, departure_at, arrival_at, created_at, updated_at, notes)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'transporte-provincial', ?, ?, ?, 'in_transit', ?, ?, ?, ?, ?)`)
           .run(deliveryId, idempotencyKey, destination.company_id, donor.company_id,
             destination.resource_type, donor.province_id, donor.locality_id,
             destination.province_id, destination.locality_id, finalQuantity,
-            driver.id, transportFuelCost, departureAt, arrivalAt, departureAt, departureAt,
-            "Distribución automática entre almacenes estatales; inventario transferido, no creado.");
+            driver.id, liveVehicle ? vehicle.vehicle_id : null, transportFuelCost,
+            departureAt, finalArrivalAt, departureAt, departureAt,
+            "Distribución estatal con camión registrado; inventario transferido, no creado.");
+        if (inserted.changes !== 1) throw new Error("SUPPLY_DELIVERY_INSERT_FAILED");
+
         changePublicEnterpriseStock(
           donor.company_id, donor.province_id, donor.locality_id,
           destination.resource_type, -finalQuantity, "supply_transfer_out",
@@ -5894,15 +5951,32 @@ function dispatchPublicEnterpriseSupplyForStock(destination: {
           "fuel", transportFuelCost, "Combustible de transporte para distribución estatal.",
           "public-supply-transport:" + deliveryId, null, deliveryId
         );
+        const vehicleChanged = db.prepare(`UPDATE fleet_vehicles
+          SET fuel_percent = fuel_percent - ?, mileage = mileage + ?
+          WHERE id = ? AND status = 'active' AND fuel_percent >= ?`)
+          .run(liveTravel.vehicleFuelCostPercent,
+            Math.max(1, Math.ceil(liveTravel.durationSeconds / 60)),
+            vehicle.vehicle_id, liveTravel.vehicleFuelCostPercent);
+        if (vehicleChanged.changes !== 1) throw new Error("SUPPLY_VEHICLE_UNAVAILABLE");
+        const supplyVehicleChanged = db.prepare(`UPDATE public_enterprise_supply_vehicles
+          SET status = 'in_transit', updated_at = ?
+          WHERE vehicle_id = ? AND status = 'available'`)
+          .run(departureAt, vehicle.vehicle_id);
+        if (supplyVehicleChanged.changes !== 1) throw new Error("SUPPLY_VEHICLE_UNAVAILABLE");
+
         return {
-          id: deliveryId, quantityUnits: finalQuantity, arrivalAt,
+          id: deliveryId, quantityUnits: finalQuantity, departureAt,
+          arrivalAt: finalArrivalAt, durationSeconds: liveTravel.durationSeconds,
+          vehicleId: vehicle.vehicle_id, vehicleCode: vehicle.code,
+          driverId: driver.id, driverName: driver.displayName,
           originCompanyId: donor.company_id, originProvinceId: donor.province_id,
           originLocalityId: donor.locality_id
         };
       }).immediate();
       if (result) return result;
     } catch (error) {
-      if (error instanceof Error && error.message === "PUBLIC_STOCK_INSUFFICIENT") continue;
+      if (error instanceof Error
+        && ["PUBLIC_STOCK_INSUFFICIENT","SUPPLY_VEHICLE_UNAVAILABLE"].includes(error.message)) continue;
       app.log.error({ error, companyId: destination.company_id,
         provinceId: destination.province_id, localityId: destination.locality_id },
         "No se pudo despachar un suministro estatal");
