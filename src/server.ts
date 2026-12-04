@@ -8363,10 +8363,13 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
         v.condition_percent, sv.capacity_units
       FROM fleet_vehicles v
       JOIN public_enterprise_supply_vehicles sv ON sv.vehicle_id = v.id
-      WHERE v.company_id = 'transporte-provincial'
+      WHERE v.company_id IN ('empresa-transporte','transporte-provincial')
         AND v.vehicle_type IN ('truck','van')
-        AND v.status = 'active' AND v.fuel_percent > 0 AND v.condition_percent > 0
+        AND v.status = 'active' AND v.assigned_route_id IS NULL
+        AND v.fuel_percent > 0 AND v.condition_percent > 0
         AND sv.status = 'available'
+        AND NOT EXISTS (SELECT 1 FROM power_fuel_tankers pt
+          WHERE pt.vehicle_id = v.id AND pt.status IN ('in_transit','arrived'))
         AND sv.current_province_id = ? AND sv.current_locality_id = ?
         AND MIN(v.capacity, sv.capacity_units) >= ?
       ORDER BY v.condition_percent DESC, v.fuel_percent DESC, v.created_at ASC LIMIT 1`)
@@ -8433,9 +8436,15 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
           "fuel", transportFuelCost, "Combustible para reparto de mercancías estatales.",
           "market-delivery-transport:" + deliveryId, null, deliveryId
         );
-        db.prepare("UPDATE fleet_vehicles SET fuel_percent = MAX(0, fuel_percent - ?), mileage = mileage + ?, status = 'active' WHERE id = ? AND status = 'active'")
-          .run(travelProfile.vehicleFuelCostPercent,
-            Math.max(1, Math.ceil(travelProfile.durationSeconds / 60)), transportVehicle.id);
+        const vehicleWearPercent = Math.max(0.01, Math.ceil(travelProfile.durationSeconds / 60) * 0.005);
+        const vehicleChanged = db.prepare(`UPDATE fleet_vehicles
+          SET fuel_percent = fuel_percent - ?, condition_percent = MAX(0, condition_percent - ?),
+              mileage = mileage + ?
+          WHERE id = ? AND status = 'active' AND fuel_percent >= ? AND condition_percent > 0`)
+          .run(travelProfile.vehicleFuelCostPercent, vehicleWearPercent,
+            Math.max(1, Math.ceil(travelProfile.durationSeconds / 60)),
+            transportVehicle.id, travelProfile.vehicleFuelCostPercent);
+        if (vehicleChanged.changes !== 1) throw new Error("MARKET_TRUCK_UNAVAILABLE");
         const vehicleReservation = db.prepare("UPDATE public_enterprise_supply_vehicles SET status = 'in_transit', updated_at = ? WHERE vehicle_id = ? AND status = 'available'")
           .run(departureAt, transportVehicle.id);
         if (vehicleReservation.changes !== 1) throw new Error("MARKET_TRUCK_UNAVAILABLE");
@@ -8520,8 +8529,15 @@ function processMarketSupplyArrivals() {
         db.prepare("UPDATE locality_market_supply_deliveries SET status = 'delivered', delivered_at = ?, updated_at = ? WHERE id = ? AND status = 'arrived'")
           .run(timestamp, timestamp, delivery.id);
         if (current.transport_vehicle_id) {
-          db.prepare("UPDATE public_enterprise_supply_vehicles SET status = 'available', updated_at = ? WHERE vehicle_id = ? AND status = 'arrived'")
-            .run(timestamp, current.transport_vehicle_id);
+          db.prepare(`UPDATE public_enterprise_supply_vehicles
+            SET status = CASE WHEN EXISTS (
+                  SELECT 1 FROM fleet_vehicles v
+                  WHERE v.id = ? AND v.status = 'active'
+                    AND v.condition_percent > 0 AND v.assigned_route_id IS NULL
+                ) THEN 'available' ELSE 'maintenance' END,
+                updated_at = ?
+            WHERE vehicle_id = ? AND status = 'arrived'`)
+            .run(current.transport_vehicle_id, timestamp, current.transport_vehicle_id);
         }
         return "delivered";
       }).immediate();
