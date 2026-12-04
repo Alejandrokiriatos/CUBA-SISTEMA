@@ -3486,6 +3486,14 @@ function applyWaterDistributionSummaryToLocalitySnapshot(
   base: Record<string, any>
 ) {
   if (!base.configured) return base;
+  const equippedCount = db.prepare(`SELECT COUNT(*) AS count
+    FROM locality_water_sector_equipment e
+    JOIN locality_water_sectors s
+      ON s.province_id = e.province_id AND s.locality_id = e.locality_id
+      AND s.neighborhood = e.neighborhood COLLATE NOCASE
+    WHERE e.province_id = ? AND e.locality_id = ?`)
+    .get(provinceId, localityId) as { count: number };
+  if (equippedCount.count === 0) return base;
   const settlement = db.prepare(`SELECT total_demand_m3, total_delivered_m3,
       total_unmet_m3, interval_hours, last_settled_at
     FROM locality_water_distribution_settlements
