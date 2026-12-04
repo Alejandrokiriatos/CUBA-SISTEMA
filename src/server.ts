@@ -522,6 +522,16 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
     ORDER BY CASE priority WHEN 'emergency' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
       created_at ASC LIMIT 30`)
     .all(character.province_id, character.locality_id);
+  const supplyDeliveries = db.prepare(`SELECT d.id, d.company_id, d.origin_company_id,
+      d.resource_type, d.origin_province_id, d.origin_locality_id,
+      d.quantity_units, d.status, d.departure_at, d.arrival_at,
+      n.display_name AS transport_staff_name
+    FROM public_enterprise_supply_deliveries d
+    JOIN public_enterprise_npc_staff n ON n.id = d.transport_staff_id
+    WHERE d.destination_province_id = ? AND d.destination_locality_id = ?
+      AND d.status IN ('in_transit','arrived')
+    ORDER BY d.arrival_at, d.created_at`)
+    .all(character.province_id, character.locality_id);
   return {
     provinceId: character.province_id,
     localityId: character.locality_id,
@@ -532,7 +542,7 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
       networkStatus: network.status,
       networkQualityScore: network.qualityScore
     },
-    companies, maintenanceOrders, updatedAt: now()
+    companies, maintenanceOrders, supplyDeliveries, updatedAt: now()
   };
 });
 
@@ -1035,6 +1045,53 @@ app.post<{ Body: {
     updatedAt: timestamp
   };
 });
+
+
+app.get<{ Querystring: { companyId?: string; provinceId?: string; localityId?: string } }>(
+  "/api/admin/public-enterprises/stock", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Consulta de inventarios no habilitada." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const companyId = String(request.query.companyId ?? "").trim();
+    const provinceId = String(request.query.provinceId ?? "").trim();
+    const localityId = String(request.query.localityId ?? "").trim();
+    if (companyId && !PUBLIC_COMPANIES.some((company) => company.id === companyId))
+      return reply.code(400).send({ error: "Empresa estatal no válida." });
+    if (Boolean(provinceId) !== Boolean(localityId))
+      return reply.code(400).send({ error: "Indica provincia y localidad juntas." });
+    if (provinceId) {
+      const { findLocality } = await import("./world-data.js");
+      if (!findLocality(provinceId, localityId))
+        return reply.code(400).send({ error: "La provincia o localidad no existe." });
+    }
+
+    const filters: string[] = [];
+    const values: string[] = [];
+    if (companyId) { filters.push("s.company_id = ?"); values.push(companyId); }
+    if (provinceId) {
+      filters.push("s.province_id = ? AND s.locality_id = ?");
+      values.push(provinceId, localityId);
+    }
+    const where = filters.length ? "WHERE " + filters.join(" AND ") : "";
+    const stock = db.prepare("SELECT s.company_id, s.province_id, s.locality_id, s.resource_type, s.quantity_units, s.capacity_units, s.updated_at, COALESCE((SELECT SUM(d.quantity_units) FROM public_enterprise_supply_deliveries d WHERE d.company_id = s.company_id AND d.resource_type = s.resource_type AND d.destination_province_id = s.province_id AND d.destination_locality_id = s.locality_id AND d.status IN ('in_transit','arrived')), 0) AS incoming_units FROM public_enterprise_stock s " + where + " ORDER BY s.province_id, s.locality_id, s.company_id, s.resource_type")
+      .all(...values) as {
+        company_id: string; province_id: string; locality_id: string; resource_type: PublicEnterpriseStockType;
+        quantity_units: number; capacity_units: number; updated_at: string; incoming_units: number;
+      }[];
+    return {
+      ok: true,
+      stock: stock.map((item) => ({
+        companyId: item.company_id, provinceId: item.province_id, localityId: item.locality_id,
+        resourceType: item.resource_type, quantityUnits: item.quantity_units,
+        capacityUnits: item.capacity_units,
+        percent: Math.round(item.quantity_units / item.capacity_units * 100),
+        incomingUnits: item.incoming_units, updatedAt: item.updated_at
+      })),
+      updatedAt: now()
+    };
+  }
+);
 
 app.post<{ Body: {
   companyId?: string; provinceId?: string; localityId?: string; resourceType?: string;
