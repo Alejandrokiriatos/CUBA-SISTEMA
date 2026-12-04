@@ -484,3 +484,12 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Al completar el mantenimiento se restaura el estado anterior del tramo; las rutas hidráulicas vuelven a poder utilizarlo.
 - La base SQLite incorpora columnas aditivas para asociar incidente y tramo y recuperar sus valores anteriores.
 - Pendiente: avisos ciudadanos específicos por tramo, pruebas de integración y distribución multipunto de caudal.
+
+
+### Notificaciones ciudadanas de agua — integración en bandeja existente
+- Se amplió la categoría permitida de `player_notifications` con `water` mediante migración aditiva que copia los avisos existentes y conserva sus estados de lectura.
+- Las incidencias de barrio se notifican a residentes con vivienda en ese barrio; los fallos de fuente/bomba se notifican a la localidad.
+- Para averías por tramo se calcula el conjunto de barrios que pierde ruta desde `source` al comparar la red aislada con la red hipotéticamente restaurada. Si existe ruta alternativa, ese barrio no recibe aviso de corte por ese tramo.
+- Al finalizar la orden de acueducto se envía aviso de restablecimiento a la misma zona afectada.
+- Los avisos son persistentes y aparecen en la API de notificaciones existente.
+- Pendiente de validación: ejecutar typecheck, pruebas SQLite y pruebas de integración con rutas alternativas y residentes reales. No se ejecutó GitHub Actions.
