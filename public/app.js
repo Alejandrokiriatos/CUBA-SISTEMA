@@ -4560,26 +4560,30 @@ let pendingBusinessPayrollKey = null;
 async function loadBusinessPayroll() {
   const business = businessState?.businesses?.find((item) => item.status === "active");
   const panel = $("#business-payroll-tool");
-  if (!business || !business.permissions?.manageFunds) {
+  if (!business) {
     panel.classList.add("hidden");
     return;
   }
   panel.classList.remove("hidden");
-  const select = $("#business-payroll-employee");
-  const previous = select.value;
-  select.replaceChildren();
-  const placeholder = document.createElement("option");
-  placeholder.value = "";
-  placeholder.textContent = "Selecciona un empleado";
-  select.append(placeholder);
-  for (const member of (business.members || []).filter((item) => item.role !== "owner")) {
-    const option = document.createElement("option");
-    option.value = member.characterId;
-    option.textContent = member.displayName + " · " + (BUSINESS_ROLE_LABELS[member.role] || member.role);
-    select.append(option);
+  const ownerView = Boolean(business.permissions?.manageFunds);
+  $("#business-payroll-form").classList.toggle("hidden", !ownerView);
+  if (ownerView) {
+    const select = $("#business-payroll-employee");
+    const previous = select.value;
+    select.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Selecciona un empleado";
+    select.append(placeholder);
+    for (const member of (business.members || []).filter((item) => item.role !== "owner")) {
+      const option = document.createElement("option");
+      option.value = member.characterId;
+      option.textContent = member.displayName + " · " + (BUSINESS_ROLE_LABELS[member.role] || member.role);
+      select.append(option);
+    }
+    if ([...select.options].some((option) => option.value === previous)) select.value = previous;
+    if (!$("#business-payroll-period").value) $("#business-payroll-period").value = new Date().toISOString().slice(0, 7);
   }
-  if ([...select.options].some((option) => option.value === previous)) select.value = previous;
-  if (!$("#business-payroll-period").value) $("#business-payroll-period").value = new Date().toISOString().slice(0, 7);
   try {
     const data = await api("/api/businesses/" + encodeURIComponent(business.id) + "/payroll");
     const list = $("#business-payroll-list");
@@ -4587,7 +4591,7 @@ async function loadBusinessPayroll() {
     if (!data.payments?.length) {
       const empty = document.createElement("p");
       empty.className = "presence-empty";
-      empty.textContent = "Todavía no se han liquidado salarios.";
+      empty.textContent = ownerView ? "Todavía no se han liquidado salarios." : "Todavía no tienes pagos de nómina registrados.";
       list.append(empty);
       return;
     }
@@ -4597,7 +4601,7 @@ async function loadBusinessPayroll() {
       const copy = document.createElement("span");
       copy.className = "business-stock-copy";
       const title = document.createElement("strong");
-      title.textContent = payment.employeeName + " · " + formatCUP(payment.amountCents);
+      title.textContent = (ownerView ? payment.employeeName + " · " : "") + formatCUP(payment.amountCents);
       const detail = document.createElement("small");
       detail.textContent = "Período " + payment.period + (payment.note ? " · " + payment.note : "") + " · " + new Date(payment.createdAt).toLocaleString("es-ES");
       copy.append(title, detail);
