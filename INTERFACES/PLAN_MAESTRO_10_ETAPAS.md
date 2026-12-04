@@ -408,8 +408,10 @@ La siguiente fase de trabajo debe completar las dependencias nacionales antes de
 **Regla de alcance:** la expansión de empresas privadas queda pausada hasta completar este bloque nacional.
 
 
-## Avance técnico: acueducto sectorizado
+## Avance técnico: acueducto sectorizado y brigadas
 
-Se completó un bloque de ampliación de la etapa 4: depósitos secundarios, estaciones de bombeo por barrio, respaldo eléctrico, pérdidas por fugas y persistencia del volumen almacenado. La configuración se realiza por API administrativa protegida y el estado se refleja en la consulta ciudadana del agua.
+La etapa 4 ya dispone de depósitos secundarios, estaciones de bombeo por barrio, respaldo eléctrico, pérdidas por fugas, topología de tuberías y reparto multipunto con liquidación persistente. Las averías de tramos, válvulas, bombas y fuentes abren órdenes vinculadas a la Empresa de Acueductos; al completar el trabajo se restaura la configuración anterior del activo.
 
-Siguiente prioridad: distribución de caudal por demanda entre sectores, topología básica de tramos, integración completa de averías y reparación laboral por barrio, y panel administrativo. La validación automatizada local sigue pendiente; no ejecutar CI innecesariamente mientras la cuota de Actions esté limitada.
+Se integró el despacho autónomo de brigadas NPC para las empresas públicas: prioriza averías, respeta el turno y la capacidad operativa, guarda las asignaciones y la hora estimada de llegada, espera hasta que la brigada esté en el lugar y consume combustible/repuestos solo por trabajo acreditado. El panel Empleo recibe el estado de la asignación.
+
+Siguiente prioridad: mejorar el abastecimiento logístico de repuestos y cisternas, completar los paneles administrativos visuales y profundizar el registro histórico/telemetría por sector. La validación automatizada completa del servidor sigue pendiente; se validó localmente el módulo puro de despacho y la sintaxis de los índices SQLite añadidos. No consumir GitHub Actions mientras la cuota esté limitada.
