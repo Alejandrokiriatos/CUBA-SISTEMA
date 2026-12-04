@@ -3227,6 +3227,7 @@ function settleWaterLocalityDistribution(
         sourceUsedM3: networkShare?.sourceUsedM3 ?? 0,
         networkLostM3: networkShare?.lostM3 ?? 0,
         networkPaths: networkShare?.paths ?? [],
+        distributionPriority: row.distribution_priority,
         equipmentState
       };
     }
@@ -3288,7 +3289,7 @@ function getWaterSectorSnapshot(
       storage_capacity_m3: number; stored_volume_m3: number;
       local_source_capacity_m3_day: number; daily_demand_m3: number;
       pump_power_kw: number; backup_power_kw: number; energy_kwh_per_m3: number;
-      leakage_factor_percent: number; last_settled_at: string;
+      leakage_factor_percent: number; distribution_priority: number; last_settled_at: string;
     } | undefined;
 
   let effectiveState = state;
@@ -3332,6 +3333,7 @@ function getWaterSectorSnapshot(
       sourceUsedM3: allocation?.sourceUsedM3 ?? 0,
       networkLostM3: allocation?.networkLostM3 ?? 0,
       networkPaths: allocation?.networkPaths ?? [],
+      distributionPriority: equipment!.distribution_priority,
       locallyPumpedM3: settledState.locallyPumpedM3,
       receivedFromMainM3: settledState.receivedFromMainM3,
       leakageM3: settledState.leakageM3,
@@ -10634,7 +10636,7 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
         neighborhood: string; storage_capacity_m3: number; stored_volume_m3: number;
         local_source_capacity_m3_day: number; daily_demand_m3: number;
         pump_power_kw: number; backup_power_kw: number; energy_kwh_per_m3: number;
-        leakage_factor_percent: number; last_settled_at: string; notes: string;
+        leakage_factor_percent: number; distribution_priority: number; last_settled_at: string; notes: string;
         pipe_condition_percent: number; valve_open: number;
       }[];
     const timestamp = now();
@@ -10663,6 +10665,7 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
         sourceUsedM3: allocation?.sourceUsedM3 ?? 0,
         networkLostM3: allocation?.networkLostM3 ?? 0,
         networkPaths: allocation?.networkPaths ?? [],
+        distributionPriority: row.distribution_priority,
         dailyDemandM3: row.daily_demand_m3,
         storageCapacityM3: row.storage_capacity_m3,
         notes: row.notes
