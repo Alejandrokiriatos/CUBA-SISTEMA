@@ -18,6 +18,7 @@ import {
 } from "./phone-data.js";
 import { calculateBatteryPercent, getTravelDurationSeconds } from "./game-rules.js";
 import { normalizeNearbyPlayerLimit } from "./world-presence.js";
+import { calculatePublicEnterpriseBalance, isValidPublicEnterpriseFinanceEntry } from "./public-enterprise-finance.js";
 import { settlePowerFuelTank } from "./power-grid-fuel.js";
 import { limitPowerStorageFlow, settlePowerStorage } from "./power-grid-storage.js";
 import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.js";
@@ -1121,16 +1122,10 @@ app.post<{ Body: {
   const idempotencyKey = String(body.idempotencyKey ?? "").trim().slice(0, 120);
   const description = String(body.description ?? "").trim().slice(0, 240);
   const referenceId = String(body.referenceId ?? "").trim().slice(0, 120) || null;
-  const incomeCategories = ["budget_allocation","service_revenue","sales_revenue"];
-  const expenseCategories = ["salary","fuel","spare_parts","maintenance","logistics","operating_cost"];
-  const validCategory = movementType === "income" ? incomeCategories.includes(category)
-    : movementType === "expense" ? expenseCategories.includes(category) : false;
   if (!PUBLIC_COMPANIES.some((company) => company.id === companyId))
     return reply.code(400).send({ error: "Empresa estatal no válida." });
-  if (!validCategory)
-    return reply.code(400).send({ error: "La categoría no corresponde al tipo de movimiento." });
-  if (!Number.isSafeInteger(amountCents) || Number(amountCents) <= 0 || Number(amountCents) > 2_000_000_000)
-    return reply.code(400).send({ error: "El importe debe ser un entero positivo en centavos." });
+  if (!isValidPublicEnterpriseFinanceEntry(movementType, category, Number(amountCents)))
+    return reply.code(400).send({ error: "Tipo, categoría o importe contable no válido." });
   if (!idempotencyKey) return reply.code(400).send({ error: "Falta la clave de operación." });
   const { findLocality } = await import("./world-data.js");
   if (!findLocality(provinceId, localityId))
@@ -1154,9 +1149,10 @@ app.post<{ Body: {
       const account = db.prepare(`SELECT balance_cents FROM public_enterprise_financial_accounts
         WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
         .get(companyId, provinceId, localityId) as { balance_cents: number };
-      const delta = movementType === "income" ? Number(amountCents) : -Number(amountCents);
-      const nextBalance = account.balance_cents + delta;
-      if (nextBalance < 0) throw new Error("PUBLIC_ENTERPRISE_INSUFFICIENT_FUNDS");
+      const nextBalance = calculatePublicEnterpriseBalance(
+        account.balance_cents, movementType as "income" | "expense", Number(amountCents)
+      );
+      if (nextBalance === null) throw new Error("PUBLIC_ENTERPRISE_INSUFFICIENT_FUNDS");
       db.prepare(`UPDATE public_enterprise_financial_accounts SET balance_cents = ?, updated_at = ?
         WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
         .run(nextBalance, timestamp, companyId, provinceId, localityId);
