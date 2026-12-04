@@ -5989,6 +5989,7 @@ function processPublicEnterpriseSupplyArrivals() {
   const timestamp = now();
   const ready = db.prepare("SELECT * FROM public_enterprise_supply_deliveries WHERE status IN ('in_transit','arrived') AND arrival_at <= ? ORDER BY arrival_at, id LIMIT 300")
     .all(timestamp) as PublicEnterpriseSupplyRow[];
+  let arrived = 0;
   let delivered = 0;
   let waitingForCapacity = 0;
   for (const delivery of ready) {
@@ -5998,9 +5999,18 @@ function processPublicEnterpriseSupplyArrivals() {
           .get(delivery.id) as { status: string; quantity_units: number } | undefined;
         if (!current || !["in_transit", "arrived"].includes(current.status)) return "skipped";
         if (current.status === "in_transit") {
-          db.prepare("UPDATE public_enterprise_supply_deliveries SET status = 'arrived', updated_at = ? WHERE id = ? AND status = 'in_transit'")
+          const changed = db.prepare("UPDATE public_enterprise_supply_deliveries SET status = 'arrived', updated_at = ? WHERE id = ? AND status = 'in_transit'")
             .run(timestamp, delivery.id);
+          if (changed.changes !== 1) return "skipped";
+          if (delivery.transport_vehicle_id) {
+            db.prepare(`UPDATE public_enterprise_supply_vehicles
+              SET status = 'arrived', current_province_id = ?, current_locality_id = ?, updated_at = ?
+              WHERE vehicle_id = ? AND status = 'in_transit'`)
+              .run(delivery.destination_province_id, delivery.destination_locality_id,
+                timestamp, delivery.transport_vehicle_id);
+          }
         }
+
         const stock = ensurePublicEnterpriseStock(
           delivery.company_id, delivery.destination_province_id,
           delivery.destination_locality_id, delivery.resource_type
@@ -6016,19 +6026,28 @@ function processPublicEnterpriseSupplyArrivals() {
         );
         db.prepare("UPDATE public_enterprise_supply_deliveries SET status = 'delivered', delivered_at = ?, updated_at = ? WHERE id = ? AND status = 'arrived'")
           .run(timestamp, timestamp, delivery.id);
-        return "delivered";
+        if (delivery.transport_vehicle_id) {
+          db.prepare(`UPDATE public_enterprise_supply_vehicles
+            SET status = 'available', current_province_id = ?, current_locality_id = ?, updated_at = ?
+            WHERE vehicle_id = ? AND status = 'arrived'`)
+            .run(delivery.destination_province_id, delivery.destination_locality_id,
+              timestamp, delivery.transport_vehicle_id);
+        }
+        return current.status === "in_transit" ? "arrived_delivered" : "delivered";
       }).immediate();
-      if (result === "delivered") {
+      if (result === "arrived_delivered") arrived += 1;
+      if (result === "delivered" || result === "arrived_delivered") {
         delivered += 1;
         syncPublicEnterpriseOperations(delivery.destination_province_id, delivery.destination_locality_id);
       } else if (result === "waiting") {
+        if (delivery.status === "in_transit") arrived += 1;
         waitingForCapacity += 1;
       }
     } catch (error) {
       app.log.error({ error, deliveryId: delivery.id }, "No se pudo recibir un suministro estatal");
     }
   }
-  return { delivered, waitingForCapacity };
+  return { arrived, delivered, waitingForCapacity };
 }
 
 function dispatchPublicEnterpriseSupplyCycle() {
