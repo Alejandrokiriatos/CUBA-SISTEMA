@@ -406,3 +406,10 @@ La siguiente fase de trabajo debe completar las dependencias nacionales antes de
 **Regla de datos:** usar fuentes reales para el contexto nacional y provincial cuando estén disponibles, conservar fecha, fuente, muestra y limitaciones, y no inventar asignación de energía, señal o cortes para un barrio. Los valores locales que no publique una fuente se etiquetan como parámetros de simulación y se administran como tales. Las provincias deben compararse consigo mismas en el tiempo cuando las fuentes no usan la misma hora de corte.
 
 **Regla de alcance:** la expansión de empresas privadas queda pausada hasta completar este bloque nacional.
+
+
+## Avance técnico: acueducto sectorizado
+
+Se completó un bloque de ampliación de la etapa 4: depósitos secundarios, estaciones de bombeo por barrio, respaldo eléctrico, pérdidas por fugas y persistencia del volumen almacenado. La configuración se realiza por API administrativa protegida y el estado se refleja en la consulta ciudadana del agua.
+
+Siguiente prioridad: distribución de caudal por demanda entre sectores, topología básica de tramos, integración completa de averías y reparación laboral por barrio, y panel administrativo. La validación automatizada local sigue pendiente; no ejecutar CI innecesariamente mientras la cuota de Actions esté limitada.
