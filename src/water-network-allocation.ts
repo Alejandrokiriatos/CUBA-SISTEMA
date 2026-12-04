@@ -118,13 +118,17 @@ function enumeratePaths(source: string, target: string, graph: Map<string, Water
   const found: WaterAllocationSegment[][] = [];
   const queue: Array<{node:string; path:WaterAllocationSegment[]; visited:Set<string>}> =
     [{node:source,path:[],visited:new Set([source])}];
-  while(queue.length) {
+  let explored = 0;
+  const maxExploredPaths = 5000;
+  while(queue.length && explored < maxExploredPaths) {
     const current=queue.shift()!;
     for(const edge of graph.get(current.node) ?? []) {
       if(current.visited.has(edge.toNode)) continue;
+      explored++;
       const path=[...current.path,edge];
       if(edge.toNode===target) found.push(path);
       else { const visited=new Set(current.visited); visited.add(edge.toNode); queue.push({node:edge.toNode,path,visited}); }
+      if(explored >= maxExploredPaths) break;
     }
   }
   return found.sort((a,b)=>a.length-b.length || a.map(x=>x.id).join("|").localeCompare(b.map(x=>x.id).join("|")));
