@@ -4347,6 +4347,31 @@ function updateBusinessStockDepositLimit() {
   if (!item) quantity.value = "1";
 }
 
+$("#business-production-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const business = businessState?.businesses?.find((item) => item.status === "active");
+  if (!business) return;
+  const button = $("#business-production-submit");
+  button.disabled = true;
+  $("#business-production-feedback").textContent = "Reservando materias primas...";
+  pendingBusinessProductionKey ||= (crypto.randomUUID?.() || ("business-production-" + Date.now() + "-" + Math.random().toString(36).slice(2)));
+  try {
+    const result = await api("/api/businesses/" + encodeURIComponent(business.id) + "/production", {
+      method: "POST",
+      body: JSON.stringify({ recipeId: $("#business-production-recipe").value, batchCount: Number($("#business-production-batches").value), idempotencyKey: pendingBusinessProductionKey })
+    });
+    pendingBusinessProductionKey = null;
+    $("#business-production-feedback").style.color = "var(--mint)";
+    $("#business-production-feedback").textContent = result.status === "processing" ? "Lote iniciado. Los materiales quedaron reservados y el producto estará disponible al terminar." : "Producción registrada.";
+    await loadBusinessProduction();
+  } catch (error) {
+    $("#business-production-feedback").style.color = "var(--danger)";
+    $("#business-production-feedback").textContent = error.message || "No se pudo iniciar la producción.";
+    if (!(error instanceof TypeError)) pendingBusinessProductionKey = null;
+  } finally {
+    button.disabled = false;
+  }
+});
 $("#business-stock-item").addEventListener("change", updateBusinessStockDepositLimit);
 
 $("#business-stock-deposit-form").addEventListener("submit", async (event) => {
@@ -4431,11 +4456,66 @@ async function unlistBusinessProduct(businessId, itemId, button) {
   }
 }
 
+let businessProductionRecipes = [];
+let pendingBusinessProductionKey = null;
+
+async function loadBusinessProduction() {
+  const business = businessState?.businesses?.find((item) => item.status === "active");
+  const panel = $("#business-production-tool");
+  if (!business || business.type !== "local" || business.sector !== "production" || !business.permissions?.manageStock) {
+    panel.classList.add("hidden");
+    return;
+  }
+  panel.classList.remove("hidden");
+  try {
+    if (!businessProductionRecipes.length) {
+      const recipeData = await api("/api/businesses/production/recipes");
+      businessProductionRecipes = recipeData.recipes || [];
+      const select = $("#business-production-recipe");
+      select.replaceChildren();
+      for (const recipe of businessProductionRecipes) {
+        const option = document.createElement("option");
+        option.value = recipe.id;
+        option.textContent = recipe.name + " · " + recipe.secondsPerBatch + " s/lote";
+        select.append(option);
+      }
+    }
+    const data = await api("/api/businesses/" + encodeURIComponent(business.id) + "/production");
+    const list = $("#business-production-list");
+    list.replaceChildren();
+    if (!data.batches?.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "Todavía no hay lotes de producción. Deposita materias primas y comienza a fabricar.";
+      list.append(empty);
+      return;
+    }
+    for (const batch of data.batches) {
+      const row = document.createElement("article");
+      row.className = "business-stock-row";
+      const copy = document.createElement("span");
+      copy.className = "business-stock-copy";
+      const title = document.createElement("strong");
+      const recipe = businessProductionRecipes.find((item) => item.id === batch.recipeId);
+      title.textContent = (recipe?.name || batch.recipeId) + " · " + batch.batchCount + " lote(s)";
+      const detail = document.createElement("small");
+      const status = batch.status === "completed" ? "Terminado" : batch.status === "waiting_capacity" ? "Esperando espacio en almacén" : "En fabricación";
+      detail.textContent = status + " · " + batch.outputQuantity + " unidades previstas" + (batch.completedAt ? " · " + new Date(batch.completedAt).toLocaleTimeString("es-ES") : " · Finaliza " + new Date(batch.completesAt).toLocaleTimeString("es-ES"));
+      copy.append(title, detail);
+      row.append(copy);
+      list.append(row);
+    }
+  } catch (error) {
+    $("#business-production-feedback").textContent = error.message || "No se pudo consultar la producción.";
+  }
+}
+
 async function loadBusinesses() {
   try {
     if (!inventoryLoaded) await loadInventory();
     businessState = await api("/api/businesses");
     renderBusinesses();
+    await loadBusinessProduction();
     $("#business-feedback").textContent = "";
   } catch (error) {
     $("#business-feedback").textContent = error.message || "No se pudieron cargar tus empresas.";
@@ -5984,7 +6064,7 @@ setInterval(() => {
       loadEconomy();
     }
     if (!$("#screen-jobs").classList.contains("hidden")) loadJobs();
-    if (!$("#screen-businesses").classList.contains("hidden")) loadBusinesses();
+    if (!$("#screen-businesses").classList.contains("hidden")) { loadBusinesses(); loadBusinessProduction(); }
     if (!$("#screen-transport").classList.contains("hidden")) loadFleetPanel();
     if (activePhoneApp === "sms" && selectedPhoneSmsContactId) loadPhoneSmsThread();
     if (!$("#screen-chat").classList.contains("hidden")) {
