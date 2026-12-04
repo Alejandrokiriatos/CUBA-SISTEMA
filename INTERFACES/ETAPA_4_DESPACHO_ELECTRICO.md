@@ -13,6 +13,19 @@
 - Los cambios eléctricos se guardan en `locality_infrastructure` y generan eventos e incidencias.
 - Los apagones desconectan cargadores domésticos y reducen la capacidad operativa de las empresas públicas.
 
+## Almacenamiento eléctrico compartido
+
+- `src/power-grid-storage.ts` modela energía almacenada en kWh, potencia de carga/descarga en kW y pérdidas por eficiencia.
+- SQLite guarda cada batería provincial en `power_storage_units` y registra sus movimientos en `power_storage_events`.
+- La ruta protegida `POST /api/admin/power-grid/storage-unit` crea o actualiza una batería: ubicación, capacidad, carga inicial, potencia máxima de salida/entrada, eficiencia y estado.
+- En el modo de despacho `managed`, si la generación no cubre la demanda restante tras considerar el respaldo local, las baterías descargan dentro de su potencia máxima y energía disponible.
+- Cuando hay excedente después de cubrir demanda y respaldo, las baterías se cargan sin superar su potencia máxima ni capacidad.
+- Cada batería opera con un flujo firmado: positivo descarga; negativo carga. El servidor liquida la energía según el tiempo transcurrido y aplica eficiencia tanto al cargar como al descargar.
+- El flujo se limita para no prometer más energía de la que la batería puede entregar o absorber durante el siguiente ciclo de 30 segundos.
+- Si el servidor estuvo detenido, la liquidación histórica se limita a siete días y no crea energía ante marcas temporales futuras.
+- Los cambios de carga y descarga dejan un historial en SQLite. El estado administrativo devuelve energía disponible, porcentaje, flujo y eventos recientes.
+- El almacenamiento compartido está conectado al despacho gestionado. Los modos manual y rotativo todavía no lo utilizan.
+
 ## Combustible y mantenimiento de centrales
 
 - `src/power-grid-fuel.ts` liquida el consumo de cada tanque por el tiempo que la unidad estuvo operativa.
@@ -84,6 +97,7 @@ Todas las rutas administrativas requieren `WORLD_ADMIN_TOKEN` y la cabecera `x-w
 | `POST /api/admin/power-grid/province` | Configura parámetros provinciales del despacho. |
 | `POST /api/admin/power-grid/circuit` | Configura demanda, prioridad, respaldo y modo de circuito. |
 | `POST /api/admin/power-grid/generation-unit` | Registra o actualiza una unidad generadora. |
+| `POST /api/admin/power-grid/storage-unit` | Configura una batería provincial compartida. |
 | `POST /api/admin/power-grid/generation-unit/failure` | Registra una avería y abre su orden de reparación. |
 | `POST /api/admin/power-grid/generation-fuel-profile` | Configura tanque, consumo y repostaje directo. |
 | `POST /api/admin/power-grid/fuel-tankers` | Registra un camión como cisterna. |
