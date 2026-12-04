@@ -589,6 +589,18 @@
               <div class="business-stock-list" id="business-stock-list"><p class="presence-empty">Consultando existencias...</p></div>
             </section>
 
+            <section class="business-tool-card hidden" id="business-production-tool">
+              <div class="business-panel-heading"><div><p class="eyebrow">FABRICACIÓN</p><h4>Producción del negocio</h4></div><span class="business-status-pill">LOTES Y MATERIAS PRIMAS</span></div>
+              <p class="business-intro">Inicia lotes usando únicamente las materias primas almacenadas. Los materiales se reservan al comenzar y el producto terminado aparece cuando concluye el tiempo de fabricación.</p>
+              <form id="business-production-form" class="business-stock-forms">
+                <label>Receta de producción <select id="business-production-recipe" required><option value="">Cargando recetas...</option></select></label>
+                <label>Cantidad de lotes <input id="business-production-batches" type="number" min="1" max="10" step="1" value="1" required></label>
+                <button class="primary-button" id="business-production-submit" type="submit">Iniciar fabricación <span aria-hidden="true">→</span></button>
+              </form>
+              <p class="feedback" id="business-production-feedback" role="status" aria-live="polite"></p>
+              <div class="business-stock-list" id="business-production-list"><p class="presence-empty">No hay lotes de producción registrados.</p></div>
+            </section>
+
             <section class="business-tool-card business-pos-tool hidden" id="business-pos-tool">
               <div class="business-panel-heading">
                 <div><p class="eyebrow">PUNTO DE VENTA</p><h4>Terminal de caja</h4></div>
