@@ -11717,6 +11717,17 @@ if (process.env.NODE_ENV !== "test") {
   }, 30_000);
   powerGridScheduler.unref();
 
+  // Public maintenance brigades advance without requiring a connected player.
+  // The per-order timestamp inside the settlement limits progress to one point/minute.
+  const publicEnterpriseNpcMaintenanceScheduler = setInterval(() => {
+    try {
+      runPublicEnterpriseNpcMaintenanceCycle();
+    } catch (error) {
+      app.log.error(error, "Falló el ciclo autónomo de brigadas NPC");
+    }
+  }, 15_000);
+  publicEnterpriseNpcMaintenanceScheduler.unref();
+
   // SMS carrier queues and call timeouts advance even when phone screens are closed
   // or the recipient is not connected to the game client.
   const phoneCommunicationsScheduler = setInterval(() => {
