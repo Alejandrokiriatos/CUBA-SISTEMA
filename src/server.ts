@@ -3068,14 +3068,16 @@ function getLocalityWaterSnapshot(provinceId: string, localityId: string) {
 
   const timestamp = now();
   const electricity = getLocalityInfrastructure(provinceId, localityId);
-  const equippedDemand = db.prepare(`SELECT COALESCE(SUM(e.daily_demand_m3), 0) AS total
+  const equippedDemand = db.prepare(`SELECT COALESCE(SUM(e.daily_demand_m3), 0) AS total,
+        COUNT(*) AS count
     FROM locality_water_sector_equipment e
     JOIN locality_water_sectors s
       ON s.province_id = e.province_id AND s.locality_id = e.locality_id
       AND s.neighborhood = e.neighborhood COLLATE NOCASE
     WHERE e.province_id = ? AND e.locality_id = ?`)
-    .get(provinceId, localityId) as { total: number };
+    .get(provinceId, localityId) as { total: number; count: number };
   const equippedSectorDemandM3Day = Math.max(0, equippedDemand.total);
+  const hasEquippedSectors = equippedDemand.count > 0;
   const totalDailyDemandM3 = Math.max(row.daily_demand_m3, equippedSectorDemandM3Day);
   // Neighborhood equipment owns its configured portion of the locality demand.
   // The main network only settles the remaining, non-sectorized demand.
@@ -3100,20 +3102,33 @@ function getLocalityWaterSnapshot(provinceId: string, localityId: string) {
   });
 
   if (shouldSettle) {
-    db.prepare(`UPDATE locality_water_infrastructure
-      SET stored_volume_m3 = ?, last_status = ?, last_settled_at = ?, updated_at = ?
-      WHERE province_id = ? AND locality_id = ?`)
-      .run(state.storedVolumeM3, state.status, timestamp, timestamp, provinceId, localityId);
+    if (hasEquippedSectors) {
+      db.prepare(`UPDATE locality_water_infrastructure
+        SET stored_volume_m3 = ?, last_settled_at = ?, updated_at = ?
+        WHERE province_id = ? AND locality_id = ?`)
+        .run(state.storedVolumeM3, timestamp, timestamp, provinceId, localityId);
+    } else {
+      db.prepare(`UPDATE locality_water_infrastructure
+        SET stored_volume_m3 = ?, last_status = ?, last_settled_at = ?, updated_at = ?
+        WHERE province_id = ? AND locality_id = ?`)
+        .run(state.storedVolumeM3, state.status, timestamp, timestamp, provinceId, localityId);
+    }
   } else {
     // API reads do not reset the hydraulic clock. The autonomous 30-second
     // world tick remains the normal settlement boundary.
-    db.prepare(`UPDATE locality_water_infrastructure
-      SET last_status = ?, updated_at = ?
-      WHERE province_id = ? AND locality_id = ?`)
-      .run(state.status, timestamp, provinceId, localityId);
+    if (!hasEquippedSectors) {
+      db.prepare(`UPDATE locality_water_infrastructure
+        SET last_status = ?, updated_at = ?
+        WHERE province_id = ? AND locality_id = ?`)
+        .run(state.status, timestamp, provinceId, localityId);
+    } else {
+      db.prepare(`UPDATE locality_water_infrastructure SET updated_at = ?
+        WHERE province_id = ? AND locality_id = ?`)
+        .run(timestamp, provinceId, localityId);
+    }
   }
 
-  if (row.last_status !== state.status) {
+  if (!hasEquippedSectors && row.last_status !== state.status) {
     const reason = state.status === "outage"
       ? "La reserva se agotó y no hay bombeo disponible."
       : state.status === "restricted" || state.status === "low_pressure"
@@ -3449,6 +3464,26 @@ function applyWaterDistributionSummaryToLocalitySnapshot(
   const status = !waterAvailable ? "outage"
     : waterPressurePercent >= 65 && supplyCoveragePercent >= 90 ? "stable"
       : waterPressurePercent >= 25 ? "low_pressure" : "restricted";
+  const previous = db.prepare(`SELECT last_status FROM locality_water_infrastructure
+    WHERE province_id = ? AND locality_id = ?`)
+    .get(provinceId, localityId) as { last_status: string } | undefined;
+  if (previous && previous.last_status !== status) {
+    const reason = status === "outage"
+      ? "La distribución combinada agotó la reserva común y no cubre la demanda."
+      : status === "restricted" || status === "low_pressure"
+        ? "La producción, las reservas o las pérdidas limitan el servicio combinado."
+        : "La red combinada recuperó presión y cobertura.";
+    db.prepare(`INSERT INTO locality_water_events
+      (id, province_id, locality_id, previous_status, current_status,
+       pressure_percent, reason, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(randomUUID(), provinceId, localityId, previous.last_status, status,
+        waterPressurePercent, reason, now());
+    db.prepare(`UPDATE locality_water_infrastructure
+      SET last_status = ?, updated_at = ?
+      WHERE province_id = ? AND locality_id = ?`)
+      .run(status, now(), provinceId, localityId);
+  }
   return {
     ...base,
     waterAvailable,
