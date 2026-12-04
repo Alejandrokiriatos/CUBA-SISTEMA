@@ -453,13 +453,13 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 ### Acueducto por barrios: depósitos secundarios y bombeo
 
 - Se añadió `src/water-sector-network.ts` para combinar suministro principal, depósito del barrio y bombeo de una fuente secundaria.
-- Se añadió persistencia SQLite en `locality_water_sector_equipment`, con capacidad, reserva, demanda, fuente, bomba, respaldo, consumo energético y fugas.
+- Se añadió persistencia SQLite en `locality_water_sector_equipment`, con capacidad, reserva, demanda, fuente, bomba, respaldo, consumo energético, fugas y prioridad de distribución.
 - `POST /api/admin/water/sector-equipment` configura el equipo de un barrio ya registrado.
-- `GET /api/admin/water/sector-equipment` liquida y devuelve los equipos de una localidad.
+- `GET /api/admin/water/sector-equipment` devuelve la misma liquidación multipunto persistida que utiliza el estado ciudadano.
 - `GET /api/world/water` incorpora el estado secundario del barrio de residencia en `network.secondaryEquipment` cuando existe configuración.
 - Las válvulas cerradas conservan el depósito; la bomba usa respaldo cuando falta electricidad; las fugas reducen el volumen entregado.
-- Se añadieron pruebas unitarias del cálculo. No se ejecutaron pruebas, typecheck ni CI en este bloque.
-- Pendiente: ampliar la asignación del caudal principal para que la distribución entre sectores sea proporcional a demanda y topología, añadir panel administrativo visual y validar con una base SQLite de prueba.
+- Se añadieron pruebas unitarias de bombeo, reservas, fugas y asignación multipunto. La liquidación de equipos se ejecuta de forma atómica cada 30 segundos, incluso sin jugadores conectados. No se ejecutaron pruebas, typecheck ni CI en esta sesión.
+- Pendiente: unificar el depósito principal con la demanda de viviendas y sectores sin equipo secundario, añadir panel administrativo visual y validar con una base SQLite de prueba.
 
 
 ### Red hídrica por tramos — base técnica añadida
@@ -467,14 +467,14 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Se creó `routeWaterThroughSegments`: busca rutas entre nodos, evita ciclos, respeta válvulas cerradas y tramos inactivos/deteriorados, limita el transporte por el cuello de botella y acumula pérdidas.
 - Se añadieron pruebas unitarias para rutas conectadas, pérdidas, aislamiento, ciclos, tramos inactivos y tiempos/cantidades inválidos.
 
-**Pendiente de integración:** endpoints administrativos para crear/editar tramos y consultar rutas; conectar el caudal calculado al reparto real de cada barrio; averías y órdenes de reparación asociadas a un tramo concreto; avisos a hogares afectados. La topología todavía no modifica el suministro ciudadano.
+**Integración completada en bloques posteriores:** endpoints administrativos de tramos, enrutamiento del suministro de barrios equipados, averías y órdenes por tramo, avisos ciudadanos y liquidación multipunto persistida. No se declara validación end-to-end.
 
 
 ### Integración inicial de tuberías con suministro por barrio
 - Se añadieron endpoints administrativos de alta/actualización y consulta de tramos.
 - El suministro principal de un barrio con equipo secundario ahora atraviesa la ruta configurada desde `source` hasta `neighborhood:<barrio>`; las capacidades, válvulas, condición y fugas de los tramos pueden reducir o bloquear el volumen recibido.
-- Si la localidad todavía no tiene tramos registrados, conserva el reparto provisional anterior.
-- Pendiente: averías por ID de tramo, reparto multipunto sin duplicación, notificaciones y pruebas end-to-end.
+- Si no hay tramos registrados, el servidor usa conexiones directas virtuales pero conserva un único presupuesto de fuente compartido.
+- La distribución multipunto se liquida en conjunto; las prioridades se configuran entre 0 y 100 y las consultas no vuelven a repartir el mismo intervalo.
 
 
 ### Averías de tuberías por tramo — etapa 4
@@ -483,7 +483,7 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Se genera una orden de trabajo de la empresa estatal de acueducto, reutilizando turnos y aportaciones de empleados.
 - Al completar el mantenimiento se restaura el estado anterior del tramo; las rutas hidráulicas vuelven a poder utilizarlo.
 - La base SQLite incorpora columnas aditivas para asociar incidente y tramo y recuperar sus valores anteriores.
-- Pendiente: avisos ciudadanos específicos por tramo, pruebas de integración y distribución multipunto de caudal.
+- Completado: los avisos de corte/restablecimiento por tramo se integran en la bandeja existente; la asignación multipunto y su persistencia están documentadas. Pendiente: pruebas de integración con rutas alternativas y residentes reales.
 
 
 ### Notificaciones ciudadanas de agua — integración en bandeja existente
