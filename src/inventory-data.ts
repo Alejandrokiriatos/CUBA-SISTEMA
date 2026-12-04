@@ -49,6 +49,38 @@ export const INVENTORY_ITEMS: InventoryItem[] = [
     stackLimit: 100
   },
   {
+    id: "harina",
+    name: "Harina",
+    category: "material",
+    icon: "▤",
+    description: "Materia prima para la producción de alimentos.",
+    stackLimit: 100
+  },
+  {
+    id: "levadura",
+    name: "Levadura",
+    category: "material",
+    icon: "◌",
+    description: "Ingrediente necesario para elaborar pan.",
+    stackLimit: 50
+  },
+  {
+    id: "madera",
+    name: "Madera",
+    category: "material",
+    icon: "▥",
+    description: "Materia prima para fabricar materiales y productos.",
+    stackLimit: 100
+  },
+  {
+    id: "acero",
+    name: "Acero",
+    category: "material",
+    icon: "▦",
+    description: "Materia prima metálica para la fabricación.",
+    stackLimit: 100
+  },
+  {
     id: "documento-identidad",
     name: "Documento de identidad",
     category: "documento",
