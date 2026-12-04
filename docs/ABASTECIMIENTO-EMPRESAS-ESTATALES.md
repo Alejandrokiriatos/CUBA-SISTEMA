@@ -7,8 +7,8 @@ Evitar que una avería deje a una empresa bloqueada por falta de combustible o r
 ## Funcionamiento automático
 
 - El ciclo de distribución se ejecuta cada 30 segundos y no depende de jugadores conectados.
-- Un almacén solicita suministro al caer al 25 % o menos de su capacidad.
-- La entrega busca primero reservas de la misma empresa y después el proveedor estatal correspondiente: Empresa Eléctrica para combustible y Comercio y Abastecimiento para repuestos.
+- Un almacén solicita suministro al caer al 55 % o menos de su capacidad; las entregas se encadenan hasta acercarlo al 60 %.
+- La entrega busca primero reservas de la misma empresa y después el proveedor estatal correspondiente: Empresa Eléctrica para combustible y Comercio y Abastecimiento para repuestos. Se permite el suministro desde otra empresa en la misma localidad.
 - El almacén de origen conserva como mínimo el 70 % de su capacidad.
 - Una entrega eleva el destino hacia el 60 % de capacidad, con lotes máximos de 160 unidades de combustible o 20 piezas.
 - Se utiliza personal NPC de Transporte Provincial en la localidad de origen. El traslado consume 3 unidades de combustible dentro de la misma provincia y 8 entre provincias.
