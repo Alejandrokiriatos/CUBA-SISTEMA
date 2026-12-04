@@ -448,3 +448,15 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Se añadieron pruebas de integración para creación de orden, elegibilidad del trabajador, consumo de piezas y rechazo de una segunda contribución. No se ejecutaron en este cambio.
 
 **Interfaz administrativa:** se añadió un formulario para crear órdenes preventivas por empresa/oficio, localidad, prioridad, aportaciones requeridas y consumo de almacén por avance. Los trabajadores elegibles las reciben en Empleo.
+
+
+### Acueducto por barrios: depósitos secundarios y bombeo
+
+- Se añadió `src/water-sector-network.ts` para combinar suministro principal, depósito del barrio y bombeo de una fuente secundaria.
+- Se añadió persistencia SQLite en `locality_water_sector_equipment`, con capacidad, reserva, demanda, fuente, bomba, respaldo, consumo energético y fugas.
+- `POST /api/admin/water/sector-equipment` configura el equipo de un barrio ya registrado.
+- `GET /api/admin/water/sector-equipment` liquida y devuelve los equipos de una localidad.
+- `GET /api/world/water` incorpora el estado secundario del barrio de residencia en `network.secondaryEquipment` cuando existe configuración.
+- Las válvulas cerradas conservan el depósito; la bomba usa respaldo cuando falta electricidad; las fugas reducen el volumen entregado.
+- Se añadieron pruebas unitarias del cálculo. No se ejecutaron pruebas, typecheck ni CI en este bloque.
+- Pendiente: ampliar la asignación del caudal principal para que la distribución entre sectores sea proporcional a demanda y topología, añadir panel administrativo visual y validar con una base SQLite de prueba.
