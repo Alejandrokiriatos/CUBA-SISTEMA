@@ -23,6 +23,7 @@ import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.j
 import { advanceWaterSectorNetwork } from "./water-sector-network.js";
 import { routeWaterThroughSegments } from "./water-pipe-network.js";
 import { settleWaterRepair } from "./water-repair.js";
+import { dispatchWaterRepairOrders } from "./water-brigade-dispatch.js";
 import { allocateWaterAcrossNetwork, settleMainReservoirAfterSectorAllocation } from "./water-network-allocation.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
@@ -6353,43 +6354,76 @@ function runPublicEnterpriseNpcMaintenanceCycle() {
 
   const orders = db.prepare("SELECT * FROM public_enterprise_maintenance_orders WHERE status IN ('open','in_progress') AND (source_incident_id IS NOT NULL OR water_incident_id IS NOT NULL OR mobile_network_site_incident_id IS NOT NULL OR power_generation_incident_id IS NOT NULL) ORDER BY CASE priority WHEN 'emergency' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, created_at ASC LIMIT 500")
     .all() as NpcMaintenanceOrderRow[];
-  const processedTeams = new Set<string>();
   const refreshedLocalities = new Map<string, { provinceId: string; localityId: string }>();
   const timestamp = now();
+  const timestampMs = Date.parse(timestamp);
   let worked = 0;
 
+  // Group repair orders by company and locality so each on-duty NPC is assigned at most once per cycle.
+  const teams = new Map<string, NpcMaintenanceOrderRow[]>();
   for (const order of orders) {
-    const teamKey = order.company_id + ":" + order.province_id + ":" + order.locality_id;
-    if (processedTeams.has(teamKey)) continue;
-    processedTeams.add(teamKey);
+    const key = order.company_id + ":" + order.province_id + ":" + order.locality_id;
+    const group = teams.get(key) ?? [];
+    group.push(order);
+    teams.set(key, group);
+  }
+
+  for (const [teamKey, teamOrders] of teams) {
+    const first = teamOrders[0];
     try {
-      const staffing = getPublicEnterpriseStaffingState(order.company_id, order.province_id, order.locality_id);
+      const staffing = getPublicEnterpriseStaffingState(first.company_id, first.province_id, first.locality_id);
       if (!staffing.npcRoster.length) continue;
-      const npcOrderState = db.prepare("SELECT completed_work, last_npc_work_at FROM public_enterprise_maintenance_orders WHERE id = ? AND status IN ('open','in_progress')")
-        .get(order.id) as { completed_work: number; last_npc_work_at: string | null } | undefined;
-      if (!npcOrderState) continue;
-      const lastWorkedAt = npcOrderState.last_npc_work_at ? Date.parse(npcOrderState.last_npc_work_at) : 0;
-      if (Number.isFinite(lastWorkedAt) && lastWorkedAt > 0
-        && Date.now() - lastWorkedAt < NPC_MAINTENANCE_WORK_INTERVAL_MS) continue;
-      const npc = staffing.npcRoster[npcOrderState.completed_work % staffing.npcRoster.length];
-      const result = settleNpcMaintenanceOrder(order, npc.id, timestamp);
-      if (!result) continue;
-      worked += 1;
-      refreshedLocalities.set(order.province_id + ":" + order.locality_id, {
-        provinceId: order.province_id, localityId: order.locality_id
+      const operation = getPublicEnterpriseOperation(first.company_id, first.province_id, first.locality_id);
+      const operatingPercent = operation?.operatingPercent ?? 0;
+      const eligibleOrders = teamOrders.filter(order => {
+        const lastWorkedAt = order.last_npc_work_at ? Date.parse(order.last_npc_work_at) : 0;
+        return !Number.isFinite(lastWorkedAt) || lastWorkedAt <= 0
+          || timestampMs - lastWorkedAt >= NPC_MAINTENANCE_WORK_INTERVAL_MS;
       });
-      if (result.waterNeighborhood) {
-        getWaterSectorSnapshot(order.province_id, order.locality_id, result.waterNeighborhood);
-      } else if (result.completed && order.water_incident_id) {
-        getLocalityWaterSnapshot(order.province_id, order.locality_id);
+      if (!eligibleOrders.length) continue;
+
+      const dispatches = dispatchWaterRepairOrders({
+        now: timestamp,
+        maxAssignments: staffing.npcRoster.length,
+        brigades: [{
+          id: teamKey, provinceId: first.province_id, localityId: first.locality_id,
+          workersAvailable: staffing.npcRoster.length, shiftActive: true, operatingPercent
+        }],
+        orders: eligibleOrders.map(order => ({
+          id: order.id, provinceId: order.province_id, localityId: order.locality_id,
+          priority: order.priority === "emergency" ? "critical"
+            : order.priority === "high" ? "high" : order.priority === "low" ? "low" : "normal",
+          status: order.status as "open" | "in_progress",
+          requiredWorkers: 1, createdAt: order.created_at
+        }))
+      });
+
+      let rosterIndex = 0;
+      for (const dispatch of dispatches) {
+        const order = eligibleOrders.find(item => item.id === dispatch.orderId);
+        if (!order) continue;
+        const npc = staffing.npcRoster[rosterIndex];
+        rosterIndex += dispatch.workersAssigned;
+        if (!npc) continue;
+        const result = settleNpcMaintenanceOrder(order, npc.id, timestamp);
+        if (!result) continue;
+        worked += 1;
+        refreshedLocalities.set(order.province_id + ":" + order.locality_id, {
+          provinceId: order.province_id, localityId: order.locality_id
+        });
+        if (result.waterNeighborhood) {
+          getWaterSectorSnapshot(order.province_id, order.locality_id, result.waterNeighborhood);
+        } else if (result.completed && order.water_incident_id) {
+          getLocalityWaterSnapshot(order.province_id, order.locality_id);
+        }
+        if (result.mobileSiteRestored && order.mobile_network_site_incident_id)
+          notifyMobileNetworkSiteIncidentCharacters(order.mobile_network_site_incident_id, "restored", "", timestamp);
+        if (result.generatorRestored)
+          syncLocalityPowerState(order.province_id, order.locality_id);
       }
-      if (result.mobileSiteRestored && order.mobile_network_site_incident_id)
-        notifyMobileNetworkSiteIncidentCharacters(order.mobile_network_site_incident_id, "restored", "", timestamp);
-      if (result.generatorRestored)
-        syncLocalityPowerState(order.province_id, order.locality_id);
     } catch (error) {
       if (error instanceof Error && error.message === "NPC_STOCK_INSUFFICIENT") continue;
-      app.log.error({ error, orderId: order.id }, "La brigada NPC no pudo avanzar una reparación");
+      app.log.error({ error, teamKey }, "La brigada NPC no pudo despachar sus reparaciones");
     }
   }
 
