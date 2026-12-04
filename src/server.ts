@@ -667,7 +667,7 @@ app.get("/api/notifications", async (request, reply) => {
     FROM player_notifications WHERE character_id = ?
     ORDER BY created_at DESC, rowid DESC LIMIT 40`)
     .all(session.character.id) as {
-      id: string; category: LocalityNotificationCategory;
+      id: string; category: PlayerNotificationCategory;
       type: "service_outage" | "service_restored"; title: string; body: string;
       created_at: string; read_at: string | null;
     }[];
@@ -2766,7 +2766,8 @@ type LocalityInfrastructureRow = {
   updated_at: string;
 };
 
-type LocalityNotificationCategory = "electricity" | "mobile_network" | "water";
+type LocalityNotificationCategory = "electricity" | "mobile_network";
+type PlayerNotificationCategory = LocalityNotificationCategory | "water";
 type LocalityNotificationState = "outage" | "restored";
 
 function notifyDeviceEvent(
