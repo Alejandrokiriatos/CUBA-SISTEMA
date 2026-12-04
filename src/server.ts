@@ -7924,6 +7924,9 @@ function recordMarketShelfMovement(
 function dispatchMarketSupplyForStock(stock: MarketStockRow) {
   const product = findMarketProduct(stock.item_id);
   if (!product) return null;
+  // Older local databases may have shelf stock rows from before wholesale
+  // warehouses existed. Initialize their simulated opening warehouse balance.
+  ensureMarketWarehouseStockRow(stock.province_id, stock.locality_id, stock.item_id);
   const reorderAt = Math.max(1, Math.floor(product.startingStock * MARKET_SHOP_REORDER_RATIO));
   if (stock.stock > reorderAt) return null;
   const active = db.prepare("SELECT 1 FROM locality_market_supply_deliveries WHERE destination_province_id = ? AND destination_locality_id = ? AND shop_id = ? AND item_id = ? AND status IN ('in_transit','arrived')")
