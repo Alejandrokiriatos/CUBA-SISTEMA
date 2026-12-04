@@ -732,7 +732,7 @@ for (const observation of PROVINCE_TELECOM_OBSERVATIONS) {
   );
 }
 
-db.exec(\`
+db.exec(`
   CREATE TABLE IF NOT EXISTS national_telecom_observations (
     id TEXT PRIMARY KEY CHECK (id = 'cuba'),
     status TEXT NOT NULL,
@@ -744,7 +744,7 @@ db.exec(\`
     source_url TEXT NOT NULL,
     retrieved_at TEXT NOT NULL
   );
-\`);
+`);
 
 
 
