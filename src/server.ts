@@ -3021,7 +3021,7 @@ function getWaterSectorSnapshot(
       storageCapacityM3: equipment.storage_capacity_m3,
       storedVolumeM3: equipment.stored_volume_m3,
       mainNetworkSupplyM3: sectorCount > 0
-        ? Math.max(0, Number(base.deliveredM3SinceUpdate ?? 0)) / sectorCount : 0,
+        ? Math.max(0, Number(base.dailyProductionCapacityM3 ?? 0)) * elapsedHours / 24 / sectorCount : 0,
       localSourceCapacityM3PerDay: equipment.local_source_capacity_m3_day,
       dailyDemandM3: equipment.daily_demand_m3,
       pumpPowerKw: equipment.pump_power_kw,
@@ -10320,7 +10320,7 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
         storageCapacityM3: row.storage_capacity_m3,
         storedVolumeM3: row.stored_volume_m3,
         mainNetworkSupplyM3: rows.length > 0
-          ? Math.max(0, Number(base.deliveredM3SinceUpdate ?? 0)) / rows.length : 0,
+          ? Math.max(0, Number(base.dailyProductionCapacityM3 ?? 0)) * elapsedHours / 24 / rows.length : 0,
         localSourceCapacityM3PerDay: row.local_source_capacity_m3_day,
         dailyDemandM3: row.daily_demand_m3,
         pumpPowerKw: row.pump_power_kw,
