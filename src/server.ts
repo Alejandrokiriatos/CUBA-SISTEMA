@@ -343,6 +343,7 @@ app.patch<{ Body: {
   if (!home) return reply.code(404).send({ error: "No se encontró tu vivienda. Contacta con administración." });
 
   const neighborhood = String(request.body?.neighborhood ?? "").trim().replace(/\s+/g, " ");
+  const pipeSegmentId = String(request.body?.pipeSegmentId ?? "").trim();
   const streetName = String(request.body?.streetName ?? "").trim().replace(/\s+/g, " ");
   const streetNumber = String(request.body?.streetNumber ?? "").trim();
   const buildingName = String(request.body?.buildingName ?? "").trim().replace(/\s+/g, " ");
@@ -2439,6 +2440,7 @@ app.post<{ Body: {
   requiredWork?: number;
   fuelUnitsPerWork?: number;
   sparePartsUnitsPerWork?: number;
+  pipeSegmentId?: string;
 } }>("/api/admin/water/failure", async (request, reply) => {
   if (!process.env.WORLD_ADMIN_TOKEN)
     return reply.code(404).send({ error: "Gestión de averías de acueducto no habilitada." });
@@ -2471,8 +2473,8 @@ app.post<{ Body: {
   if (reason.length < 8)
     return reply.code(400).send({ error: "Describe brevemente la avería del acueducto." });
   const isSectorFailure = failureType === "pipe_break" || failureType === "valve_failure";
-  if (isSectorFailure && (neighborhood.length < 2 || neighborhood.length > 50))
-    return reply.code(400).send({ error: "Indica el barrio o reparto afectado." });
+  if (isSectorFailure && !pipeSegmentId && (neighborhood.length < 2 || neighborhood.length > 50))
+    return reply.code(400).send({ error: "Indica el tramo o el barrio afectado." });
   if (!Number.isFinite(pipeDamagePercent) || Number(pipeDamagePercent) < 0 || Number(pipeDamagePercent) > 100
     || !Number.isSafeInteger(requiredWork) || Number(requiredWork) < 1 || Number(requiredWork) > 100
     || !Number.isSafeInteger(fuelUnitsPerWork) || Number(fuelUnitsPerWork) < 0 || Number(fuelUnitsPerWork) > 1000
@@ -2483,7 +2485,8 @@ app.post<{ Body: {
     const failure = db.transaction(() => createLocalityWaterIncident({
       provinceId,
       localityId,
-      neighborhood: isSectorFailure ? neighborhood : "",
+      neighborhood: isSectorFailure && !pipeSegmentId ? neighborhood : "",
+      pipeSegmentId: pipeSegmentId || null,
       failureType: failureType as LocalityWaterFailureType,
       severity: severity as LocalityWaterFailureSeverity,
       reason,
@@ -2499,7 +2502,7 @@ app.post<{ Body: {
         orderId: failure.orderId
       });
 
-    const water = isSectorFailure
+    const water = isSectorFailure && !pipeSegmentId
       ? getWaterSectorSnapshot(provinceId, localityId, neighborhood)
       : getLocalityWaterSnapshot(provinceId, localityId);
     const publicOperations = syncPublicEnterpriseOperations(provinceId, localityId)
@@ -2519,6 +2522,8 @@ app.post<{ Body: {
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
+    if (message === "WATER_PIPE_SEGMENT_NOT_FOUND") return reply.code(404).send({ error: "No existe ese tramo en la localidad indicada." });
+    if (message === "WATER_PIPE_SEGMENT_ALREADY_ISOLATED") return reply.code(409).send({ error: "Ese tramo ya está fuera de servicio." });
     if (message === "WATER_SECTOR_NOT_CONFIGURED")
       return reply.code(409).send({ error: "Primero configura ese barrio como sector de agua." });
     if (message === "WATER_SECTOR_ALREADY_ISOLATED")
@@ -3146,6 +3151,7 @@ type LocalityWaterFailureInput = {
   provinceId: string;
   localityId: string;
   neighborhood: string;
+  pipeSegmentId?: string | null;
   failureType: LocalityWaterFailureType;
   severity: LocalityWaterFailureSeverity;
   reason: string;
@@ -3157,9 +3163,12 @@ type LocalityWaterFailureInput = {
 
 function createLocalityWaterIncident(input: LocalityWaterFailureInput) {
   const sectorFailure = input.failureType === "pipe_break" || input.failureType === "valve_failure";
-  const assetKey = sectorFailure
-    ? "sector:" + input.neighborhood.toLocaleLowerCase("es")
-    : "locality:" + (input.failureType === "pump_failure" ? "pump" : "source");
+  const segmentFailure = sectorFailure && Boolean(input.pipeSegmentId);
+  const assetKey = segmentFailure
+    ? "pipe:" + input.pipeSegmentId
+    : sectorFailure
+      ? "sector:" + input.neighborhood.toLocaleLowerCase("es")
+      : "locality:" + (input.failureType === "pump_failure" ? "pump" : "source");
   const existingIncident = db.prepare(`SELECT id, maintenance_order_id
     FROM locality_water_incidents
     WHERE province_id = ? AND locality_id = ? AND asset_key = ? AND status = 'open'`)
@@ -3173,8 +3182,22 @@ function createLocalityWaterIncident(input: LocalityWaterFailureInput) {
   let previousValveOpen: number | null = null;
   let previousPumpPower: number | null = null;
   let previousSourceCapacity: number | null = null;
+  let previousSegmentCondition: number | null = null;
+  let previousSegmentValve: number | null = null;
+  let previousSegmentActive: number | null = null;
 
-  if (sectorFailure) {
+  if (segmentFailure) {
+    const segment = db.prepare("SELECT condition_percent, valve_open, active FROM locality_water_pipe_segments WHERE id = ? AND province_id = ? AND locality_id = ?")
+      .get(input.pipeSegmentId, input.provinceId, input.localityId) as { condition_percent: number; valve_open: number; active: number } | undefined;
+    if (!segment) throw new Error("WATER_PIPE_SEGMENT_NOT_FOUND");
+    if (!segment.active || !segment.valve_open) throw new Error("WATER_PIPE_SEGMENT_ALREADY_ISOLATED");
+    previousSegmentCondition = segment.condition_percent;
+    previousSegmentValve = segment.valve_open;
+    previousSegmentActive = segment.active;
+    db.prepare("UPDATE locality_water_pipe_segments SET condition_percent = ?, active = 0, updated_at = ?, notes = ? WHERE id = ?")
+      .run(input.failureType === "pipe_break" ? Math.max(0, segment.condition_percent - input.pipeDamagePercent) : segment.condition_percent,
+        now(), input.reason.slice(0, 240), input.pipeSegmentId);
+  } else if (sectorFailure) {
     const sector = db.prepare(`SELECT pipe_condition_percent, valve_open
       FROM locality_water_sectors
       WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
@@ -3223,10 +3246,12 @@ function createLocalityWaterIncident(input: LocalityWaterFailureInput) {
   const timestamp = now();
   const priority = input.severity === "critical" ? "emergency"
     : input.severity === "major" ? "high" : "normal";
-  const title = input.failureType === "pipe_break"
-    ? "Reparación de tubería en " + input.neighborhood
-    : input.failureType === "valve_failure"
-      ? "Reparación de válvula en " + input.neighborhood
+  const title = segmentFailure
+    ? (input.failureType === "pipe_break" ? "Reparación de tubería: " : "Reparación de válvula: ") + input.pipeSegmentId
+    : input.failureType === "pipe_break"
+      ? "Reparación de tubería en " + input.neighborhood
+      : input.failureType === "valve_failure"
+        ? "Reparación de válvula en " + input.neighborhood
       : input.failureType === "pump_failure"
         ? "Reparación de estación de bombeo"
         : "Reparación de fuente de agua";
@@ -3235,13 +3260,15 @@ function createLocalityWaterIncident(input: LocalityWaterFailureInput) {
     (id, province_id, locality_id, neighborhood, asset_key, failure_type,
      severity, reason, previous_pipe_condition_percent, previous_valve_open,
      previous_pump_power_kw, previous_source_capacity_m3_day, required_work,
-     status, maintenance_order_id, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`)
+     status, maintenance_order_id, created_at, pipe_segment_id,
+     previous_segment_condition_percent, previous_segment_valve_open, previous_segment_active)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?)`)
     .run(incidentId, input.provinceId, input.localityId,
       sectorFailure ? input.neighborhood : "", assetKey, input.failureType,
       input.severity, input.reason.slice(0, 240), previousPipeCondition,
       previousValveOpen, previousPumpPower, previousSourceCapacity,
-      input.requiredWork, orderId, timestamp);
+      input.requiredWork, orderId, timestamp, segmentFailure ? input.pipeSegmentId : null,
+      previousSegmentCondition, previousSegmentValve, previousSegmentActive);
 
   db.prepare(`INSERT INTO public_enterprise_maintenance_orders
     (id, company_id, province_id, locality_id, job_id, title, description,
@@ -3254,7 +3281,7 @@ function createLocalityWaterIncident(input: LocalityWaterFailureInput) {
 
   audit(null, "water.locality_incident_created", {
     incidentId, orderId, provinceId: input.provinceId,
-    localityId: input.localityId, neighborhood: input.neighborhood,
+    localityId: input.localityId, neighborhood: input.neighborhood, pipeSegmentId: input.pipeSegmentId ?? null,
     failureType: input.failureType, severity: input.severity, assetKey
   });
   return {
@@ -3262,6 +3289,7 @@ function createLocalityWaterIncident(input: LocalityWaterFailureInput) {
     incidentId,
     orderId,
     assetKey,
+    pipeSegmentId: input.pipeSegmentId ?? null,
     failureType: input.failureType,
     severity: input.severity,
     neighborhood: input.neighborhood,
@@ -6802,21 +6830,28 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
       let waterRestored = false;
       let waterNeighborhood: string | null = null;
       if (completed && order.water_incident_id) {
-        const incident = db.prepare(`SELECT failure_type, neighborhood,
+        const incident = db.prepare(`SELECT failure_type, neighborhood, pipe_segment_id,
+            previous_segment_condition_percent, previous_segment_valve_open, previous_segment_active,
             previous_pipe_condition_percent, previous_valve_open,
             previous_pump_power_kw, previous_source_capacity_m3_day
           FROM locality_water_incidents
           WHERE id = ? AND status = 'open'`)
           .get(order.water_incident_id) as {
             failure_type: LocalityWaterFailureType;
-            neighborhood: string;
+            neighborhood: string; pipe_segment_id: string | null;
+            previous_segment_condition_percent: number | null;
+            previous_segment_valve_open: number | null; previous_segment_active: number | null;
             previous_pipe_condition_percent: number | null;
             previous_valve_open: number | null;
             previous_pump_power_kw: number | null;
             previous_source_capacity_m3_day: number | null;
           } | undefined;
         if (incident) {
-          if (incident.failure_type === "pipe_break" || incident.failure_type === "valve_failure") {
+          if (incident.pipe_segment_id) {
+            db.prepare("UPDATE locality_water_pipe_segments SET condition_percent = COALESCE(?, condition_percent), valve_open = COALESCE(?, valve_open), active = COALESCE(?, active), updated_at = ? WHERE id = ? AND province_id = ? AND locality_id = ?")
+              .run(incident.previous_segment_condition_percent, incident.previous_segment_valve_open,
+                incident.previous_segment_active, timestamp, incident.pipe_segment_id, order.province_id, order.locality_id);
+          } else if (incident.failure_type === "pipe_break" || incident.failure_type === "valve_failure") {
             db.prepare(`UPDATE locality_water_sectors
               SET pipe_condition_percent = COALESCE(?, pipe_condition_percent),
                   valve_open = COALESCE(?, valve_open), updated_at = ?
