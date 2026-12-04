@@ -668,6 +668,22 @@
             <div class="business-section-heading"><div><p class="eyebrow">PERSONAL</p><h4>Equipo de trabajo</h4></div><span class="muted" id="business-member-count">0 empleados</span></div>
             <div class="business-member-list" id="business-member-list"><p class="presence-empty">Consultando equipo...</p></div>
 
+            <section class="business-tool-card hidden" id="business-payroll-tool">
+              <div class="business-panel-heading"><div><p class="eyebrow">RECURSOS HUMANOS</p><h4>Nómina del negocio</h4></div><span class="business-status-pill">PAGO BANCARIO</span></div>
+              <p class="business-intro">Liquida salarios desde la caja empresarial. El empleado recibe el importe directamente en su cuenta bancaria y el movimiento queda registrado.</p>
+              <form id="business-payroll-form" class="business-stock-forms">
+                <label>Empleado <select id="business-payroll-employee" required><option value="">Selecciona un empleado</option></select></label>
+                <div class="business-form-grid">
+                  <label>Salario (CUP) <input id="business-payroll-amount" type="number" min="0.01" max="1000000" step="0.01" required></label>
+                  <label>Período <input id="business-payroll-period" type="month" required></label>
+                </div>
+                <label>Concepto (opcional) <input id="business-payroll-note" type="text" maxlength="120" placeholder="Salario mensual, horas extra..."></label>
+                <button class="primary-button" id="business-payroll-submit" type="submit">Pagar salario <span aria-hidden="true">→</span></button>
+              </form>
+              <p class="feedback" id="business-payroll-feedback" role="status" aria-live="polite"></p>
+              <div class="business-stock-list" id="business-payroll-list"><p class="presence-empty">Consultando pagos...</p></div>
+            </section>
+
             <div class="business-section-heading"><div><p class="eyebrow" id="business-ledger-eyebrow">CONTABILIDAD</p><h4 id="business-ledger-title">Movimientos de caja</h4></div></div>
             <div class="business-ledger" id="business-ledger"><p class="presence-empty">Todavía no hay movimientos.</p></div>
           </section>
