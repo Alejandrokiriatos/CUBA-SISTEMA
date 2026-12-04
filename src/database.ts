@@ -1645,6 +1645,24 @@ db.exec(`
 `);
 
 
+// Private-business payroll: payments are transferred atomically from business cash to employee bank accounts.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS business_payroll_payments (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    employee_character_id TEXT NOT NULL REFERENCES characters(id) ON DELETE CASCADE,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    period TEXT NOT NULL CHECK (period GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]'),
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_business_payroll_employee
+    ON business_payroll_payments(employee_character_id, created_at);
+  CREATE INDEX IF NOT EXISTS idx_business_payroll_business
+    ON business_payroll_payments(business_id, created_at);
+`);
+
 // Private shops: business-owned stock, public listings and auditable sales.
 db.exec(`
   CREATE TABLE IF NOT EXISTS business_inventory (
