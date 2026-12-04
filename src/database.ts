@@ -900,6 +900,32 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_public_enterprise_stock_locality
     ON public_enterprise_stock(province_id, locality_id, company_id);
+  CREATE TABLE IF NOT EXISTS public_enterprise_resource_prices (
+    company_id TEXT NOT NULL,
+    resource_type TEXT NOT NULL CHECK (resource_type IN ('fuel','spare_parts')),
+    unit_cost_cents INTEGER NOT NULL CHECK (unit_cost_cents > 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY(company_id, resource_type)
+  );
+  CREATE TABLE IF NOT EXISTS public_enterprise_cost_obligations (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    stock_movement_id TEXT NOT NULL UNIQUE,
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    resource_type TEXT NOT NULL CHECK (resource_type IN ('fuel','spare_parts')),
+    quantity_units INTEGER NOT NULL CHECK (quantity_units > 0),
+    unit_cost_cents INTEGER NOT NULL CHECK (unit_cost_cents > 0),
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    status TEXT NOT NULL DEFAULT 'unpaid' CHECK (status IN ('unpaid','paid')),
+    paid_movement_id TEXT,
+    reason TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    paid_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_cost_obligations_account
+    ON public_enterprise_cost_obligations(company_id, province_id, locality_id, status, created_at);
   CREATE TABLE IF NOT EXISTS public_enterprise_stock_movements (
     id TEXT PRIMARY KEY,
     idempotency_key TEXT NOT NULL UNIQUE,
