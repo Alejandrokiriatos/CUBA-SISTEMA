@@ -119,6 +119,7 @@ Haz doble clic en `INICIAR_CUBA_SISTEMA.bat` (el nombre del script se conserva p
 La regla provisional de trabajo es un minuto real por hora simulada, con un máximo de ocho horas remuneradas por turno. El pago se calcula desde el salario mensual de referencia y se acredita en CUP al banco del ciudadano.
 ### Salud y cuenta
 - `GET /api/health` — estado del servidor.
+- `GET /api/ready` — comprueba que SQLite responde y que existen las tablas esenciales para aceptar jugadores; devuelve HTTP 503 si falta algo.
 - `POST /api/auth/register` — registro: `{ "email": "...", "password": "..." }`.
 - `POST /api/auth/login` — inicio de sesión.
 - `GET /api/auth/me` — cuenta y personaje de la sesión.
