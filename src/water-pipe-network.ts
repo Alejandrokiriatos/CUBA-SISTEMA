@@ -63,9 +63,9 @@ export function routeWaterThroughSegments(input: {
         continue;
       }
       if (current.visited.has(segment.toNode)) continue;
+      explored++;
       const path = [...current.path, segment];
       if (segment.toNode === input.destinationNode) {
-        explored++;
         const capacity = Math.min(...path.map(s => nonNegative(s.capacityM3PerHour))) * elapsedHours;
         const transportable = Math.min(requestedM3, capacity);
         const deliveryFactor = path.reduce((factor, s) =>
