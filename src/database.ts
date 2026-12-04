@@ -879,7 +879,7 @@ db.exec(`
     province_id TEXT NOT NULL,
     locality_id TEXT NOT NULL,
     resource_type TEXT NOT NULL CHECK (resource_type IN ('fuel','spare_parts')),
-    movement_type TEXT NOT NULL CHECK (movement_type IN ('opening_balance','admin_restock','admin_adjustment','operational_consumption')),
+    movement_type TEXT NOT NULL CHECK (movement_type IN ('opening_balance','admin_restock','admin_adjustment','operational_consumption','supply_transfer_out','supply_transfer_in')),
     quantity_delta INTEGER NOT NULL CHECK (quantity_delta <> 0),
     quantity_after INTEGER NOT NULL CHECK (quantity_after >= 0),
     reason TEXT NOT NULL DEFAULT '',
@@ -889,7 +889,75 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_public_stock_movements_history
     ON public_enterprise_stock_movements(company_id, province_id, locality_id, resource_type, created_at);
+
+  CREATE TABLE IF NOT EXISTS public_enterprise_supply_deliveries (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    company_id TEXT NOT NULL,
+    resource_type TEXT NOT NULL CHECK (resource_type IN ('fuel','spare_parts')),
+    origin_province_id TEXT NOT NULL,
+    origin_locality_id TEXT NOT NULL,
+    destination_province_id TEXT NOT NULL,
+    destination_locality_id TEXT NOT NULL,
+    quantity_units INTEGER NOT NULL CHECK (quantity_units > 0),
+    transport_company_id TEXT NOT NULL DEFAULT 'transporte-provincial',
+    transport_staff_id TEXT NOT NULL REFERENCES public_enterprise_npc_staff(id),
+    transport_fuel_units INTEGER NOT NULL DEFAULT 0 CHECK (transport_fuel_units >= 0),
+    status TEXT NOT NULL DEFAULT 'in_transit'
+      CHECK (status IN ('in_transit','arrived','delivered','cancelled')),
+    departure_at TEXT NOT NULL,
+    arrival_at TEXT NOT NULL,
+    delivered_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_supply_delivery_arrival
+    ON public_enterprise_supply_deliveries(status, arrival_at);
+  CREATE INDEX IF NOT EXISTS idx_public_supply_delivery_destination
+    ON public_enterprise_supply_deliveries(company_id, destination_province_id, destination_locality_id, resource_type, status);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_public_supply_delivery
+    ON public_enterprise_supply_deliveries(company_id, resource_type, destination_province_id, destination_locality_id)
+    WHERE status IN ('in_transit','arrived');
 `);
+
+// Migrate the stock ledger so inter-locality transfers have explicit movement types.
+// The rebuild is safe to repeat: it runs only while the old CHECK constraint is present.
+const stockMovementTable = db.prepare(
+  "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'public_enterprise_stock_movements'"
+).get() as { sql: string } | undefined;
+if (stockMovementTable?.sql && !stockMovementTable.sql.includes("supply_transfer_in")) {
+  db.transaction(() => {
+    db.exec(`
+      DROP INDEX IF EXISTS idx_public_stock_movements_history;
+      CREATE TABLE public_enterprise_stock_movements_next (
+        id TEXT PRIMARY KEY,
+        idempotency_key TEXT NOT NULL UNIQUE,
+        company_id TEXT NOT NULL,
+        province_id TEXT NOT NULL,
+        locality_id TEXT NOT NULL,
+        resource_type TEXT NOT NULL CHECK (resource_type IN ('fuel','spare_parts')),
+        movement_type TEXT NOT NULL CHECK (movement_type IN ('opening_balance','admin_restock','admin_adjustment','operational_consumption','supply_transfer_out','supply_transfer_in')),
+        quantity_delta INTEGER NOT NULL CHECK (quantity_delta <> 0),
+        quantity_after INTEGER NOT NULL CHECK (quantity_after >= 0),
+        reason TEXT NOT NULL DEFAULT '',
+        actor_character_id TEXT,
+        reference_id TEXT,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO public_enterprise_stock_movements_next
+        (id, idempotency_key, company_id, province_id, locality_id, resource_type,
+         movement_type, quantity_delta, quantity_after, reason, actor_character_id, reference_id, created_at)
+      SELECT id, idempotency_key, company_id, province_id, locality_id, resource_type,
+        movement_type, quantity_delta, quantity_after, reason, actor_character_id, reference_id, created_at
+      FROM public_enterprise_stock_movements;
+      DROP TABLE public_enterprise_stock_movements;
+      ALTER TABLE public_enterprise_stock_movements_next RENAME TO public_enterprise_stock_movements;
+      CREATE INDEX idx_public_stock_movements_history
+        ON public_enterprise_stock_movements(company_id, province_id, locality_id, resource_type, created_at);
+    `);
+  })();
+}
 
 // Accepted contacts and persistent direct messages for the first communications module.
 db.exec(`
