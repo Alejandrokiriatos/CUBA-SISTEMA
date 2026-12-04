@@ -10243,13 +10243,18 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
     if (!base.configured)
       return reply.code(409).send({ error: "Configura primero el acueducto principal." });
     const electricity = getLocalityInfrastructure(provinceId, localityId);
-    const rows = db.prepare(`SELECT * FROM locality_water_sector_equipment
-      WHERE province_id = ? AND locality_id = ? ORDER BY neighborhood COLLATE NOCASE`)
+    const rows = db.prepare(`SELECT e.*, s.pipe_condition_percent, s.valve_open
+      FROM locality_water_sector_equipment e
+      JOIN locality_water_sectors s
+        ON s.province_id = e.province_id AND s.locality_id = e.locality_id
+        AND s.neighborhood = e.neighborhood COLLATE NOCASE
+      WHERE e.province_id = ? AND e.locality_id = ? ORDER BY e.neighborhood COLLATE NOCASE`)
       .all(provinceId, localityId) as {
         neighborhood: string; storage_capacity_m3: number; stored_volume_m3: number;
         local_source_capacity_m3_day: number; daily_demand_m3: number;
         pump_power_kw: number; backup_power_kw: number; energy_kwh_per_m3: number;
         leakage_factor_percent: number; last_settled_at: string; notes: string;
+        pipe_condition_percent: number; valve_open: number;
       }[];
     const timestamp = now();
     const results = rows.map((row) => {
@@ -10258,16 +10263,17 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
       const state = advanceWaterSectorNetwork({
         storageCapacityM3: row.storage_capacity_m3,
         storedVolumeM3: row.stored_volume_m3,
-        mainNetworkSupplyM3: Math.max(0, Number(base.deliveredM3SinceUpdate ?? 0)),
+        mainNetworkSupplyM3: rows.length > 0
+          ? Math.max(0, Number(base.deliveredM3SinceUpdate ?? 0)) / rows.length : 0,
         localSourceCapacityM3PerDay: row.local_source_capacity_m3_day,
         dailyDemandM3: row.daily_demand_m3,
         pumpPowerKw: row.pump_power_kw,
         backupPowerKw: row.backup_power_kw,
         energyKwhPerM3: row.energy_kwh_per_m3,
-        pipeConditionPercent: 100,
+        pipeConditionPercent: row.pipe_condition_percent,
         leakageFactorPercent: row.leakage_factor_percent,
         electricityAvailable: Boolean(electricity.electricity_available),
-        valveOpen: true,
+        valveOpen: Boolean(row.valve_open),
         elapsedHours
       });
       db.prepare(`UPDATE locality_water_sector_equipment
