@@ -290,6 +290,11 @@ Chat, mercado, empleo, empresas, banco e inventario ya tienen operaciones conect
 - Los aportes y gastos se registran en un libro de movimientos empresarial y usan idempotencia para evitar dobles cargos.
 - Las comprobaciones de permisos y fondos se ejecutan en el servidor; un empleado no puede invitar personal ni aportar capital en nombre del propietario.
 - Inventario empresarial separado del inventario personal, con depósito de objetos desde el inventario del propietario o encargado.
+- Producción física inicial para negocios locales del sector productivo: receta de pan (harina + levadura) y material de reparación (madera + acero).
+- Los lotes reservan y descuentan las materias primas en una transacción SQLite al iniciarse; el producto terminado no aparece inmediatamente, sino cuando vence el tiempo de fabricación procesado por un ciclo autónomo cada 5 segundos.
+- Si el almacén no tiene capacidad para el producto terminado, el lote pasa a `waiting_capacity` y se completa cuando vuelve a existir espacio. Los lotes y su idempotencia quedan persistidos.
+- API: `GET /api/businesses/production/recipes`, `POST /api/businesses/:businessId/production` y `GET /api/businesses/:businessId/production`.
+- La interfaz de Empresas permite iniciar lotes y consultar su progreso/estado; por ahora existen dos recetas iniciales, no una cadena industrial completa.
 - Catálogo comercial de productos basado en objetos existentes, con precio en CUP y opción de publicar o retirar del mercado.
 - Los negocios locales aparecen en la sección “Negocios de ciudadanos” del mercado de su localidad.
 - Los compradores pueden pagar en efectivo o por banco desde el mercado o mediante el terminal de caja de la empresa.
