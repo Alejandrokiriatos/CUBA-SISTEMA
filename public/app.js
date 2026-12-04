@@ -775,6 +775,98 @@ function loadPowerAdminResourceControls() {
     : "Sin ajuste guardado para " + companyName + " en " + localityName + "; niveles base 100%.";
 }
 
+async function loadPublicSupplyLogistics() {
+  const vehicleList = $("#power-admin-supply-vehicle-list");
+  const deliveryList = $("#power-admin-supply-delivery-list");
+  if (!vehicleList || !deliveryList || !adminPowerToken) return null;
+  const provinceId = $("#power-admin-province")?.value || "";
+  const localityId = $("#power-admin-circuit-locality")?.value || "";
+  if (!provinceId || !localityId) return null;
+
+  try {
+    const query = "?provinceId=" + encodeURIComponent(provinceId)
+      + "&localityId=" + encodeURIComponent(localityId);
+    const [fleetData, deliveryData] = await Promise.all([
+      api("/api/admin/public-enterprises/supply-vehicles" + query, { headers: powerAdminHeaders() }),
+      api("/api/admin/public-enterprises/supply-deliveries" + query, { headers: powerAdminHeaders() })
+    ]);
+
+    vehicleList.replaceChildren();
+    const vehicles = fleetData.vehicles || [];
+    if (!vehicles.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "No hay camiones asignados a este almacén. Registra uno arriba para habilitar los envíos automáticos.";
+      vehicleList.append(empty);
+    } else {
+      for (const vehicle of vehicles) {
+        const row = document.createElement("article");
+        row.className = "power-admin-item";
+        const info = document.createElement("div");
+        info.className = "power-admin-item-copy";
+        const title = document.createElement("strong");
+        title.textContent = vehicle.code + " · " + vehicle.name;
+        const detail = document.createElement("small");
+        detail.textContent = (vehicle.vehicle_type === "truck" ? "Camión" : "Furgón")
+          + " · Carga " + vehicle.capacity_units + " unidades"
+          + " · Combustible " + Math.round(Number(vehicle.fuel_percent) || 0) + "%"
+          + " · Condición " + Math.round(Number(vehicle.condition_percent) || 0) + "%";
+        const state = document.createElement("small");
+        const labels = { available: "Disponible", in_transit: "En camino", arrived: "En destino · esperando descarga", maintenance: "En mantenimiento" };
+        state.textContent = "Estado: " + (labels[vehicle.status] || vehicle.status)
+          + " · " + fleetLocalityName(vehicle.current_province_id, vehicle.current_locality_id);
+        info.append(title, detail, state);
+        row.append(info);
+        vehicleList.append(row);
+      }
+    }
+
+    deliveryList.replaceChildren();
+    const deliveries = deliveryData.deliveries || [];
+    if (!deliveries.length) {
+      const empty = document.createElement("p");
+      empty.className = "presence-empty";
+      empty.textContent = "Este almacén todavía no tiene entregas registradas.";
+      deliveryList.append(empty);
+    } else {
+      for (const delivery of deliveries) {
+        const row = document.createElement("article");
+        row.className = "power-admin-item";
+        const info = document.createElement("div");
+        info.className = "power-admin-item-copy";
+        const title = document.createElement("strong");
+        title.textContent = (delivery.resource_type === "fuel" ? "Combustible" : "Repuestos")
+          + " · " + delivery.quantity_units + (delivery.resource_type === "fuel" ? " L" : " piezas");
+        const statusLabels = { in_transit: "En camino", arrived: "Llegó · esperando capacidad para descargar", delivered: "Entregada", cancelled: "Cancelada" };
+        const detail = document.createElement("small");
+        detail.textContent = (statusLabels[delivery.status] || delivery.status)
+          + " · " + fleetLocalityName(delivery.origin_province_id, delivery.origin_locality_id)
+          + " → " + fleetLocalityName(delivery.destination_province_id, delivery.destination_locality_id);
+        const transport = document.createElement("small");
+        transport.textContent = "Vehículo " + (delivery.transport_vehicle_code || "sin vehículo")
+          + " · Conductor " + (delivery.transport_staff_name || "sin asignar");
+        const arrival = document.createElement("small");
+        const arrivalDate = delivery.arrival_at ? new Date(delivery.arrival_at) : null;
+        arrival.textContent = "Llegada estimada: " + (arrivalDate && !Number.isNaN(arrivalDate.getTime())
+          ? arrivalDate.toLocaleString("es-CU", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })
+          : "—");
+        info.append(title, detail, transport, arrival);
+        row.append(info);
+        deliveryList.append(row);
+      }
+    }
+    return { vehicles, deliveries };
+  } catch (error) {
+    vehicleList.replaceChildren();
+    deliveryList.replaceChildren();
+    const message = document.createElement("p");
+    message.className = "feedback";
+    message.textContent = error.message || "No se pudo consultar la logística de almacenes.";
+    vehicleList.append(message);
+    return null;
+  }
+}
+
 async function loadPowerAdminState() {
   if (!adminPowerToken) return null;
   const provinceId = $("#power-admin-province").value;
@@ -901,6 +993,7 @@ async function loadPowerAdminState() {
       }
     }
     loadPowerAdminResourceControls();
+    await loadPublicSupplyLogistics();
     $("#power-admin-auth-feedback").style.color = "var(--mint)";
     $("#power-admin-auth-feedback").textContent = "Acceso administrativo verificado para " + data.province.name + ".";
     return data;
@@ -927,8 +1020,65 @@ $("#power-admin-province")?.addEventListener("change", async () => {
 });
 
 $("#refresh-power-admin-state")?.addEventListener("click", loadPowerAdminState);
-$("#power-admin-circuit-locality")?.addEventListener("change", loadPowerAdminResourceControls);
+$("#power-admin-circuit-locality")?.addEventListener("change", async () => {
+  loadPowerAdminResourceControls();
+  await loadPublicSupplyLogistics();
+});
+$("#refresh-public-supply-logistics")?.addEventListener("click", loadPublicSupplyLogistics);
 $("#power-admin-resource-company")?.addEventListener("change", loadPowerAdminResourceControls);
+
+$("#power-admin-supply-vehicle-form")?.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!adminPowerToken) return;
+  const feedback = $("#power-admin-supply-vehicle-feedback");
+  const button = event.submitter || $("#power-admin-supply-vehicle-form button[type='submit']");
+  button.disabled = true;
+  feedback.style.color = "var(--muted)";
+  feedback.textContent = "Registrando el camión y asignándolo al almacén...";
+  let createdVehicleId = null;
+  try {
+    const provinceId = $("#power-admin-province").value;
+    const localityId = $("#power-admin-circuit-locality").value;
+    if (!provinceId || !localityId) throw new Error("Selecciona primero una provincia y localidad.");
+    const vehicle = await api("/api/admin/fleet/vehicles", {
+      method: "POST",
+      headers: powerAdminHeaders(),
+      body: JSON.stringify({
+        code: $("#power-admin-supply-vehicle-code").value.trim(),
+        name: $("#power-admin-supply-vehicle-name").value.trim(),
+        companyId: $("#power-admin-supply-vehicle-company").value,
+        type: $("#power-admin-supply-vehicle-type").value,
+        capacity: 1
+      })
+    });
+    createdVehicleId = vehicle.vehicleId;
+    const supplyVehicle = await api("/api/admin/public-enterprises/supply-vehicles", {
+      method: "POST",
+      headers: powerAdminHeaders(),
+      body: JSON.stringify({
+        vehicleId: createdVehicleId,
+        provinceId,
+        localityId,
+        capacityUnits: Number($("#power-admin-supply-vehicle-capacity").value)
+      })
+    });
+    feedback.style.color = "var(--mint)";
+    feedback.textContent = "Vehículo " + supplyVehicle.vehicleCode
+      + " asignado a " + fleetLocalityName(provinceId, localityId)
+      + " con capacidad de " + supplyVehicle.capacityUnits + " unidades.";
+    $("#power-admin-supply-vehicle-form").reset();
+    $("#power-admin-supply-vehicle-capacity").value = 160;
+    await loadPublicSupplyLogistics();
+  } catch (error) {
+    feedback.style.color = "var(--danger)";
+    feedback.textContent = createdVehicleId
+      ? (error.message || "No se pudo completar la asignación.")
+        + " El vehículo de flota quedó creado con ID " + createdVehicleId + "; puedes revisar la flota y asignarlo después."
+      : error.message || "No se pudo registrar el vehículo.";
+  } finally {
+    button.disabled = false;
+  }
+});
 
 $("#power-admin-stock-form")?.addEventListener("submit", async (event) => {
   event.preventDefault();
