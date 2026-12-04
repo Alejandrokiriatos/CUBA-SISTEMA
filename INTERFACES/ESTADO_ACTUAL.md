@@ -475,3 +475,12 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - El suministro principal de un barrio con equipo secundario ahora atraviesa la ruta configurada desde `source` hasta `neighborhood:<barrio>`; las capacidades, válvulas, condición y fugas de los tramos pueden reducir o bloquear el volumen recibido.
 - Si la localidad todavía no tiene tramos registrados, conserva el reparto provisional anterior.
 - Pendiente: averías por ID de tramo, reparto multipunto sin duplicación, notificaciones y pruebas end-to-end.
+
+
+### Averías de tuberías por tramo — etapa 4
+- La API administrativa de averías acepta `pipeSegmentId` para roturas y fallos de válvula localizados.
+- Se desactiva únicamente el tramo averiado y se conserva su estado anterior para la reparación.
+- Se genera una orden de trabajo de la empresa estatal de acueducto, reutilizando turnos y aportaciones de empleados.
+- Al completar el mantenimiento se restaura el estado anterior del tramo; las rutas hidráulicas vuelven a poder utilizarlo.
+- La base SQLite incorpora columnas aditivas para asociar incidente y tramo y recuperar sus valores anteriores.
+- Pendiente: avisos ciudadanos específicos por tramo, pruebas de integración y distribución multipunto de caudal.
