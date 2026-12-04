@@ -2474,6 +2474,8 @@ app.post<{ Body: {
   if (reason.length < 8)
     return reply.code(400).send({ error: "Describe brevemente la avería del acueducto." });
   const isSectorFailure = failureType === "pipe_break" || failureType === "valve_failure";
+  if (pipeSegmentId && !isSectorFailure)
+    return reply.code(400).send({ error: "pipeSegmentId solo se admite para roturas o fallos de válvula." });
   if (isSectorFailure && !pipeSegmentId && (neighborhood.length < 2 || neighborhood.length > 50))
     return reply.code(400).send({ error: "Indica el tramo o el barrio afectado." });
   if (!Number.isFinite(pipeDamagePercent) || Number(pipeDamagePercent) < 0 || Number(pipeDamagePercent) > 100
@@ -2503,6 +2505,7 @@ app.post<{ Body: {
         orderId: failure.orderId
       });
 
+    notifyWaterIncidentCharacters(failure.incidentId, "outage", reason, now());
     const water = isSectorFailure && !pipeSegmentId
       ? getWaterSectorSnapshot(provinceId, localityId, neighborhood)
       : getLocalityWaterSnapshot(provinceId, localityId);
@@ -2763,7 +2766,7 @@ type LocalityInfrastructureRow = {
   updated_at: string;
 };
 
-type LocalityNotificationCategory = "electricity" | "mobile_network";
+type LocalityNotificationCategory = "electricity" | "mobile_network" | "water";
 type LocalityNotificationState = "outage" | "restored";
 
 function notifyDeviceEvent(
@@ -2813,6 +2816,111 @@ function notifyLocalityCharacters(
       createdAt
     );
   }
+}
+
+
+function notifyWaterIncidentCharacters(
+  incidentId: string,
+  state: "outage" | "restored",
+  reason: string,
+  createdAt: string
+) {
+  const incident = db.prepare(`SELECT province_id, locality_id, neighborhood, failure_type,
+      pipe_segment_id, previous_segment_condition_percent, previous_segment_valve_open,
+      previous_segment_active
+    FROM locality_water_incidents WHERE id = ?`)
+    .get(incidentId) as {
+      province_id: string; locality_id: string; neighborhood: string;
+      failure_type: LocalityWaterFailureType; pipe_segment_id: string | null;
+      previous_segment_condition_percent: number | null;
+      previous_segment_valve_open: number | null; previous_segment_active: number | null;
+    } | undefined;
+  if (!incident) return 0;
+
+  let affectedNeighborhoods: string[] | null = null;
+  if (incident.neighborhood) {
+    affectedNeighborhoods = [incident.neighborhood];
+  } else if (incident.pipe_segment_id) {
+    const sectors = db.prepare(`SELECT neighborhood FROM locality_water_sectors
+      WHERE province_id = ? AND locality_id = ?`)
+      .all(incident.province_id, incident.locality_id) as { neighborhood: string }[];
+    const pipeRows = db.prepare(`SELECT id, from_node, to_node, capacity_m3_hour,
+        condition_percent, leakage_percent, valve_open, active
+      FROM locality_water_pipe_segments WHERE province_id = ? AND locality_id = ?`)
+      .all(incident.province_id, incident.locality_id) as {
+        id: string; from_node: string; to_node: string; capacity_m3_hour: number;
+        condition_percent: number; leakage_percent: number; valve_open: number; active: number;
+      }[];
+    const disabledSegments = pipeRows.map(pipe => ({
+      id: pipe.id, fromNode: pipe.from_node, toNode: pipe.to_node,
+      capacityM3PerHour: pipe.capacity_m3_hour, conditionPercent: pipe.condition_percent,
+      leakagePercent: pipe.leakage_percent, valveOpen: Boolean(pipe.valve_open),
+      active: Boolean(pipe.active)
+    }));
+    const restoredSegments = disabledSegments.map(segment => segment.id === incident.pipe_segment_id
+      ? {
+          ...segment,
+          conditionPercent: incident.previous_segment_condition_percent ?? segment.conditionPercent,
+          valveOpen: incident.previous_segment_valve_open === null
+            ? segment.valveOpen : Boolean(incident.previous_segment_valve_open),
+          active: incident.previous_segment_active === null
+            ? segment.active : Boolean(incident.previous_segment_active)
+        }
+      : segment);
+    affectedNeighborhoods = sectors.filter(sector => {
+      const destinationNode = "neighborhood:" + sector.neighborhood.toLocaleLowerCase("es");
+      const currentlyReachable = routeWaterThroughSegments({
+        sourceNode: "source", destinationNode, requestedM3: 1, elapsedHours: 1,
+        segments: disabledSegments
+      }).reachable;
+      const reachableAfterRepair = routeWaterThroughSegments({
+        sourceNode: "source", destinationNode, requestedM3: 1, elapsedHours: 1,
+        segments: restoredSegments
+      }).reachable;
+      return reachableAfterRepair && !currentlyReachable;
+    }).map(sector => sector.neighborhood);
+  }
+
+  let recipients: { id: string }[] = [];
+  if (affectedNeighborhoods === null) {
+    recipients = db.prepare("SELECT id FROM characters WHERE province_id = ? AND locality_id = ?")
+      .all(incident.province_id, incident.locality_id) as { id: string }[];
+  } else if (affectedNeighborhoods.length) {
+    const findResidents = db.prepare(`SELECT DISTINCT c.id
+      FROM characters c JOIN housing_residences r ON r.character_id = c.id
+      WHERE c.province_id = ? AND c.locality_id = ?
+        AND r.province_id = ? AND r.locality_id = ?
+        AND r.neighborhood = ? COLLATE NOCASE`);
+    const seen = new Set<string>();
+    for (const neighborhood of affectedNeighborhoods) {
+      const residents = findResidents.all(
+        incident.province_id, incident.locality_id,
+        incident.province_id, incident.locality_id, neighborhood
+      ) as { id: string }[];
+      for (const resident of residents) seen.add(resident.id);
+    }
+    recipients = [...seen].map(id => ({ id }));
+  }
+
+  if (!recipients.length) return 0;
+  const title = state === "outage" ? "Interrupción del agua" : "Agua restablecida";
+  const scope = affectedNeighborhoods === null
+    ? "en tu localidad"
+    : affectedNeighborhoods.length === 1
+      ? "en el barrio " + affectedNeighborhoods[0]
+      : "en tu zona";
+  const body = state === "outage"
+    ? (reason || "El suministro de agua está interrumpido " + scope + ".")
+    : "El suministro de agua ha sido restablecido " + scope + ".";
+  const insert = db.prepare(`INSERT INTO player_notifications
+    (id, character_id, category, type, title, body, created_at)
+    VALUES (?, ?, 'water', ?, ?, ?, ?)`);
+  for (const recipient of recipients) {
+    insert.run(randomUUID(), recipient.id,
+      state === "outage" ? "service_outage" : "service_restored",
+      title, body, createdAt);
+  }
+  return recipients.length;
 }
 
 function getLocalityInfrastructure(provinceId: string, localityId: string): LocalityInfrastructureRow {
@@ -6875,6 +6983,7 @@ app.post<{ Params: { orderId: string } }>("/api/jobs/maintenance-orders/:orderId
             SET status = 'resolved', resolved_at = ?
             WHERE id = ? AND status = 'open'`)
             .run(timestamp, order.water_incident_id);
+          notifyWaterIncidentCharacters(order.water_incident_id, "restored", "", timestamp);
           waterRestored = true;
         }
       }
