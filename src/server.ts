@@ -3402,7 +3402,8 @@ function settleWaterLocalityDistribution(
       return {
         id: row.neighborhood.toLocaleLowerCase("es"),
         node: "neighborhood:" + row.neighborhood.toLocaleLowerCase("es"),
-        demandM3: Math.max(0, row.daily_demand_m3) * sectorElapsedHours / 24,
+        demandM3: row.valve_open && row.pipe_condition_percent > 0
+          ? Math.max(0, row.daily_demand_m3) * sectorElapsedHours / 24 : 0,
         priority: row.distribution_priority
       };
     });
