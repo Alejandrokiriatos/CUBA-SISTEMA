@@ -10398,6 +10398,34 @@ app.post<{ Body: {
           character.locality_id, product.shopId, itemId, quantity, stock.unit_price_cents,
           totalPriceCents, paymentMethod, timestamp);
 
+      // A completed sale in the state-run market is real gross revenue for
+      // Comercio y Abastecimiento in that locality. Credit it in the same
+      // transaction as the citizen debit, stock reduction and purchase record.
+      const publicCompanyId = "comercio-abastecimiento";
+      db.prepare(`INSERT OR IGNORE INTO public_enterprise_financial_accounts
+        (company_id, province_id, locality_id, balance_cents, updated_at)
+        VALUES (?, ?, ?, 0, ?)`)
+        .run(publicCompanyId, character.province_id, character.locality_id, timestamp);
+      const publicAccount = db.prepare(`SELECT balance_cents FROM public_enterprise_financial_accounts
+        WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+        .get(publicCompanyId, character.province_id, character.locality_id) as { balance_cents: number };
+      const publicBalance = calculatePublicEnterpriseBalance(
+        publicAccount.balance_cents, "income", totalPriceCents
+      );
+      if (publicBalance === null) throw new Error("PUBLIC_MARKET_REVENUE_OVERFLOW");
+      db.prepare(`UPDATE public_enterprise_financial_accounts
+        SET balance_cents = ?, updated_at = ?
+        WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
+        .run(publicBalance, timestamp, publicCompanyId, character.province_id, character.locality_id);
+      db.prepare(`INSERT INTO public_enterprise_financial_movements
+        (id, idempotency_key, company_id, province_id, locality_id, movement_type, category,
+         amount_cents, balance_after_cents, description, reference_id, actor_character_id, created_at)
+        VALUES (?, ?, ?, ?, ?, 'income', 'sales_revenue', ?, ?, ?, ?, ?, ?)`)
+        .run(randomUUID(), "market-sale-revenue:" + transactionId, publicCompanyId,
+          character.province_id, character.locality_id, totalPriceCents, publicBalance,
+          "Venta estatal de " + findMarketProduct(itemId)?.name + " x" + quantity,
+          transactionId, session.character!.id, timestamp);
+
       const wallet = ensureWallet(session.character!.id);
       const remainingStock = db.prepare(`SELECT stock FROM locality_market_stock
         WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ?`)
