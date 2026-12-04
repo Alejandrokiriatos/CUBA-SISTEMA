@@ -2998,17 +2998,72 @@ function getWaterSectorSnapshot(
     pipeConditionPercent: row.pipe_condition_percent,
     valveOpen: Boolean(row.valve_open)
   });
+  const equipment = db.prepare(`SELECT * FROM locality_water_sector_equipment
+    WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+    .get(provinceId, localityId, normalizedNeighborhood) as {
+      storage_capacity_m3: number; stored_volume_m3: number;
+      local_source_capacity_m3_day: number; daily_demand_m3: number;
+      pump_power_kw: number; backup_power_kw: number; energy_kwh_per_m3: number;
+      leakage_factor_percent: number; last_settled_at: string;
+    } | undefined;
+  let effectiveState = state;
+  let equipmentSnapshot: Record<string, unknown> | null = null;
   const timestamp = now();
-  const pressureChanged = Math.abs(row.last_pressure_percent - state.waterPressurePercent) >= 10;
-  const statusChanged = row.last_status !== state.status;
+  if (equipment) {
+    const previousMs = Date.parse(equipment.last_settled_at);
+    const elapsedHours = Math.min(168, Number.isFinite(previousMs)
+      ? Math.max(0, (Date.parse(timestamp) - previousMs) / 3_600_000) : 0);
+    const sectorCount = (db.prepare(`SELECT COUNT(*) AS count
+      FROM locality_water_sector_equipment WHERE province_id = ? AND locality_id = ?`)
+      .get(provinceId, localityId) as { count: number }).count;
+    const electricity = getLocalityInfrastructure(provinceId, localityId);
+    const equipmentState = advanceWaterSectorNetwork({
+      storageCapacityM3: equipment.storage_capacity_m3,
+      storedVolumeM3: equipment.stored_volume_m3,
+      mainNetworkSupplyM3: sectorCount > 0
+        ? Math.max(0, Number(base.deliveredM3SinceUpdate ?? 0)) / sectorCount : 0,
+      localSourceCapacityM3PerDay: equipment.local_source_capacity_m3_day,
+      dailyDemandM3: equipment.daily_demand_m3,
+      pumpPowerKw: equipment.pump_power_kw,
+      backupPowerKw: equipment.backup_power_kw,
+      energyKwhPerM3: equipment.energy_kwh_per_m3,
+      pipeConditionPercent: row.pipe_condition_percent,
+      leakageFactorPercent: equipment.leakage_factor_percent,
+      electricityAvailable: Boolean(electricity.electricity_available),
+      valveOpen: Boolean(row.valve_open),
+      elapsedHours
+    });
+    effectiveState = {
+      waterAvailable: equipmentState.waterAvailable,
+      waterPressurePercent: equipmentState.pressurePercent,
+      supplyCoveragePercent: equipmentState.coveragePercent,
+      status: equipmentState.status
+    };
+    equipmentSnapshot = {
+      secondaryStorageM3: equipmentState.storedVolumeM3,
+      secondaryStorageCapacityM3: equipment.storage_capacity_m3,
+      locallyPumpedM3: equipmentState.locallyPumpedM3,
+      receivedFromMainM3: equipmentState.receivedFromMainM3,
+      leakageM3: equipmentState.leakageM3,
+      unmetDemandM3: equipmentState.unmetDemandM3,
+      backupPumpActive: equipmentState.backupActive
+    };
+    db.prepare(`UPDATE locality_water_sector_equipment
+      SET stored_volume_m3 = ?, last_settled_at = ?, updated_at = ?
+      WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+      .run(equipmentState.storedVolumeM3, timestamp, timestamp,
+        provinceId, localityId, normalizedNeighborhood);
+  }
+  const pressureChanged = Math.abs(row.last_pressure_percent - effectiveState.waterPressurePercent) >= 10;
+  const statusChanged = row.last_status !== effectiveState.status;
   if (statusChanged || pressureChanged) {
     const reason = !row.valve_open
       ? "Válvula de sector cerrada: el agua no puede circular hacia este reparto."
       : row.pipe_condition_percent < 40
         ? "La tubería del sector está deteriorada y reduce la presión."
-        : state.status === "outage"
+        : effectiveState.status === "outage"
           ? "El sector no recibe agua de la red local."
-          : state.status === "low_pressure" || state.status === "restricted"
+          : effectiveState.status === "low_pressure" || effectiveState.status === "restricted"
             ? "El estado de las tuberías limita la presión o la cobertura."
             : "El suministro del sector recuperó presión.";
     db.prepare(`INSERT INTO locality_water_sector_events
@@ -3016,13 +3071,13 @@ function getWaterSectorSnapshot(
        current_status, pressure_percent, reason, created_at)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(randomUUID(), provinceId, localityId, normalizedNeighborhood,
-        row.last_status, state.status, state.waterPressurePercent, reason, timestamp);
+        row.last_status, effectiveState.status, effectiveState.waterPressurePercent, reason, timestamp);
   }
 
   db.prepare(`UPDATE locality_water_sectors
     SET last_status = ?, last_pressure_percent = ?, updated_at = ?
     WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
-    .run(state.status, state.waterPressurePercent, timestamp,
+    .run(effectiveState.status, effectiveState.waterPressurePercent, timestamp,
       provinceId, localityId, normalizedNeighborhood);
 
   const sectorEvents = db.prepare(`SELECT previous_status, current_status,
@@ -3040,14 +3095,15 @@ function getWaterSectorSnapshot(
     localityWaterAvailable: base.waterAvailable,
     localityWaterPressurePercent: base.waterPressurePercent,
     localitySupplyCoveragePercent: base.supplyCoveragePercent,
-    waterAvailable: state.waterAvailable,
-    status: state.status,
-    waterPressurePercent: state.waterPressurePercent,
-    supplyCoveragePercent: state.supplyCoveragePercent,
+    waterAvailable: effectiveState.waterAvailable,
+    status: effectiveState.status,
+    waterPressurePercent: effectiveState.waterPressurePercent,
+    supplyCoveragePercent: effectiveState.supplyCoveragePercent,
     sectorConfigured: true,
     sectorNeighborhood: normalizedNeighborhood,
     pipeConditionPercent: row.pipe_condition_percent,
     valveOpen: Boolean(row.valve_open),
+    secondaryEquipment: equipmentSnapshot,
     sectorEvents: sectorEvents.map((event) => ({
       previousStatus: event.previous_status,
       currentStatus: event.current_status,
