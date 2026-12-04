@@ -1440,3 +1440,42 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
   .electric-workspace-resource-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .electric-workspace-delivery { flex-direction: column; }
 }
+
+/* CUBA DRAK — phone-first game shell. All world systems live inside the virtual device. */
+#game-panel{display:block!important;max-width:100%;padding:0!important;margin:0 auto!important}
+#game-panel>.game-topbar,#game-panel>.game-nav{display:none!important}
+#game-panel .screen-area{display:flex;justify-content:center;align-items:flex-start;width:100%;min-height:calc(100vh - 24px);padding:18px 10px 28px;margin:0}
+#game-panel #screen-phone{display:block!important;width:min(100%,560px);margin:0 auto}
+#game-panel #screen-phone.hidden{display:block!important}
+#game-panel .phone-layout{display:block!important;width:100%;margin:0}
+#game-panel .phone-layout>.device-frame{width:min(100%,430px);margin:0 auto;padding:13px;border-radius:38px;border:3px solid #718b82;background:linear-gradient(145deg,#334b46,#0b1719);box-shadow:0 28px 80px #0009, inset 0 0 0 1px #ffffff22}
+#game-panel .device-screen{width:100%;min-height:min(820px,calc(100vh - 105px));height:min(820px,calc(100vh - 105px));overflow:hidden;border-radius:27px;position:relative;background:linear-gradient(165deg,#e9cf9b,#9dc6a5 55%,#4a8f84)}
+#game-panel .device-home,#game-panel .device-lock,#game-panel .device-app-view{height:100%;min-height:100%;overflow-y:auto;overscroll-behavior:contain}
+#game-panel .device-home{padding:18px 14px 14px}
+#game-panel .device-app-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 7px}
+#game-panel .device-app{min-width:0;padding:8px 3px;display:flex;align-items:center;gap:4px;text-align:center}
+#game-panel .device-app strong{font-size:10px;line-height:1.15}
+#game-panel .device-app small{font-size:8px;line-height:1.15}
+#game-panel .app-icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;font-size:23px}
+#game-panel .device-dock{margin-top:14px}
+#game-panel .phone-details{display:none!important}
+#game-panel .device-app-view{padding:14px 13px 22px;background:#edf2e8;color:#183a34}
+#game-panel .device-app-view>.eyebrow{color:#648477}
+#game-panel .device-app-view h3{margin:4px 0 5px;font-size:21px}
+#game-panel .device-app-view>p:not(.eyebrow){font-size:11px;color:#57746a}
+#game-panel .phone-system-screen-host{display:block!important;width:100%;max-width:none;padding:0!important;margin:12px 0 0!important;overflow:visible}
+#game-panel .phone-system-screen-host>.game-screen{display:block!important;width:100%;max-width:none;padding:0!important;margin:0!important;background:transparent!important;color:#173b35!important}
+#game-panel .phone-system-screen-host .section-heading.screen-title{margin:0 0 12px!important;padding:0!important}
+#game-panel .phone-system-screen-host .section-heading.screen-title h2{font-size:19px!important;color:#183a34!important}
+#game-panel .phone-system-screen-host .section-heading.screen-title .eyebrow{font-size:9px}
+#game-panel .phone-system-screen-host .muted{color:#58736b}
+#game-panel .phone-system-screen-host .detail-card,#game-panel .phone-system-screen-host .panel,#game-panel .phone-system-screen-host article{max-width:100%}
+#game-panel .device-back{position:sticky;top:0;z-index:5}
+#game-panel .device-home-indicator{position:sticky;bottom:0}
+#game-panel .device-frame:has(#phone-app-screen:not(.hidden)) .device-screen{background:#edf2e8}
+@media(max-width:600px){
+ #game-panel .screen-area{padding:0}
+ #game-panel #screen-phone{width:100%;margin:0}
+ #game-panel .phone-layout>.device-frame{width:100%;min-height:100dvh;border-radius:0;border:0;padding:0;box-shadow:none}
+ #game-panel .device-screen{height:100dvh;min-height:100dvh;border-radius:0}
+}
