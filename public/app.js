@@ -3073,17 +3073,61 @@ async function loadJobs() {
     jobTaskState = tasks;
     renderJobs();
     renderJobTasks();
+    renderElectricEmployeeWorkspace();
   } catch (error) {
     $("#job-company-list").replaceChildren();
     const message = document.createElement("p");
     message.className = "presence-empty";
     message.textContent = error.message || "No se pudieron consultar las ofertas.";
     $("#job-company-list").append(message);
+    renderElectricEmployeeWorkspace();
     $("#job-task-list").replaceChildren();
     const taskMessage = document.createElement("p");
     taskMessage.className = "presence-empty";
     taskMessage.textContent = error.message || "No se pudieron consultar las incidencias.";
     $("#job-task-list").append(taskMessage);
+  }
+}
+
+function renderElectricEmployeeWorkspace() {
+  const panel = $("#electric-employee-workspace");
+  if (!panel) return;
+  const employment = jobState?.employment;
+  const isElectricEmployee = employment?.companyId === "empresa-electrica"
+    && employment?.jobId === "operario-electrico";
+  panel.classList.toggle("hidden", !isElectricEmployee);
+  if (!isElectricEmployee) return;
+
+  const orders = (jobTaskState?.maintenanceOrders || [])
+    .filter((order) => order.companyId === "empresa-electrica" && order.jobId === "operario-electrico");
+  const incidents = (jobTaskState?.tasks || [])
+    .filter((task) => task.serviceType === "electricity");
+  const company = (jobState?.companies || []).find((item) => item.id === "empresa-electrica");
+  const operation = company?.operation;
+  const shift = jobState?.activeShift;
+
+  $("#electric-workspace-role").textContent = employment.jobTitle + " · " + employment.companyName;
+  $("#electric-workspace-shift").textContent = shift ? "En curso" : jobState?.canStartShift ? "Listo para iniciar" : "Fuera de turno";
+  $("#electric-workspace-orders").textContent = String(orders.length);
+  $("#electric-workspace-incidents").textContent = String(incidents.length);
+  $("#electric-workspace-operation").textContent = operation
+    ? Number(operation.operatingPercent || 0) + "% · " + (operation.statusLabel || "Operación")
+    : "Sin datos";
+  const note = $("#electric-workspace-note");
+  if (!jobTaskState) {
+    note.textContent = "No se pudo consultar el estado de mantenimiento.";
+  } else if (jobTaskState.inTransit) {
+    note.textContent = "Estás viajando. No puedes aportar trabajo hasta llegar a tu localidad.";
+  } else if (!shift) {
+    note.textContent = jobState?.shiftReason || "Debes iniciar un turno para trabajar.";
+  } else if (orders.length + incidents.length === 0) {
+    note.textContent = "No hay órdenes eléctricas ni averías abiertas en tu localidad.";
+  } else {
+    const ready = orders.filter((order) => order.canContribute).length
+      + incidents.filter((task) => task.canContribute).length;
+    note.textContent = ready
+      ? ready + " tarea(s) habilitada(s) para tu puesto. Consulta el detalle de cada reparación debajo."
+      : "Hay trabajo registrado, pero todavía no se cumplen los requisitos de turno, materiales o asignación. Revisa el motivo en cada orden.";
   }
 }
 
