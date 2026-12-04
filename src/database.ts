@@ -299,6 +299,27 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_mobile_site_coverage_neighborhood
     ON locality_mobile_network_site_coverage(neighborhood, site_id);
+
+  CREATE TABLE IF NOT EXISTS locality_mobile_network_site_incidents (
+    id TEXT PRIMARY KEY,
+    site_id TEXT NOT NULL REFERENCES locality_mobile_network_sites(id) ON DELETE CASCADE,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    failure_type TEXT NOT NULL CHECK (failure_type IN ('equipment_failure','power_system_failure','backhaul_failure')),
+    severity TEXT NOT NULL CHECK (severity IN ('minor','major','critical')),
+    reason TEXT NOT NULL DEFAULT '',
+    previous_active INTEGER NOT NULL CHECK (previous_active IN (0,1)),
+    affected_neighborhoods_json TEXT NOT NULL DEFAULT '[]',
+    required_work INTEGER NOT NULL CHECK (required_work BETWEEN 1 AND 100),
+    status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved','cancelled')),
+    maintenance_order_id TEXT,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_one_open_mobile_site_incident
+    ON locality_mobile_network_site_incidents(site_id) WHERE status = 'open';
+  CREATE INDEX IF NOT EXISTS idx_mobile_site_incidents_location
+    ON locality_mobile_network_site_incidents(province_id, locality_id, status, created_at DESC);
 `);
 
 // National SEN reference data, kept separate from the simulated province/circuit
@@ -1174,6 +1195,13 @@ if (!waterIncidentColumns.some(column => column.name === "pipe_segment_id")) {
   db.exec("ALTER TABLE locality_water_incidents ADD COLUMN previous_segment_active INTEGER");
 }
 db.exec("CREATE INDEX IF NOT EXISTS idx_water_incident_pipe_segment ON locality_water_incidents(pipe_segment_id, status)");
+
+// Link maintenance orders to individual cellular site incidents.
+const mobileSiteOrderColumns = db.pragma("table_info(public_enterprise_maintenance_orders)") as { name: string }[];
+if (!mobileSiteOrderColumns.some(column => column.name === "mobile_network_site_incident_id")) {
+  db.exec("ALTER TABLE public_enterprise_maintenance_orders ADD COLUMN mobile_network_site_incident_id TEXT");
+}
+db.exec("CREATE INDEX IF NOT EXISTS idx_maintenance_mobile_site_incident ON public_enterprise_maintenance_orders(mobile_network_site_incident_id, status)");
 const fuelProfileColumns = db.pragma("table_info(power_generation_fuel_profiles)") as { name: string }[];
 if (!fuelProfileColumns.some((column) => column.name === "condition_wear_percent_per_hour")) {
   db.exec("ALTER TABLE power_generation_fuel_profiles ADD COLUMN condition_wear_percent_per_hour REAL NOT NULL DEFAULT 0 CHECK (condition_wear_percent_per_hour BETWEEN 0 AND 10)");
