@@ -436,7 +436,7 @@ app.get("/api/world/services", async (request, reply) => {
     provinceId: services.province_id,
     localityId: services.locality_id,
     electricityAvailable: Boolean(services.electricity_available),
-    mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    mobileNetworkAvailable: isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id),
     networkQuality: getTelecomQualitySnapshot(character.province_id, character.locality_id,
       getCharacterResidenceNeighborhood(session.character.id, character.province_id, character.locality_id)),
     pendingMessages: outbox,
@@ -490,7 +490,7 @@ app.get("/api/world/telecom", async (request, reply) => {
       provinceName: currentProvince?.name ?? character.province_id,
       localityId: character.locality_id,
       electricityAvailable: Boolean(services.electricity_available),
-      mobileNetworkAvailable: Boolean(services.mobile_network_available),
+      mobileNetworkAvailable: isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id),
       networkQuality: getTelecomQualitySnapshot(character.province_id, character.locality_id,
         getCharacterResidenceNeighborhood(session.character.id, character.province_id, character.locality_id)),
       outageReason: services.outage_reason,
@@ -528,7 +528,7 @@ app.get("/api/world/public-enterprises", async (request, reply) => {
     inTransit: travel.status === "in_transit",
     utilities: {
       electricityAvailable: Boolean(services.electricity_available),
-      mobileNetworkAvailable: Boolean(services.mobile_network_available),
+      mobileNetworkAvailable: isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id),
       networkStatus: network.status,
       networkQualityScore: network.qualityScore
     },
@@ -803,7 +803,7 @@ app.get("/api/world/events", async (request, reply) => {
     activeCount: events.filter((event) => event.status === "open").length,
     services: {
       electricityAvailable: Boolean(services.electricity_available),
-      mobileNetworkAvailable: Boolean(services.mobile_network_available),
+      mobileNetworkAvailable: isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id),
       updatedAt: services.updated_at
     },
     events
@@ -8750,7 +8750,7 @@ app.get("/api/market", async (request, reply) => {
 
   return {
     locality: { provinceId: character.province_id, localityId: character.locality_id },
-    mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    mobileNetworkAvailable: isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id),
     publicService: commerceOperation ? {
       operatingPercent: commerceOperation.operatingPercent,
       status: commerceOperation.status,
@@ -9043,7 +9043,7 @@ app.get("/api/atm", async (request, reply) => {
   return {
     available,
     atm: atm ? { name: atm.name, provinceId: atm.provinceId, localityId: atm.localityId } : null,
-    mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    mobileNetworkAvailable: mobileAvailable,
     phonePoweredOn: Boolean(phone.is_powered_on),
     batteryPercent: Math.round(phone.battery_percent * 10) / 10,
     reason
@@ -10102,7 +10102,7 @@ app.get("/api/business-market", async (request, reply) => {
 
   return {
     locality: { provinceId: character.province_id, localityId: character.locality_id },
-    mobileNetworkAvailable: Boolean(services.mobile_network_available),
+    mobileNetworkAvailable: isCharacterMobileNetworkAvailable(session.character.id, character.province_id, character.locality_id),
     stores: [...new Set(rows.map((row) => row.business_id))].map((businessId) => {
       const businessRows = rows.filter((row) => row.business_id === businessId);
       const first = businessRows[0];
