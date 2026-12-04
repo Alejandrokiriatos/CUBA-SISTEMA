@@ -5550,10 +5550,13 @@ function processMessageOutbox(characterId: string) {
   if (!character) return { queued: 0, sending: 0, sent: 0 };
 
   const infrastructure = getLocalityInfrastructure(character.province_id, character.locality_id);
+  const neighborhood = getCharacterResidenceNeighborhood(characterId, character.province_id, character.locality_id);
+  const localNetwork = getTelecomQualitySnapshot(character.province_id, character.locality_id, neighborhood);
   const senderOnline = Boolean(db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
     .get(characterId, new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString()));
   const phone = updatePhoneBattery(characterId);
   const canTransmit = Boolean(infrastructure.mobile_network_available)
+    && (!localNetwork.cellularNetworkConfigured || Boolean(localNetwork.available))
     && senderOnline
     && Boolean(phone.is_powered_on)
     && phone.battery_percent > 0;
@@ -5583,6 +5586,10 @@ function processMessageOutbox(characterId: string) {
   const nationalNetworkPenalty = nationalNetworkIndex === null ? 1
     : nationalNetworkIndex < 40 ? 1.65
       : nationalNetworkIndex < 70 ? 1.28 : 1;
+  const localNetworkPenalty = localNetwork.cellularNetworkConfigured
+    ? Math.min(4, 1 + (Number(localNetwork.congestionPercent ?? 0) / 50)
+      + (100 - Number(localNetwork.coveragePercent ?? 100)) / 100)
+    : 1;
   const queue = db.prepare(`SELECT id FROM player_messages
     WHERE sender_character_id = ? AND send_status = 'queued'
     ORDER BY sent_at ASC LIMIT 40`)
@@ -5590,7 +5597,7 @@ function processMessageOutbox(characterId: string) {
 
   for (const message of queue) {
     const delayMs = Math.round(
-      calculateMessageSendDelayMs(measured) * powerPenalty * nationalNetworkPenalty
+      calculateMessageSendDelayMs(measured) * powerPenalty * nationalNetworkPenalty * localNetworkPenalty
     );
     const sendAfter = new Date(Date.now() + delayMs).toISOString();
     db.prepare(`UPDATE player_messages
@@ -5628,6 +5635,9 @@ function deliverIncomingMessages(characterId: string) {
   if (!character) return 0;
   const infrastructure = getLocalityInfrastructure(character.province_id, character.locality_id);
   if (!infrastructure.mobile_network_available) return 0;
+  const neighborhood = getCharacterResidenceNeighborhood(characterId, character.province_id, character.locality_id);
+  const network = getTelecomQualitySnapshot(character.province_id, character.locality_id, neighborhood);
+  if (network.cellularNetworkConfigured && !network.available) return 0;
   const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
   const online = db.prepare("SELECT 1 FROM player_presence WHERE character_id = ? AND last_seen >= ?")
     .get(characterId, cutoff);
