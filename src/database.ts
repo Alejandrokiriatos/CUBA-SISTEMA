@@ -1549,6 +1549,22 @@ db.exec(`
     ON locality_water_sector_equipment(province_id, locality_id, neighborhood);
 `);
 
+// One atomic water allocation checkpoint per locality.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS locality_water_distribution_settlements (
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    last_settled_at TEXT NOT NULL,
+    source_available_m3 REAL NOT NULL DEFAULT 0,
+    source_used_m3 REAL NOT NULL DEFAULT 0,
+    delivered_m3 REAL NOT NULL DEFAULT 0,
+    lost_m3 REAL NOT NULL DEFAULT 0,
+    allocation_json TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (province_id, locality_id)
+  );
+`);
+
  
 // Directed physical pipe segments connect plants, tanks, pumps and neighborhoods.
 db.exec(`
