@@ -71,6 +71,23 @@ test("a closed neighborhood valve isolates the sector and preserves its reservoi
   assert.equal(state.status, "outage");
 });
 
+test("a fully failed neighborhood pipe blocks main and local water while preserving its reserve", () => {
+  const state = advanceWaterSectorNetwork({
+    ...base,
+    pipeConditionPercent: 0,
+    storedVolumeM3: 20,
+    mainNetworkSupplyM3: 40,
+    localSourceCapacityM3PerDay: 240
+  });
+  assert.equal(state.waterAvailable, false);
+  assert.equal(state.receivedFromMainM3, 0);
+  assert.equal(state.locallyPumpedM3, 0);
+  assert.equal(state.deliveredM3, 0);
+  assert.equal(state.storedVolumeM3, 20);
+  assert.equal(state.unmetDemandM3, 100);
+  assert.equal(state.status, "outage");
+});
+
 test("invalid values cannot create water or negative inventory", () => {
   const state = advanceWaterSectorNetwork({
     ...base,
