@@ -6,8 +6,8 @@ El motor de sectores ahora cuenta con cálculo, persistencia SQLite y rutas admi
 
 - Combina suministro recibido desde el acueducto local, reserva secundaria y bombeo desde una fuente del barrio.
 - La estación utiliza la potencia de red o la potencia de respaldo cuando hay apagón.
-- La condición de tuberías determina la presión; el factor de fugas reduce el volumen que llega a los hogares.
-- Una válvula cerrada aísla el sector y conserva su reserva local.
+- La condición de tuberías determina la presión; una tubería totalmente fallida bloquea la entrada de agua, detiene el bombeo hacia el sector y conserva su reserva aislada. El factor de fugas reduce el volumen que llega a los hogares.
+- Una válvula cerrada o una condición de tubería del 0% aíslan el sector y conservan su reserva local; el reparto central tampoco asigna caudal a esa rama.
 - Calcula volumen entregado, pérdidas, demanda no cubierta, presión, cobertura y activación del respaldo.
 - La liquidación se limita a siete días de tiempo transcurrido y persiste el volumen remanente.
 - El volumen de producción disponible para los sectores equipados se liquida una sola vez por localidad e intervalo y se asigna según la demanda, la prioridad configurada y la capacidad residual de las rutas físicas; las bifurcaciones no reutilizan caudal de una troncal ya consumido.
