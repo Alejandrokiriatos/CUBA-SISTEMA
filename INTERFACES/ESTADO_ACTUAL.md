@@ -92,6 +92,10 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - El resultado de la liquidación se conserva en `locality_water_distribution_settlements`; las consultas ciudadanas y administrativas leen el mismo reparto. El ciclo autónomo lo actualiza cada 30 segundos aunque no haya jugadores conectados.
 - La disponibilidad y presión del agua afectan la capacidad operativa de las empresas públicas que dependen del acueducto y agregan restricciones cuando hay interrupciones.
 - Los cambios de electricidad se reflejan en `locality_infrastructure`, crean eventos/incidencias y afectan cargadores y empresas públicas.
+- Los almacenes públicos activan reposición automática cuando el stock cae al 55%; se buscan excedentes de otros almacenes, se conserva una reserva mínima del 70% en el origen y se intenta recuperar el destino hasta el 60%.
+- Los envíos de combustible y repuestos ya usan camiones/furgones registrados en la flota, conductores NPC en turno y asignaciones de almacén persistidas. El vehículo cambia de ubicación al llegar y queda retenido en destino si el almacén todavía no tiene espacio para descargar.
+- Cada viaje consume combustible del camión y desgasta gradualmente su condición. La demora se ajusta a la capacidad operativa de transporte y al estado técnico del vehículo; es una estimación de gameplay basada en provincia, no GPS ni tráfico real.
+- Administración configura la flota con `POST /api/admin/fleet/vehicles` y `POST /api/admin/public-enterprises/supply-vehicles`; consulta vehículos con `GET /api/admin/public-enterprises/supply-vehicles` y entregas con `GET /api/admin/public-enterprises/supply-deliveries`.
 - La red móvil dispone de antenas locales persistentes por provincia/localidad, con capacidad Mbps, abonados, consumo eléctrico y batería de respaldo.
 - Cada antena se puede vincular a uno o varios barrios con intensidad de señal, usuarios y tráfico de fondo; varias antenas pueden cubrir una zona y su capacidad se comparte con la demanda local.
 - Las baterías de antenas se descargan durante apagones y se recargan cuando vuelve la electricidad; el ciclo autónomo liquida energía cada 30 segundos sin depender de jugadores conectados.
@@ -103,7 +107,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** calibrar la relación de demandas agregadas con las configuraciones de cada barrio; hacer que los contadores domésticos descuenten el consumo real del depósito y no solo funcionen como libro de lecturas; ampliar la logística de repuestos y cisternas, añadir depósitos intermedios y respaldo doméstico; profundizar la simulación de backhaul, propagación geográfica/interferencias y conmutación entre celdas; incorporar telemetría histórica de antenas; y terminar paneles administrativos visuales. El modelo usa parámetros configurables y observaciones agregadas, no telemetría por circuito, barrio o vivienda.
+**Pendiente:** calibrar la relación de demandas agregadas con las configuraciones de cada barrio; hacer que los contadores domésticos descuenten el consumo real del depósito; incorporar cisternas de agua, depósitos intermedios, rutas de retorno y más tipos de insumos; añadir respaldo doméstico; profundizar la simulación de backhaul, propagación geográfica/interferencias y conmutación entre celdas; incorporar telemetría histórica de antenas; terminar paneles administrativos visuales y ejecutar pruebas funcionales completas. El modelo usa parámetros configurables y observaciones agregadas, no telemetría por circuito, barrio o vivienda.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
