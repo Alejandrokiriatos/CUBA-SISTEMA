@@ -6382,7 +6382,7 @@ function runPublicEnterpriseNpcMaintenanceCycle() {
       if (!staffing.npcRoster.length) continue;
       const operation = getPublicEnterpriseOperation(first.company_id, first.province_id, first.locality_id);
       const operatingPercent = operation?.operatingPercent ?? 0;
-      const rosterById = new Map(staffing.npcRoster.map(npc => [npc.id, npc]));
+      const rosterById = new Map<string, (typeof staffing.npcRoster)[number]>(staffing.npcRoster.map(npc => [npc.id, npc] as const));
       const assignedStaffIds = new Set<string>();
       const assignedOrderIds = new Set<string>();
       const assignments = db.prepare(`SELECT a.id, a.order_id, a.npc_staff_id, a.status, a.arrival_at
@@ -8560,7 +8560,7 @@ app.get("/api/jobs/tasks", async (request, reply) => {
             ? new Date(order.npc_arrival_at).toLocaleTimeString("es-CU", { hour: "2-digit", minute: "2-digit" })
             : "próximamente")
           : order.npc_dispatch_status === "on_site"
-            ? "Brigada en el lugar · reparación en curso."
+            ? "Brigada en el lugar · pendiente de avance."
             : order.last_npc_work_at && Date.now() - Date.parse(order.last_npc_work_at) <= 90_000
               ? "Brigada trabajando · reparación en curso."
               : "Esperando asignación de una brigada.",
