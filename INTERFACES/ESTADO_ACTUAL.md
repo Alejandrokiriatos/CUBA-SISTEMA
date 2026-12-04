@@ -468,3 +468,10 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Se añadieron pruebas unitarias para rutas conectadas, pérdidas, aislamiento, ciclos, tramos inactivos y tiempos/cantidades inválidos.
 
 **Pendiente de integración:** endpoints administrativos para crear/editar tramos y consultar rutas; conectar el caudal calculado al reparto real de cada barrio; averías y órdenes de reparación asociadas a un tramo concreto; avisos a hogares afectados. La topología todavía no modifica el suministro ciudadano.
+
+
+### Integración inicial de tuberías con suministro por barrio
+- Se añadieron endpoints administrativos de alta/actualización y consulta de tramos.
+- El suministro principal de un barrio con equipo secundario ahora atraviesa la ruta configurada desde `source` hasta `neighborhood:<barrio>`; las capacidades, válvulas, condición y fugas de los tramos pueden reducir o bloquear el volumen recibido.
+- Si la localidad todavía no tiene tramos registrados, conserva el reparto provisional anterior.
+- Pendiente: averías por ID de tramo, reparto multipunto sin duplicación, notificaciones y pruebas end-to-end.
