@@ -313,7 +313,11 @@ El panel administrativo de servicios incluye reposición por cantidad para combu
 - Cada avería abierta de electricidad o red móvil genera una orden técnica asociada a la empresa estatal y al oficio correspondiente.
 - El panel Empleo expone las órdenes preventivas creadas por administración; solo el empleado de la empresa/oficio, en su localidad y con turno activo, puede aportar.
 - Cada aportación consume combustible y repuestos del almacén simulado y deja un movimiento idempotente. Un turno no se puede reutilizar para aportar dos veces.
+- Las brigadas NPC se despachan por empresa y localidad, priorizan emergencias y reparten sus trabajadores según el turno activo y la capacidad operativa de la empresa.
+- Las asignaciones de NPC quedan guardadas en SQLite: pasan de `en_route` a `on_site` al alcanzar la hora estimada de llegada. El trabajo no comienza antes de esa llegada.
+- Una brigada en el lugar aporta como máximo un punto de trabajo por minuto y consume combustible y repuestos solo cuando el punto queda acreditado. Si faltan recursos, permanece detenida en la orden; al cerrarse la avería o cambiar el turno, libera al trabajador.
+- La llegada es una estimación de ritmo de juego por capacidad operativa y no una medición geográfica real.
 - Al completar una orden preventiva, la condición de los equipos aumenta cinco puntos (máximo 100). Las reparaciones de averías continúan restableciendo el servicio compartido.
-- API administrativa: `POST /api/admin/public-enterprises/maintenance-orders`; el trabajador usa `POST /api/jobs/maintenance-orders/:orderId/work`.
+- API administrativa: `POST /api/admin/public-enterprises/maintenance-orders`; el trabajador usa `POST /api/jobs/maintenance-orders/:orderId/work`. La consulta de Empleo expone estado de la brigada, trabajador asignado y llegada estimada.
 
 El panel administrativo de Servicios permite crear órdenes preventivas asignadas al oficio y empresa pública seleccionados, definiendo prioridad, trabajo necesario y consumo de combustible/repuestos por aportación.
