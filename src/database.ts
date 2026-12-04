@@ -810,8 +810,8 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_public_enterprise_operation_history
     ON public_enterprise_operation_history(company_id, province_id, locality_id, changed_at);
 
-  // Resource levels are explicit simulation controls, not measured real-world
-  // inventory. Defaults preserve full baseline capacity until configured.
+  -- Resource levels are explicit simulation controls, not measured real-world
+  -- inventory. Defaults preserve full baseline capacity until configured.
   CREATE TABLE IF NOT EXISTS public_enterprise_resource_controls (
     company_id TEXT NOT NULL,
     province_id TEXT NOT NULL,
