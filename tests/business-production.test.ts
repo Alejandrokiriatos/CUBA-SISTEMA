@@ -26,3 +26,13 @@ test("every production ingredient can be procured from the local market catalog"
     for (const input of recipe.inputs) assert.ok(findMarketProduct(input.itemId), `${input.itemId} must be purchasable`);
   }
 });
+
+test("expanded workshop recipes have valid purchasable inputs and stack-safe outputs", () => {
+  for (const id of ["taller-herramientas", "ladrillera-ladrillos", "carpinteria-mueble"]) {
+    const recipe = PRODUCTION_RECIPES.find((item) => item.id === id);
+    assert.ok(recipe, id + " must exist");
+    for (const input of recipe.inputs) assert.ok(findMarketProduct(input.itemId), input.itemId + " must be purchasable");
+    const plan = calculateProductionPlan(recipe, 1, 0, recipe.output.itemId === "kit-herramientas" ? 5 : 100);
+    assert.ok(plan, id + " must produce a valid first batch");
+  }
+});
