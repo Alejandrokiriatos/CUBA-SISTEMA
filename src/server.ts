@@ -3755,6 +3755,20 @@ function settleLocalityMobileNetworkSites(provinceId: string, localityId: string
   }).immediate();
 }
 
+function settleConfiguredMobileNetworkSites() {
+  const locations = db.prepare(`SELECT DISTINCT province_id, locality_id
+    FROM locality_mobile_network_sites ORDER BY province_id, locality_id`)
+    .all() as { province_id: string; locality_id: string }[];
+  for (const location of locations) {
+    try {
+      settleLocalityMobileNetworkSites(location.province_id, location.locality_id);
+    } catch (error) {
+      app.log.error({ error, provinceId: location.province_id, localityId: location.locality_id },
+        "No se pudo liquidar la energía de las antenas móviles");
+    }
+  }
+}
+
 function countNeighborhoodMobileUsers(provinceId: string, localityId: string, neighborhood: string) {
   const cutoff = new Date(Date.now() - PRESENCE_TIMEOUT_MS).toISOString();
   const result = db.prepare(`SELECT COUNT(DISTINCT p.character_id) AS count
