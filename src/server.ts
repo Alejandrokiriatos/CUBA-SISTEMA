@@ -24,7 +24,7 @@ import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.j
 import { advanceWaterSectorNetwork } from "./water-sector-network.js";
 import { routeWaterThroughSegments } from "./water-pipe-network.js";
 import { settleWaterRepair } from "./water-repair.js";
-import { calculatePublicSupplyTravelProfile } from "./public-supply-logistics.js";
+import { calculateMarketWarehouseDispatch, calculatePublicSupplyTravelProfile } from "./public-supply-logistics.js";
 import { dispatchPublicMaintenanceOrders } from "./public-maintenance-dispatch.js";
 import { allocateWaterAcrossNetwork, settleMainReservoirAfterSectorAllocation } from "./water-network-allocation.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
@@ -8301,8 +8301,13 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
   // Older local databases may have shelf stock rows from before wholesale
   // warehouses existed. Initialize their simulated opening warehouse balance.
   ensureMarketWarehouseStockRow(stock.province_id, stock.locality_id, stock.item_id);
-  const reorderAt = Math.max(1, Math.floor(product.startingStock * MARKET_SHOP_REORDER_RATIO));
-  if (stock.stock > reorderAt) return null;
+  const shopPlan = calculateMarketWarehouseDispatch({
+    shelfStock: stock.stock, productStartingStock: product.startingStock,
+    shelfCapacityRatio: MARKET_SHOP_CAPACITY_RATIO, targetStockRatio: MARKET_SHOP_TARGET_RATIO,
+    reorderRatio: MARKET_SHOP_REORDER_RATIO, warehouseStock: 0, warehouseCapacity: 1,
+    reserveRatio: MARKET_WAREHOUSE_RESERVE_RATIO
+  });
+  if (!shopPlan || stock.stock > shopPlan.reorderAt) return null;
   const active = db.prepare("SELECT 1 FROM locality_market_supply_deliveries WHERE destination_province_id = ? AND destination_locality_id = ? AND shop_id = ? AND item_id = ? AND status IN ('in_transit','arrived')")
     .get(stock.province_id, stock.locality_id, stock.shop_id, stock.item_id);
   if (active) return null;
@@ -8310,15 +8315,14 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
   const warehouseRows = db.prepare("SELECT company_id, province_id, locality_id, item_id, quantity_units, capacity_units, updated_at FROM public_enterprise_goods_stock WHERE company_id = ? AND item_id = ? ORDER BY CASE WHEN province_id = ? AND locality_id = ? THEN 0 WHEN province_id = ? THEN 1 ELSE 2 END, quantity_units DESC")
     .all(MARKET_WAREHOUSE_COMPANY_ID, stock.item_id,
       stock.province_id, stock.locality_id, stock.province_id) as MarketWarehouseStockRow[];
-  const targetStock = Math.max(1, Math.floor(product.startingStock * MARKET_SHOP_TARGET_RATIO));
-  const shelfCapacity = Math.max(product.startingStock, Math.floor(product.startingStock * MARKET_SHOP_CAPACITY_RATIO));
-  const required = Math.min(targetStock, shelfCapacity) - stock.stock;
-  if (required < 1) return null;
-
   for (const warehouse of warehouseRows) {
-    const reserveFloor = Math.ceil(warehouse.capacity_units * MARKET_WAREHOUSE_RESERVE_RATIO);
-    const available = warehouse.quantity_units - reserveFloor;
-    if (available < 1) continue;
+    const plan = calculateMarketWarehouseDispatch({
+      shelfStock: stock.stock, productStartingStock: product.startingStock,
+      shelfCapacityRatio: MARKET_SHOP_CAPACITY_RATIO, targetStockRatio: MARKET_SHOP_TARGET_RATIO,
+      reorderRatio: MARKET_SHOP_REORDER_RATIO, warehouseStock: warehouse.quantity_units,
+      warehouseCapacity: warehouse.capacity_units, reserveRatio: MARKET_WAREHOUSE_RESERVE_RATIO
+    });
+    if (!plan?.shouldDispatch) continue;
 
     const warehouseStaffing = getPublicEnterpriseStaffingState(
       MARKET_WAREHOUSE_COMPANY_ID, warehouse.province_id, warehouse.locality_id
@@ -8359,7 +8363,7 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
     ).fuel.quantityUnits;
     if (transportFuel < transportFuelCost) continue;
 
-    const deliveryQuantity = Math.min(required, available);
+    const deliveryQuantity = plan.deliveryUnits;
     if (deliveryQuantity < 1) continue;
     const deliveryId = randomUUID();
     const idempotencyKey = "market-supply:" + deliveryId;
@@ -8376,10 +8380,13 @@ function dispatchMarketSupplyForStock(stock: MarketStockRow) {
         const liveWarehouse = ensureMarketWarehouseStockRow(
           warehouse.province_id, warehouse.locality_id, stock.item_id
         );
-        const liveRequired = Math.min(targetStock, shelfCapacity) - liveShelf.stock;
-        const liveSurplus = liveWarehouse.quantity_units
-          - Math.ceil(liveWarehouse.capacity_units * MARKET_WAREHOUSE_RESERVE_RATIO);
-        const quantity = Math.min(liveRequired, liveSurplus);
+        const livePlan = calculateMarketWarehouseDispatch({
+          shelfStock: liveShelf.stock, productStartingStock: product.startingStock,
+          shelfCapacityRatio: MARKET_SHOP_CAPACITY_RATIO, targetStockRatio: MARKET_SHOP_TARGET_RATIO,
+          reorderRatio: MARKET_SHOP_REORDER_RATIO, warehouseStock: liveWarehouse.quantity_units,
+          warehouseCapacity: liveWarehouse.capacity_units, reserveRatio: MARKET_WAREHOUSE_RESERVE_RATIO
+        });
+        const quantity = livePlan?.deliveryUnits ?? 0;
         if (quantity < 1) return null;
 
         db.prepare("INSERT INTO locality_market_supply_deliveries (id, idempotency_key, company_id, item_id, shop_id, origin_province_id, origin_locality_id, destination_province_id, destination_locality_id, quantity_units, warehouse_staff_id, receiving_staff_id, transport_staff_id, transport_fuel_units, status, departure_at, arrival_at, created_at, updated_at, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'in_transit', ?, ?, ?, ?, ?)")
