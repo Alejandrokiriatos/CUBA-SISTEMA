@@ -22,14 +22,16 @@ export function dispatchWaterRepairOrders(input: {
 }): WaterDispatch[] {
   const nowMs = Date.parse(input.now);
   if (!Number.isFinite(nowMs)) return [];
-  const maxAssignments = Math.max(0, Math.min(100, Math.floor(input.maxAssignments ?? 20)));
-  const capacity = new Map(input.brigades.map(brigade => {
+  const requestedLimit = Number.isFinite(input.maxAssignments)
+    ? Math.floor(input.maxAssignments as number) : 20;
+  const maxAssignments = Math.max(0, Math.min(100, requestedLimit));
+  const capacity = new Map<string, number>(input.brigades.map(brigade => {
     const workers = Number.isFinite(brigade.workersAvailable)
       ? Math.max(0, Math.min(100, Math.floor(brigade.workersAvailable))) : 0;
     const operation = Number.isFinite(brigade.operatingPercent)
       ? Math.max(0, Math.min(100, brigade.operatingPercent)) : 0;
     return [brigade.id, brigade.shiftActive && operation >= 25
-      ? Math.max(0, Math.floor(workers * operation / 100)) : 0];
+      ? Math.max(0, Math.floor(workers * operation / 100)) : 0] as const;
   }));
   const ordered = [...input.orders]
     .filter(order => order.status === "open" || order.status === "in_progress")
@@ -49,7 +51,8 @@ export function dispatchWaterRepairOrders(input: {
         || a.id.localeCompare(b.id))[0];
     if (!brigade) continue;
     capacity.set(brigade.id, (capacity.get(brigade.id) ?? 0) - requiredWorkers);
-    const operation = Math.max(25, Math.min(100, brigade.operatingPercent));
+    const operation = Number.isFinite(brigade.operatingPercent)
+      ? Math.max(25, Math.min(100, brigade.operatingPercent)) : 25;
     const travelMinutes = 3 + (100 - operation) / 10;
     result.push({
       orderId: order.id, brigadeId: brigade.id, workersAssigned: requiredWorkers,
