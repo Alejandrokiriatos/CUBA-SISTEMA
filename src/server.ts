@@ -8065,16 +8065,25 @@ function ensureMarketStockRow(provinceId: string, localityId: string, productId:
   const product = findMarketProduct(productId);
   if (!product) throw new Error("MARKET_PRODUCT_NOT_FOUND");
 
-  db.prepare(`INSERT OR IGNORE INTO locality_market_stock
+  const timestamp = now();
+  const inserted = db.prepare(`INSERT OR IGNORE INTO locality_market_stock
     (province_id, locality_id, shop_id, item_id, stock, unit_price_cents, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)`)
-    .run(provinceId, localityId, product.shopId, product.id, product.startingStock, product.unitPriceCents, now());
+    .run(provinceId, localityId, product.shopId, product.id,
+      product.startingStock, product.unitPriceCents, timestamp);
+  if (inserted.changes === 1) {
+    recordMarketShelfMovement(provinceId, localityId, product.shopId, product.id,
+      "opening_balance", product.startingStock, product.startingStock,
+      "market-opening:" + provinceId + ":" + localityId + ":" + product.id,
+      null, "Saldo inicial simulado de la tienda.", timestamp);
+  }
 
   const row = db.prepare(`SELECT province_id, locality_id, shop_id, item_id, stock, unit_price_cents, updated_at
     FROM locality_market_stock
     WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ?`)
     .get(provinceId, localityId, product.shopId, product.id) as MarketStockRow | undefined;
   if (!row) throw new Error("No se pudo consultar el inventario de la tienda.");
+  ensureMarketWarehouseStockRow(provinceId, localityId, product.id);
   return row;
 }
 
@@ -9348,6 +9357,19 @@ app.get("/api/market", async (request, reply) => {
   const items = MARKET_PRODUCTS.map((product) => {
     const stock = ensureMarketStockRow(character.province_id, character.locality_id, product.id);
     const definition = findMarketProduct(product.id)!;
+    const incoming = db.prepare(`SELECT COALESCE(SUM(quantity_units), 0) AS quantity,
+        MIN(arrival_at) AS next_arrival_at,
+        SUM(CASE WHEN status = 'arrived' THEN 1 ELSE 0 END) AS arrived_count
+      FROM locality_market_supply_deliveries
+      WHERE destination_province_id = ? AND destination_locality_id = ?
+        AND shop_id = ? AND item_id = ? AND status IN ('in_transit','arrived')`)
+      .get(character.province_id, character.locality_id, product.shopId, product.id) as {
+        quantity: number; next_arrival_at: string | null; arrived_count: number;
+      };
+    const supplyStatus = incoming.arrived_count > 0 ? "arrived"
+      : incoming.quantity > 0 ? "in_transit"
+        : stock.stock <= Math.max(1, Math.floor(product.startingStock * MARKET_SHOP_REORDER_RATIO))
+          ? "waiting_for_supply" : "stocked";
     return {
       id: product.id,
       shopId: product.shopId,
@@ -9358,6 +9380,9 @@ app.get("/api/market", async (request, reply) => {
       icon: definition.icon,
       stackLimit: definition.stackLimit,
       stock: stock.stock,
+      incomingStock: incoming.quantity,
+      supplyStatus,
+      nextDeliveryAt: incoming.next_arrival_at,
       unitPriceCents: stock.unit_price_cents,
       updatedAt: stock.updated_at
     };
@@ -9550,6 +9575,10 @@ app.post<{ Body: {
       const remainingStock = db.prepare(`SELECT stock FROM locality_market_stock
         WHERE province_id = ? AND locality_id = ? AND shop_id = ? AND item_id = ?`)
         .get(character.province_id, character.locality_id, product.shopId, itemId) as { stock: number };
+      recordMarketShelfMovement(character.province_id, character.locality_id,
+        product.shopId, itemId, "sale", -Number(quantity), remainingStock.stock,
+        "market-sale:" + transactionId, transactionId,
+        "Venta al ciudadano " + session.character!.id + ".", timestamp);
 
       return {
         replayed: false,
