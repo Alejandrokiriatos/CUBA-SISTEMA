@@ -33,6 +33,8 @@ Cuando una localidad tiene antenas configuradas, la cobertura del barrio de resi
 - Drak Market: exige cobertura móvil.
 - El estado aparece en los servicios de la vivienda y en `GET /api/world/telecom`.
 
+También se exige cobertura local para operaciones bancarias (cajeros y transferencias), compras en mercados y ventas de negocios cuando dependen de la red. Las respuestas de vivienda, servicios, telecomunicaciones, eventos, mercado, negocios y cajero muestran la disponibilidad efectiva del barrio, no solamente el interruptor general de la localidad.
+
 Las aplicaciones conservan el comportamiento anterior en localidades donde todavía no hay antenas configuradas. Una vez que se configura la primera antena de una localidad, los barrios sin una relación de cobertura dejan de tener servicio simulado hasta que se les asigne al menos una celda.
 
 
