@@ -7845,8 +7845,15 @@ app.post("/api/jobs/shift/start", async (request, reply) => {
 
   const character = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
-  if (character?.province_id !== "la-habana" || character.locality_id !== "centro-habana")
-    return reply.code(409).send({ error: "Debes acudir al centro de trabajo en Centro Habana." });
+  if (!character) return reply.code(404).send({ error: "Personaje no encontrado." });
+  const atMainWorkplace = character.province_id === "la-habana" && character.locality_id === "centro-habana";
+  const hasLocalMaintenanceWorksite = Boolean(db.prepare(`SELECT 1
+    FROM public_enterprise_maintenance_orders
+    WHERE company_id = ? AND job_id = ? AND province_id = ? AND locality_id = ?
+      AND status IN ('open','in_progress') LIMIT 1`)
+    .get(employment.company_id, employment.job_id, character.province_id, character.locality_id));
+  if (!atMainWorkplace && !hasLocalMaintenanceWorksite)
+    return reply.code(409).send({ error: "Debes acudir al centro de trabajo o a una localidad con una reparación asignada a tu puesto." });
 
   const existing = db.prepare("SELECT id FROM player_work_shifts WHERE character_id = ? AND status = 'active'")
     .get(session.character.id);
