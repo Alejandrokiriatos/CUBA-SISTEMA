@@ -23,7 +23,7 @@ import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.j
 import { advanceWaterSectorNetwork } from "./water-sector-network.js";
 import { routeWaterThroughSegments } from "./water-pipe-network.js";
 import { settleWaterRepair } from "./water-repair.js";
-import { allocateWaterAcrossNetwork } from "./water-network-allocation.js";
+import { allocateWaterAcrossNetwork, settleMainReservoirAfterSectorAllocation } from "./water-network-allocation.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
@@ -3068,27 +3068,50 @@ function getLocalityWaterSnapshot(provinceId: string, localityId: string) {
 
   const timestamp = now();
   const electricity = getLocalityInfrastructure(provinceId, localityId);
+  const equippedDemand = db.prepare(`SELECT COALESCE(SUM(e.daily_demand_m3), 0) AS total
+    FROM locality_water_sector_equipment e
+    JOIN locality_water_sectors s
+      ON s.province_id = e.province_id AND s.locality_id = e.locality_id
+      AND s.neighborhood = e.neighborhood COLLATE NOCASE
+    WHERE e.province_id = ? AND e.locality_id = ?`)
+    .get(provinceId, localityId) as { total: number };
+  const equippedSectorDemandM3Day = Math.max(0, equippedDemand.total);
+  const totalDailyDemandM3 = Math.max(row.daily_demand_m3, equippedSectorDemandM3Day);
+  // Neighborhood equipment owns its configured portion of the locality demand.
+  // The main network only settles the remaining, non-sectorized demand.
+  const nonSectorDailyDemandM3 = Math.max(0, totalDailyDemandM3 - equippedSectorDemandM3Day);
   const settledAt = Date.parse(row.last_settled_at);
   const elapsedHours = Number.isFinite(settledAt)
-    ? Math.max(0, (Date.parse(timestamp) - settledAt) / 3_600_000)
+    ? Math.min(168, Math.max(0, (Date.parse(timestamp) - settledAt) / 3_600_000))
     : 0;
+  const shouldSettle = elapsedHours >= 30 / 3_600;
+  const intervalHours = shouldSettle ? elapsedHours : 0;
   const state = advanceWaterNetwork({
     storageCapacityM3: row.storage_capacity_m3,
     storedVolumeM3: row.stored_volume_m3,
     sourceCapacityM3PerDay: row.source_capacity_m3_day,
-    dailyDemandM3: row.daily_demand_m3,
+    dailyDemandM3: nonSectorDailyDemandM3,
     pumpPowerKw: row.pump_power_kw,
     backupPowerKw: row.backup_power_kw,
     energyKwhPerM3: row.energy_kwh_per_m3,
     networkConditionPercent: row.network_condition_percent,
     electricityAvailable: Boolean(electricity.electricity_available),
-    elapsedHours
+    elapsedHours: intervalHours
   });
 
-  db.prepare(`UPDATE locality_water_infrastructure
-    SET stored_volume_m3 = ?, last_status = ?, last_settled_at = ?, updated_at = ?
-    WHERE province_id = ? AND locality_id = ?`)
-    .run(state.storedVolumeM3, state.status, timestamp, timestamp, provinceId, localityId);
+  if (shouldSettle) {
+    db.prepare(`UPDATE locality_water_infrastructure
+      SET stored_volume_m3 = ?, last_status = ?, last_settled_at = ?, updated_at = ?
+      WHERE province_id = ? AND locality_id = ?`)
+      .run(state.storedVolumeM3, state.status, timestamp, timestamp, provinceId, localityId);
+  } else {
+    // API reads do not reset the hydraulic clock. The autonomous 30-second
+    // world tick remains the normal settlement boundary.
+    db.prepare(`UPDATE locality_water_infrastructure
+      SET last_status = ?, updated_at = ?
+      WHERE province_id = ? AND locality_id = ?`)
+      .run(state.status, timestamp, provinceId, localityId);
+  }
 
   if (row.last_status !== state.status) {
     const reason = state.status === "outage"
@@ -3125,9 +3148,14 @@ function getLocalityWaterSnapshot(provinceId: string, localityId: string) {
     waterPressurePercent: state.waterPressurePercent,
     supplyCoveragePercent: state.supplyCoveragePercent,
     storedVolumeM3: state.storedVolumeM3,
+    storedVolumeBeforeM3: row.stored_volume_m3,
     storageCapacityM3: row.storage_capacity_m3,
     dailyProductionCapacityM3: state.dailyProductionCapacityM3,
-    dailyDemandM3: state.dailyDemandM3,
+    dailyDemandM3: totalDailyDemandM3,
+    equippedSectorDemandM3Day,
+    nonSectorDailyDemandM3,
+    elapsedHoursSinceUpdate: intervalHours,
+    nonSectorDemandM3SinceUpdate: nonSectorDailyDemandM3 * intervalHours / 24,
     producedM3SinceUpdate: state.producedM3,
     deliveredM3SinceUpdate: state.deliveredM3,
     unmetDemandM3SinceUpdate: state.unmetDemandM3,
