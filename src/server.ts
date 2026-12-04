@@ -9750,6 +9750,11 @@ app.get<{ Querystring: {
     return reply.code(400).send({ error: "Indica provincia y localidad juntas." });
   if (itemId && !findMarketProduct(itemId))
     return reply.code(400).send({ error: "Producto no válido." });
+  if (provinceId) {
+    const { findLocality } = await import("./world-data.js");
+    if (!findLocality(provinceId, localityId))
+      return reply.code(400).send({ error: "La provincia o localidad no existe." });
+  }
   if (status && !["in_transit", "arrived", "delivered", "cancelled"].includes(status))
     return reply.code(400).send({ error: "Estado de entrega no válido." });
   const filters: string[] = [];
