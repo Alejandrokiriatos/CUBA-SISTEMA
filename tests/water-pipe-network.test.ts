@@ -39,3 +39,17 @@ test("invalid quantities are clamped and zero duration delivers nothing", () => 
   assert.equal(state.deliveredM3, 0);
   assert.equal(state.lostM3, 0);
 });
+
+test("chooses the route delivering the most water instead of the first short route", () => {
+  const segments: WaterPipeSegment[] = [
+    { id: "short-bad", fromNode: "plant", toNode: "neighborhood", capacityM3PerHour: 100, conditionPercent: 10, leakagePercent: 50, valveOpen: true, active: true },
+    { id: "main-good", fromNode: "plant", toNode: "junction", capacityM3PerHour: 30, conditionPercent: 100, leakagePercent: 0, valveOpen: true, active: true },
+    { id: "branch-good", fromNode: "junction", toNode: "neighborhood", capacityM3PerHour: 30, conditionPercent: 100, leakagePercent: 0, valveOpen: true, active: true }
+  ];
+  const state = routeWaterThroughSegments({
+    sourceNode: "plant", destinationNode: "neighborhood", requestedM3: 50, elapsedHours: 1, segments
+  });
+  assert.deepEqual(state.path, ["main-good", "branch-good"]);
+  assert.equal(state.deliveredM3, 30);
+  assert.equal(state.lostM3, 0);
+});
