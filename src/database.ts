@@ -1521,6 +1521,13 @@ if (marketSupplyDeliveryColumns.length
   db.exec("ALTER TABLE locality_market_supply_deliveries ADD COLUMN receiving_staff_id TEXT REFERENCES public_enterprise_npc_staff(id)");
 }
 
+// Commercial market deliveries now hold a concrete cargo vehicle.
+const marketDeliveryColumns = db.pragma("table_info(locality_market_supply_deliveries)") as { name: string }[];
+if (marketDeliveryColumns.length
+  && !marketDeliveryColumns.some((column) => column.name === "transport_vehicle_id")) {
+  db.exec("ALTER TABLE locality_market_supply_deliveries ADD COLUMN transport_vehicle_id TEXT REFERENCES fleet_vehicles(id) ON DELETE SET NULL");
+}
+
 // Backfill an opening movement for shelf balances created by earlier builds.
 db.prepare(`INSERT OR IGNORE INTO locality_market_stock_movements
   (id, idempotency_key, province_id, locality_id, shop_id, item_id,
