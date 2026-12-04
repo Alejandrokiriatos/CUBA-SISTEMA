@@ -2565,19 +2565,19 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/water/state", asyn
     const sectors = db.prepare(`SELECT neighborhood FROM locality_water_sectors
       WHERE province_id = ? AND locality_id = ? ORDER BY neighborhood COLLATE NOCASE`)
       .all(provinceId, row.locality_id) as { neighborhood: string }[];
+    const sectorStates = sectors.map((sector) =>
+      getWaterSectorSnapshot(provinceId, row.locality_id, sector.neighborhood, base)
+    );
+    const combinedBase = applyWaterDistributionSummaryToLocalitySnapshot(
+      provinceId, row.locality_id, getLocalityWaterSnapshot(provinceId, row.locality_id)
+    );
     const incidents = db.prepare(`SELECT id, neighborhood, asset_key, failure_type, severity,
         reason, required_work, status, maintenance_order_id, created_at, resolved_at
       FROM locality_water_incidents
       WHERE province_id = ? AND locality_id = ?
       ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, created_at DESC LIMIT 30`)
       .all(provinceId, row.locality_id);
-    return {
-      ...base,
-      sectors: sectors.map((sector) =>
-        getWaterSectorSnapshot(provinceId, row.locality_id, sector.neighborhood, base)
-      ),
-      incidents
-    };
+    return { ...combinedBase, sectors: sectorStates, incidents };
   });
   return {
     province: { id: province.id, name: province.name },
@@ -4222,7 +4222,9 @@ function getTelecomQualitySnapshot(provinceId: string, localityId: string, neigh
   const powerAffected = !Boolean(infrastructure.electricity_available);
   const baseQualityScore = powerAffected ? Math.round(measuredScore * 0.82) : measuredScore;
   const available = Boolean(infrastructure.mobile_network_available);
-  const water = getLocalityWaterSnapshot(provinceId, localityId);
+  const water = applyWaterDistributionSummaryToLocalitySnapshot(
+    provinceId, localityId, getLocalityWaterSnapshot(provinceId, localityId)
+  );
   const telecomOperation = calculatePublicEnterpriseOperation("telecomunicaciones", {
     electricityAvailable: Boolean(infrastructure.electricity_available),
     mobileNetworkAvailable: available,
@@ -4265,7 +4267,9 @@ function getPublicServiceRepairWorkRequirement(
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const network = getTelecomQualitySnapshot(provinceId, localityId);
   const companyId = service === "electricity" ? "empresa-electrica" : "telecomunicaciones";
-  const water = getLocalityWaterSnapshot(provinceId, localityId);
+  const water = applyWaterDistributionSummaryToLocalitySnapshot(
+    provinceId, localityId, getLocalityWaterSnapshot(provinceId, localityId)
+  );
   const operation = calculatePublicEnterpriseOperation(companyId, {
     electricityAvailable: Boolean(infrastructure.electricity_available),
     mobileNetworkAvailable: Boolean(infrastructure.mobile_network_available),
@@ -5927,7 +5931,9 @@ function syncPublicEnterpriseOperations(provinceId: string, localityId: string) 
   ensureLocalityServiceMaintenanceOrders(provinceId, localityId);
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const network = getTelecomQualitySnapshot(provinceId, localityId);
-  const water = getLocalityWaterSnapshot(provinceId, localityId);
+  const water = applyWaterDistributionSummaryToLocalitySnapshot(
+    provinceId, localityId, getLocalityWaterSnapshot(provinceId, localityId)
+  );
   const nationalNetworkIndex = liveTelecomIndexCache?.index ?? null;
   const effectiveNetworkScore = network.qualityScore === null
     ? nationalNetworkIndex
