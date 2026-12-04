@@ -1161,6 +1161,12 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
     FROM public_enterprise_resource_controls
     WHERE province_id = ?
     ORDER BY locality_id, company_id`)
+    .all(provinceId) as {
+      company_id: string; locality_id: string;
+      staffing_coverage_percent: number; fuel_reserve_percent: number;
+      spare_parts_percent: number; equipment_condition_percent: number;
+      notes: string; updated_at: string;
+    }[];
   const storageUnits = db.prepare(`SELECT id, unit_code, name, locality_id,
       energy_capacity_kwh, energy_stored_kwh, max_output_kw, max_charge_kw,
       efficiency_percent, status, last_flow_kw, last_settled_at, updated_at
@@ -1180,12 +1186,6 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
     WHERE e.province_id = ?
     ORDER BY e.created_at DESC LIMIT 100`)
     .all(provinceId);
-    .all(provinceId) as {
-      company_id: string; locality_id: string;
-      staffing_coverage_percent: number; fuel_reserve_percent: number;
-      spare_parts_percent: number; equipment_condition_percent: number;
-      notes: string; updated_at: string;
-    }[];
 
   return {
     province: { id: province.id, name: province.name },
@@ -1658,8 +1658,6 @@ app.post<{ Body: {
   if (!Number.isFinite(maxOutputKw) || Number(maxOutputKw) <= 0 || Number(maxOutputKw) > 100_000_000)
     return reply.code(400).send({ error: "La potencia máxima de descarga debe ser válida en kW." });
 
-  const existing = db.prepare("SELECT * FROM power_storage_units WHERE province_id = ? AND unit_code = ?")
-    .get(provinceId, unitCode) as PowerStorageRow | undefined;
   settlePowerStorageUnits(provinceId);
   const latest = db.prepare("SELECT * FROM power_storage_units WHERE province_id = ? AND unit_code = ?")
     .get(provinceId, unitCode) as PowerStorageRow | undefined;
