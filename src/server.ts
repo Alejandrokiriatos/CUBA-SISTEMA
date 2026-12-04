@@ -11059,8 +11059,8 @@ app.post<{ Body: {
   const id = String(b.id ?? existingByName?.id ?? randomUUID()).trim();
   if (!id || id.length > 100)
     return reply.code(400).send({ error: "El identificador de antena no es válido." });
-  const existingById = db.prepare("SELECT province_id, locality_id, battery_remaining_kwh FROM locality_mobile_network_sites WHERE id = ?")
-    .get(id) as { province_id: string; locality_id: string; battery_remaining_kwh: number } | undefined;
+  const existingById = db.prepare("SELECT province_id, locality_id, battery_remaining_kwh, active FROM locality_mobile_network_sites WHERE id = ?")
+    .get(id) as { province_id: string; locality_id: string; battery_remaining_kwh: number; active: number } | undefined;
   if (existingById && (existingById.province_id !== provinceId || existingById.locality_id !== localityId))
     return reply.code(409).send({ error: "Ese identificador ya pertenece a otra localidad." });
   if (existingByName && existingByName.id !== id)
@@ -11068,7 +11068,7 @@ app.post<{ Body: {
   const initialBattery = b.initialBatteryKwh === undefined
     ? Math.min(Number(batteryCapacityKwh), existingById?.battery_remaining_kwh ?? Number(batteryCapacityKwh))
     : Number(b.initialBatteryKwh);
-  const active = b.active ?? (existingByName ? Boolean(existingByName.active) : true);
+  const active = b.active ?? (existingByName ? Boolean(existingByName.active) : existingById ? Boolean(existingById.active) : true);
   if (typeof active !== "boolean")
     return reply.code(400).send({ error: "active debe ser booleano." });
   const timestamp = now();
