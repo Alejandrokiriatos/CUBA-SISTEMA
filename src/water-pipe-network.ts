@@ -58,6 +58,7 @@ export function routeWaterThroughSegments(input: {
   while (queue.length && explored < maxPathsToExplore) {
     const current = queue.shift()!;
     for (const segment of outgoing.get(current.node) ?? []) {
+      if (explored >= maxPathsToExplore) break;
       if (!segment.valveOpen || finite(segment.conditionPercent) <= 0 || nonNegative(segment.capacityM3PerHour) <= 0) {
         closedBlock ??= segment.id;
         continue;
