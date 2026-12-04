@@ -6505,7 +6505,7 @@ function runPublicEnterpriseNpcMaintenanceCycle() {
 
   for (const locality of refreshedLocalities.values())
     syncPublicEnterpriseOperations(locality.provinceId, locality.localityId);
-  return { worked };
+  return { worked, dispatched };
 }
 
 function processMessageOutbox(characterId: string) {
@@ -8478,7 +8478,15 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       (SELECT COUNT(*) FROM public_enterprise_npc_maintenance_contributions nc WHERE nc.order_id = o.id) AS npc_work_count,
       (SELECT ns.display_name FROM public_enterprise_npc_maintenance_contributions nc
         JOIN public_enterprise_npc_staff ns ON ns.id = nc.npc_staff_id
-        WHERE nc.order_id = o.id ORDER BY nc.created_at DESC LIMIT 1) AS npc_worker_name
+        WHERE nc.order_id = o.id ORDER BY nc.created_at DESC LIMIT 1) AS npc_worker_name,
+      (SELECT a.status FROM public_enterprise_npc_maintenance_assignments a
+        WHERE a.order_id = o.id AND a.status IN ('en_route','on_site') LIMIT 1) AS npc_dispatch_status,
+      (SELECT a.arrival_at FROM public_enterprise_npc_maintenance_assignments a
+        WHERE a.order_id = o.id AND a.status IN ('en_route','on_site') LIMIT 1) AS npc_arrival_at,
+      (SELECT ns.display_name FROM public_enterprise_npc_maintenance_assignments a
+        JOIN public_enterprise_npc_staff ns ON ns.id = a.npc_staff_id
+        WHERE a.order_id = o.id AND a.status IN ('en_route','on_site')
+        ORDER BY a.assigned_at DESC LIMIT 1) AS npc_assigned_worker_name
     FROM public_enterprise_maintenance_orders o
     WHERE province_id = ? AND locality_id = ? AND source_incident_id IS NULL
       AND status IN ('open','in_progress')
@@ -8491,6 +8499,8 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       generator_unit_id: string | null; power_generation_incident_id: string | null;
       water_incident_id: string | null; mobile_network_site_incident_id: string | null;
       last_npc_work_at: string | null; npc_work_count: number; npc_worker_name: string | null;
+      npc_dispatch_status: "en_route" | "on_site" | null;
+      npc_arrival_at: string | null; npc_assigned_worker_name: string | null;
     }[];
   const maintenanceOrders = maintenanceRows.map((order) => {
     const usedByIncident = shift
@@ -8533,8 +8543,11 @@ app.get("/api/jobs/tasks", async (request, reply) => {
       mobileNetworkSiteIncidentId: order.mobile_network_site_incident_id,
       npcWorkCount: order.npc_work_count,
       npcWorkerName: order.npc_worker_name,
+      npcAssignedWorkerName: order.npc_assigned_worker_name,
+      npcDispatchStatus: order.npc_dispatch_status,
+      npcArrivalAt: order.npc_arrival_at,
       npcLastWorkedAt: order.last_npc_work_at,
-      npcWorking: Boolean(order.last_npc_work_at
+      npcWorking: order.npc_dispatch_status === "on_site" && Boolean(order.last_npc_work_at
         && Date.now() - Date.parse(order.last_npc_work_at) <= 90_000),
       brigadeMessage: !hasRepairMaterials
         ? incomingSupply.arrivedCount > 0
@@ -8542,9 +8555,15 @@ app.get("/api/jobs/tasks", async (request, reply) => {
           : incomingSupply.deliveryCount > 0
             ? "Faltan recursos; el abastecimiento está en camino."
             : "La brigada está detenida: faltan combustible o repuestos."
-        : order.last_npc_work_at && Date.now() - Date.parse(order.last_npc_work_at) <= 90_000
-          ? "Brigada trabajando · reparación en curso."
-          : "Brigada asignada · esperando su siguiente avance.",
+        : order.npc_dispatch_status === "en_route"
+          ? "Brigada en camino · llegada estimada " + (order.npc_arrival_at
+            ? new Date(order.npc_arrival_at).toLocaleTimeString("es-CU", { hour: "2-digit", minute: "2-digit" })
+            : "próximamente")
+          : order.npc_dispatch_status === "on_site"
+            ? "Brigada en el lugar · reparación en curso."
+            : order.last_npc_work_at && Date.now() - Date.parse(order.last_npc_work_at) <= 90_000
+              ? "Brigada trabajando · reparación en curso."
+              : "Esperando asignación de una brigada.",
       canContribute, reason, createdAt: order.created_at
     };
   });
