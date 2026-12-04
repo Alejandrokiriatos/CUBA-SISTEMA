@@ -1377,6 +1377,68 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_market_stock_locality
     ON locality_market_stock(province_id, locality_id, shop_id);
 
+  CREATE TABLE IF NOT EXISTS public_enterprise_goods_stock (
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    quantity_units INTEGER NOT NULL CHECK (quantity_units >= 0),
+    capacity_units INTEGER NOT NULL CHECK (capacity_units > 0),
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (company_id, province_id, locality_id, item_id),
+    CHECK (quantity_units <= capacity_units)
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_goods_stock_item
+    ON public_enterprise_goods_stock(item_id, province_id, locality_id, company_id);
+
+  CREATE TABLE IF NOT EXISTS public_enterprise_goods_movements (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    company_id TEXT NOT NULL,
+    province_id TEXT NOT NULL,
+    locality_id TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    movement_type TEXT NOT NULL CHECK (movement_type IN ('opening_balance','admin_restock','delivery_out','delivery_in')),
+    quantity_delta INTEGER NOT NULL CHECK (quantity_delta <> 0),
+    quantity_after INTEGER NOT NULL CHECK (quantity_after >= 0),
+    reason TEXT NOT NULL DEFAULT '',
+    reference_id TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_public_goods_movements_history
+    ON public_enterprise_goods_movements(company_id, province_id, locality_id, item_id, created_at);
+
+  CREATE TABLE IF NOT EXISTS locality_market_supply_deliveries (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    company_id TEXT NOT NULL,
+    item_id TEXT NOT NULL,
+    shop_id TEXT NOT NULL,
+    origin_province_id TEXT NOT NULL,
+    origin_locality_id TEXT NOT NULL,
+    destination_province_id TEXT NOT NULL,
+    destination_locality_id TEXT NOT NULL,
+    quantity_units INTEGER NOT NULL CHECK (quantity_units > 0),
+    warehouse_staff_id TEXT NOT NULL REFERENCES public_enterprise_npc_staff(id),
+    transport_staff_id TEXT NOT NULL REFERENCES public_enterprise_npc_staff(id),
+    transport_fuel_units INTEGER NOT NULL DEFAULT 0 CHECK (transport_fuel_units >= 0),
+    status TEXT NOT NULL DEFAULT 'in_transit'
+      CHECK (status IN ('in_transit','arrived','delivered','cancelled')),
+    departure_at TEXT NOT NULL,
+    arrival_at TEXT NOT NULL,
+    delivered_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT ''
+  );
+  CREATE INDEX IF NOT EXISTS idx_market_supply_delivery_arrival
+    ON locality_market_supply_deliveries(status, arrival_at);
+  CREATE INDEX IF NOT EXISTS idx_market_supply_delivery_destination
+    ON locality_market_supply_deliveries(destination_province_id, destination_locality_id, item_id, status);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_market_supply_delivery
+    ON locality_market_supply_deliveries(destination_province_id, destination_locality_id, shop_id, item_id)
+    WHERE status IN ('in_transit','arrived');
+
   CREATE TABLE IF NOT EXISTS market_transactions (
     id TEXT PRIMARY KEY,
     idempotency_key TEXT NOT NULL UNIQUE,
