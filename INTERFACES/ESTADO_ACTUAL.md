@@ -617,3 +617,13 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - El endpoint contable utiliza ahora esas mismas reglas.
 - Se añadió `tests/public-enterprise-finance.test.ts` con casos de categorías incompatibles, importes inválidos, ingresos, gastos, saldo cero y fondos insuficientes.
 - Las pruebas están añadidas al repositorio, pero aún no se han ejecutado localmente.
+
+
+#### Diagnóstico de salud financiera y autonomía de caja
+- El informe `GET /api/admin/public-enterprises/finance` ahora incorpora un diagnóstico por cuenta local de empresa.
+- Calcula ingresos y gastos de los últimos 30 días, resultado neto, gasto diario promedio y autonomía estimada de caja en días.
+- Clasifica cada cuenta como `healthy`, `warning`, `critical` o `inactive`. Una autonomía inferior a 7 días se marca crítica; inferior a 30 días o resultado neto negativo se marca advertencia.
+- La clasificación es una señal administrativa y no detiene por sí sola una empresa ni crea dinero. Los datos se calculan únicamente a partir de movimientos contables registrados.
+- Se amplió `tests/public-enterprise-finance.test.ts` con escenarios de autonomía, alerta crítica, cuenta sin actividad y métricas inválidas.
+
+**Limitación:** la autonomía usa el gasto medio de los últimos 30 días; no es una predicción avanzada y no incorpora todavía estacionalidad ni gastos futuros contratados. Nóminas, combustible, repuestos y mantenimiento aún requieren integración explícita con este libro contable.
