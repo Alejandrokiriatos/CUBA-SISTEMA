@@ -1121,20 +1121,29 @@ app.post<{ Body: {
   const idempotencyKey = String(body.idempotencyKey ?? "").trim().slice(0, 120);
   const description = String(body.description ?? "").trim().slice(0, 240);
   const referenceId = String(body.referenceId ?? "").trim().slice(0, 120) || null;
-  const categories = ["budget_allocation","service_revenue","sales_revenue","salary","fuel","spare_parts","maintenance","logistics","operating_cost","adjustment"];
+  const incomeCategories = ["budget_allocation","service_revenue","sales_revenue"];
+  const expenseCategories = ["salary","fuel","spare_parts","maintenance","logistics","operating_cost"];
+  const validCategory = movementType === "income" ? incomeCategories.includes(category)
+    : movementType === "expense" ? expenseCategories.includes(category) : false;
   if (!PUBLIC_COMPANIES.some((company) => company.id === companyId))
     return reply.code(400).send({ error: "Empresa estatal no válida." });
-  if (!["income","expense"].includes(movementType) || !categories.includes(category))
-    return reply.code(400).send({ error: "Tipo o categoría contable no válida." });
+  if (!validCategory)
+    return reply.code(400).send({ error: "La categoría no corresponde al tipo de movimiento." });
   if (!Number.isSafeInteger(amountCents) || Number(amountCents) <= 0 || Number(amountCents) > 2_000_000_000)
     return reply.code(400).send({ error: "El importe debe ser un entero positivo en centavos." });
   if (!idempotencyKey) return reply.code(400).send({ error: "Falta la clave de operación." });
   const { findLocality } = await import("./world-data.js");
   if (!findLocality(provinceId, localityId))
     return reply.code(400).send({ error: "La provincia o localidad indicada no existe." });
-  const existing = db.prepare("SELECT id, movement_type, category, amount_cents, balance_after_cents, created_at FROM public_enterprise_financial_movements WHERE idempotency_key = ?")
-    .get(idempotencyKey) as { id: string; movement_type: string; category: string; amount_cents: number; balance_after_cents: number; created_at: string } | undefined;
-  if (existing) return { ok: true, duplicate: true, movement: existing };
+  const existing = db.prepare("SELECT id, company_id, province_id, locality_id, movement_type, category, amount_cents, balance_after_cents, created_at FROM public_enterprise_financial_movements WHERE idempotency_key = ?")
+    .get(idempotencyKey) as { id: string; company_id: string; province_id: string; locality_id: string; movement_type: string; category: string; amount_cents: number; balance_after_cents: number; created_at: string } | undefined;
+  if (existing) {
+    const sameRequest = existing.company_id === companyId && existing.province_id === provinceId
+      && existing.locality_id === localityId && existing.movement_type === movementType
+      && existing.category === category && existing.amount_cents === Number(amountCents);
+    if (!sameRequest) return reply.code(409).send({ error: "La clave de operación ya existe con otros datos." });
+    return { ok: true, duplicate: true, movement: existing };
+  }
   const timestamp = now();
   const movementId = randomUUID();
   try {
