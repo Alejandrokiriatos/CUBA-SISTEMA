@@ -556,3 +556,16 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - La búsqueda de rutas y la enumeración de rutas para el reparto multipunto tienen un límite de exploración de 5.000 expansiones para evitar crecimiento descontrolado en topologías densas.
 - Se mantienen los presupuestos compartidos por troncal, pérdidas por condición/fugas y prioridad de barrios.
 - Validación pendiente: no se ejecutaron pruebas, typecheck ni compilación; tampoco se disparó GitHub Actions. La integración hidráulica aún requiere pruebas con SQLite temporal y rutas alternativas con residentes/órdenes reales.
+
+
+### Abastecimiento mayorista y reposición comercial — avance económico
+- El comercio estatal mantiene inventario mayorista persistente por producto, provincia y localidad en `public_enterprise_goods_stock`; cada entrada y salida queda registrada en un libro de movimientos con clave idempotente.
+- Las tiendas mantienen existencias propias. Cuando una tienda cae al umbral de reposición, el ciclo busca almacenes con el mismo producto, priorizando su localidad, luego su provincia y finalmente otras provincias.
+- Los despachos descuentan la mercancía del almacén de origen al salir y la incorporan al estante únicamente cuando la entrega llega y existe personal receptor disponible.
+- La distribución consume combustible del inventario de Transporte Provincial; la demora se calcula según la ruta provincial configurada.
+- Se conserva una reserva mínima del 30% de la capacidad del almacén de origen. El destino no recibe más de lo necesario para volver al nivel objetivo ni supera su capacidad.
+- Se añadió `calculateMarketWarehouseDispatch` como regla pura compartida por el despacho y las pruebas: calcula umbral de reposición, reserva, excedente utilizable, entrega parcial y déficit restante.
+- Se añadieron pruebas unitarias para reserva, falta de mercancía, reposición parcial, umbral y entradas inválidas.
+- Administración dispone de consulta de almacenes, reposición administrativa idempotente y consulta de entregas comerciales mediante las rutas `/api/admin/market/warehouses`, `/api/admin/market/warehouse-restock` y `/api/admin/market/supply-deliveries`.
+
+**Pendiente antes de considerar cerrado este sistema:** ejecutar las pruebas localmente; validar con una base SQLite real una entrega entre dos provincias; integrar los vehículos de carga de forma explícita en las entregas comerciales (actualmente la entrega comercial registra conductor y consumo de combustible, pero no asigna un vehículo concreto); y añadir paneles de análisis de escasez, demanda no cubierta y rotación por producto/provincia. Los saldos iniciales de almacenes siguen siendo valores de simulación configurables, no datos económicos reales.
