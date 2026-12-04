@@ -57,6 +57,12 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - El despacho considera disponibilidad, combustible y condición de cada unidad generadora.
 - Los circuitos esenciales reciben prioridad; los circuitos explícitamente manuales o rotativos no consumen la asignación del modo gestionado.
 - Cada circuito calcula generación asignada, respaldo local, porcentaje de suministro y estado.
+- El almacenamiento eléctrico compartido se persiste por provincia en `power_storage_units`, con historial de carga/descarga en `power_storage_events`.
+- La ruta administrativa protegida `POST /api/admin/power-grid/storage-unit` configura capacidad en kWh, potencia de carga/descarga en kW, eficiencia, estado y energía inicial.
+- En despacho `managed`, las baterías descargan para cubrir el déficit que queda después de generación y respaldo local; se cargan cuando hay excedente.
+- Cada flujo respeta la potencia máxima y la energía que puede entregar/absorber en el siguiente ciclo de 30 segundos; se aplican pérdidas de eficiencia al cargar y descargar.
+- La energía se liquida por tiempo transcurrido y queda registrada en el historial, incluso si no hay jugadores conectados. La recuperación tras una parada se limita a siete días.
+- El estado administrativo muestra energía almacenada, porcentaje, flujo y movimientos recientes. El almacenamiento aún no participa en los modos manual o rotativo.
 - Los tanques individuales de las unidades generadoras se persisten y consumen litros por hora mientras el generador está activo.
 - El repostaje transfiere combustible del almacén de la Empresa Eléctrica al tanque; el inventario se descuenta con control idempotente y se registra el movimiento.
 - Un trabajador del servidor liquida combustible cada 30 segundos aunque no haya jugadores conectados; los eventos se registran en SQLite.
@@ -83,7 +89,7 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** modelar tramos físicos de tuberías, bombas y depósitos secundarios por sector, ampliar los catálogos de averías y repuestos, y añadir cuadrillas/tiempos de reparación más detallados; registrar consumo detallado por aparato en cada vivienda; ampliar mantenimiento con catálogos de piezas y cuadrillas; añadir almacenamiento eléctrico compartido y respaldo doméstico; mejorar la cobertura por antena/barrio; e incorporar depósitos intermedios y planificación automática de cisternas. El desgaste de centrales, averías, reparación laboral, bombeo, contadores de agua y efectos del acueducto sobre las empresas públicas ya tienen una primera integración. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
+**Pendiente:** modelar tramos físicos de tuberías, bombas y depósitos secundarios por sector, ampliar los catálogos de averías y repuestos, y añadir cuadrillas/tiempos de reparación más detallados; registrar consumo detallado por aparato en cada vivienda; ampliar mantenimiento con catálogos de piezas y cuadrillas; añadir respaldo doméstico; mejorar la cobertura por antena/barrio; e incorporar depósitos intermedios y planificación automática de cisternas. El desgaste de centrales, averías, reparación laboral, bombeo, contadores de agua y efectos del acueducto sobre las empresas públicas ya tienen una primera integración. Los valores de generación y demanda por circuito siguen siendo parámetros de simulación; los reportes públicos no revelan asignaciones exactas por vivienda o circuito.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
