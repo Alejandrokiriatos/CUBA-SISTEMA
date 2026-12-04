@@ -4094,6 +4094,11 @@ function getWaterSectorSnapshot(
   if (!row || !localityBase.configured) {
     return {
       ...localityBase,
+      configured: localityBase.configured,
+      waterAvailable: localityBase.waterAvailable,
+      waterPressurePercent: localityBase.waterPressurePercent,
+      supplyCoveragePercent: localityBase.supplyCoveragePercent,
+      status: localityBase.status,
       localityWaterAvailable: localityBase.waterAvailable,
       localityWaterPressurePercent: localityBase.waterPressurePercent,
       localitySupplyCoveragePercent: localityBase.supplyCoveragePercent,
@@ -4212,6 +4217,7 @@ function getWaterSectorSnapshot(
 
   return {
     ...localityBase,
+    configured: true,
     localityWaterAvailable: localityBase.waterAvailable,
     localityWaterPressurePercent: localityBase.waterPressurePercent,
     localitySupplyCoveragePercent: localityBase.supplyCoveragePercent,
@@ -6145,7 +6151,8 @@ function updatePublicEnterpriseStockPercentages(companyId: string, provinceId: s
   const row = db.prepare(`SELECT staffing_coverage_percent, equipment_condition_percent, notes
     FROM public_enterprise_resource_controls WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
     .get(companyId, provinceId, localityId) as {
-      staffing_coverage_percent: number; equipment_condition_percent: number; notes: string;
+      staffing_coverage_percent: number; equipment_condition_percent: number;
+      notes: string; updated_at: string;
       updated_at: string;
     } | undefined;
   db.prepare(`INSERT INTO public_enterprise_resource_controls
@@ -7124,7 +7131,7 @@ function processMessageOutbox(characterId: string) {
     && Boolean(phone.is_powered_on)
     && phone.battery_percent > 0;
 
-  if (!connection || !canTransmit) {
+  if (!canTransmit) {
     db.prepare(`UPDATE player_messages SET send_status = 'queued', send_after = NULL
       WHERE sender_character_id = ? AND send_status = 'sending'`).run(characterId);
     const counts = db.prepare(`SELECT
@@ -7385,7 +7392,7 @@ function processPhoneSmsOutbox(characterId: string) {
     batteryPercent: connection.phone.battery_percent,
     mobileNetworkAvailable: isPhoneNetworkAvailable(connection)
   }));
-  if (!canTransmit) {
+  if (!connection || !canTransmit) {
     // Keep in-flight SMS in the carrier queue while the sender has no signal,
     // is travelling, or has a phone without power.
     db.prepare(`UPDATE player_phone_sms
