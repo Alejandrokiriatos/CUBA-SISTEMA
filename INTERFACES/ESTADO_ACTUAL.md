@@ -8,6 +8,17 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 
 ## Trabajo implementado
 
+### Multijugador y presencia — base inicial
+- Nuevo endpoint autenticado `GET /api/world/nearby` para consultar ciudadanos conectados en la misma provincia y localidad.
+- La consulta usa una ventana de presencia reciente de 45 segundos, excluye al propio personaje y devuelve solo identificador de personaje, nombre visible y última señal.
+- El listado está limitado en servidor (20 por defecto, máximo 40) y devuelve el total de ciudadanos presentes aunque la lista esté limitada.
+- Durante un viaje, el endpoint no muestra ciudadanos cercanos y responde con ámbito `travel`.
+- Se añadieron pruebas unitarias para validar y acotar el límite solicitado.
+
+**Pendiente:** posiciones y movimiento en tiempo real, canales WebSocket, proximidad espacial real, pruebas con varias sesiones simultáneas y límites de carga. Esta entrega es presencia por localidad, no sincronización de avatares.
+
+
+
 ### Base del juego y cuenta — etapa 1, parcial
 - Registro e inicio de sesión.
 - Contraseñas almacenadas con Argon2id.
