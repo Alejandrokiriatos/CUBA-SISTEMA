@@ -3977,8 +3977,7 @@ function applyMobileNetworkOverlay(
     ...base,
     available: Boolean(base.available) && Boolean(cellular.available),
     status: !cellular.available ? "Sin cobertura" : cellular.status,
-    qualityScore: Math.round(Math.max(0, Number(base.qualityScore ?? cellular.qualityScore))
-      * Number(cellular.qualityFactor ?? 0)),
+    qualityScore: cellular.qualityScore,
     downloadMbps: cellular.effectiveDownloadMbps,
     uploadMbps: cellular.effectiveUploadMbps,
     latencyMs: cellular.effectiveLatencyMs,
