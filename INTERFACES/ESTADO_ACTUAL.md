@@ -548,3 +548,11 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Los cargos pagados aparecen en el libro contable como gastos; los impagos quedan visibles en el historial de costos.
 - El propietario puede consultar y desactivar el cobro automático estableciendo el costo diario en cero.
 - Limitación: los impagos se registran, pero todavía no generan suspensión automática ni un sistema de deuda/reconexión del negocio.
+
+
+### Revisión de estabilidad del acueducto — 4 de diciembre de 2026
+- Se corrigió una declaración duplicada y ajena al formulario de vivienda que impedía compilar `src/server.ts`; la variable de tramo se eliminó de ese endpoint y permanece únicamente en la administración de averías hidráulicas.
+- El enrutador de tuberías ahora evalúa rutas alternativas simples y selecciona la que entrega mayor volumen efectivo, en vez de quedarse siempre con la primera ruta encontrada. Se añadió una prueba para una ruta corta deteriorada frente a una ruta alternativa sana.
+- La búsqueda de rutas y la enumeración de rutas para el reparto multipunto tienen un límite de exploración de 5.000 expansiones para evitar crecimiento descontrolado en topologías densas.
+- Se mantienen los presupuestos compartidos por troncal, pérdidas por condición/fugas y prioridad de barrios.
+- Validación pendiente: no se ejecutaron pruebas, typecheck ni compilación; tampoco se disparó GitHub Actions. La integración hidráulica aún requiere pruebas con SQLite temporal y rutas alternativas con residentes/órdenes reales.
