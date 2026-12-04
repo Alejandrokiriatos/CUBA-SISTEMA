@@ -4496,6 +4496,10 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
   let storageChargingKw = 0;
   let storageFlowPlan: PowerStorageFlowPlan[] = [];
   const provinceDemandKw = grid?.total_demand_kw ?? 0;
+  const mobileSiteDemandKw = (db.prepare(`SELECT COALESCE(SUM(power_consumption_kw), 0) AS total
+    FROM locality_mobile_network_sites
+    WHERE province_id = ? AND locality_id = ? AND active = 1`)
+    .get(provinceId, localityId) as { total: number }).total;
 
   const managedCircuitCount = db.prepare(`SELECT COUNT(*) AS count
     FROM locality_power_circuits
@@ -4512,7 +4516,7 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
   let scheduledOutage = false;
   let outageReason = infrastructure.outage_reason;
   let estimatedNextChangeAt: string | null = null;
-  let demandKw = circuit?.demand_kw ?? 0;
+  let demandKw = (circuit?.demand_kw ?? 0) + mobileSiteDemandKw;
   let backupPowerKw = circuit?.backup_power_kw ?? 0;
   let priority = circuit?.priority ?? 3;
   let circuitCode = circuit?.circuit_code ?? "SIN CIRCUITO ASIGNADO";
@@ -4539,8 +4543,15 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
       WHERE province_id = ? AND is_enabled = 1
         AND (mode = 'rotational' OR (mode = 'inherit' AND ? = 'rotational'))`)
       .get(provinceId, grid?.default_mode ?? "manual") as { total: number };
-    const distributionDemandKw = circuitDemandTotal.total > 0
-      ? circuitDemandTotal.total : provinceDemandKw;
+    const mobileDemandTotal = db.prepare(`SELECT COALESCE(SUM(s.power_consumption_kw), 0) AS total
+      FROM locality_mobile_network_sites s
+      JOIN locality_power_circuits c
+        ON c.province_id = s.province_id AND c.locality_id = s.locality_id
+      WHERE s.province_id = ? AND s.active = 1 AND c.is_enabled = 1
+        AND (c.mode = 'rotational' OR (c.mode = 'inherit' AND ? = 'rotational'))`)
+      .get(provinceId, grid?.default_mode ?? "manual") as { total: number };
+    const distributionDemandKw = circuitDemandTotal.total + mobileDemandTotal.total > 0
+      ? circuitDemandTotal.total + mobileDemandTotal.total : provinceDemandKw;
     allocatedGenerationKw = demandKw > 0
       ? Math.min(demandKw, distributionDemandKw > 0
         ? availableGenerationKw * (demandKw / distributionDemandKw)
@@ -4565,11 +4576,16 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
   } else if (mode === "managed" && circuit) {
     // Only circuits effectively assigned to managed dispatch consume this
     // generation pool. Explicit manual/rotational overrides remain independent.
-    const dispatchCircuits = db.prepare(`SELECT locality_id, circuit_code, priority, demand_kw, backup_power_kw
-      FROM locality_power_circuits
-      WHERE province_id = ? AND is_enabled = 1
-        AND (mode = 'managed' OR (mode = 'inherit' AND ? = 'managed'))
-      ORDER BY locality_id ASC`)
+    const dispatchCircuits = db.prepare(`SELECT c.locality_id, c.circuit_code, c.priority,
+        c.demand_kw + COALESCE((
+          SELECT SUM(s.power_consumption_kw) FROM locality_mobile_network_sites s
+          WHERE s.province_id = c.province_id AND s.locality_id = c.locality_id AND s.active = 1
+        ), 0) AS demand_kw,
+        c.backup_power_kw
+      FROM locality_power_circuits c
+      WHERE c.province_id = ? AND c.is_enabled = 1
+        AND (c.mode = 'managed' OR (c.mode = 'inherit' AND ? = 'managed'))
+      ORDER BY c.locality_id ASC`)
       .all(provinceId, grid?.default_mode ?? "manual") as {
         locality_id: string; circuit_code: string; priority: number;
         demand_kw: number; backup_power_kw: number;
@@ -4667,11 +4683,8 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
     outageReason = circuitSupplyPercent >= 80
       ? "El despacho provincial cubre la demanda asignada a este circuito."
       : "Generación insuficiente: el despacho prioriza circuitos esenciales de la provincia.";
-    if (grid && grid.total_demand_kw > 0) {
-      demandKw = circuit.demand_kw;
-    } else {
-      demandKw = circuit.demand_kw || dispatch.totalDemandKw;
-    }
+    demandKw = (dispatchCircuits.find(entry => entry.locality_id === localityId)?.demand_kw ?? 0)
+      || dispatch.totalDemandKw;
 
   }
 
