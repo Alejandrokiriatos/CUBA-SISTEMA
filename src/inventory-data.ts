@@ -81,6 +81,30 @@ export const INVENTORY_ITEMS: InventoryItem[] = [
     stackLimit: 100
   },
   {
+    id: "arcilla",
+    name: "Arcilla",
+    category: "material",
+    icon: "◧",
+    description: "Materia prima para ladrilleras y producción de materiales de construcción.",
+    stackLimit: 100
+  },
+  {
+    id: "ladrillo",
+    name: "Ladrillo",
+    category: "material",
+    icon: "▰",
+    description: "Material de construcción elaborado en una ladrillera.",
+    stackLimit: 100
+  },
+  {
+    id: "mueble-basico",
+    name: "Mueble básico",
+    category: "material",
+    icon: "▣",
+    description: "Mobiliario sencillo fabricado en un taller de carpintería.",
+    stackLimit: 20
+  },
+  {
     id: "documento-identidad",
     name: "Documento de identidad",
     category: "documento",
