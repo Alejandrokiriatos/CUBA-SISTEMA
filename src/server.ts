@@ -11337,6 +11337,16 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
       WHERE s.province_id = ? AND s.locality_id = ?
       ORDER BY c.neighborhood COLLATE NOCASE, s.site_name COLLATE NOCASE`)
       .all(provinceId, localityId);
+    const incidents = db.prepare(`SELECT i.id, i.site_id, s.site_name, i.failure_type,
+        i.severity, i.reason, i.affected_neighborhoods_json, i.required_work,
+        i.status, i.maintenance_order_id, o.completed_work, o.status AS order_status,
+        i.created_at, i.resolved_at
+      FROM locality_mobile_network_site_incidents i
+      JOIN locality_mobile_network_sites s ON s.id = i.site_id
+      LEFT JOIN public_enterprise_maintenance_orders o ON o.id = i.maintenance_order_id
+      WHERE i.province_id = ? AND i.locality_id = ?
+      ORDER BY i.created_at DESC LIMIT 50`)
+      .all(provinceId, localityId);
     return {
       ok: true, provinceId, localityId,
       sites: sites.map(site => ({
@@ -11350,6 +11360,7 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
         updatedAt: site.updated_at, notes: site.notes
       })),
       coverage,
+      incidents,
       updatedAt: now()
     };
   }
