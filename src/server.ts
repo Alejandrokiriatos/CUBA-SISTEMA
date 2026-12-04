@@ -3198,7 +3198,16 @@ type HouseholdWaterNetworkState = {
 function settleWaterLocalityDistribution(
   provinceId: string,
   localityId: string,
-  base: { dailyProductionCapacityM3?: number | null }
+  base: {
+    dailyProductionCapacityM3?: number | null;
+    storedVolumeBeforeM3?: number | null;
+    storedVolumeM3?: number | null;
+    storageCapacityM3?: number | null;
+    producedM3SinceUpdate?: number | null;
+    deliveredM3SinceUpdate?: number | null;
+    unmetDemandM3SinceUpdate?: number | null;
+    nonSectorDemandM3SinceUpdate?: number | null;
+  }
 ): Record<string, any> {
   return db.transaction(() => {
     const rows = db.prepare(`SELECT e.neighborhood, e.storage_capacity_m3, e.stored_volume_m3,
@@ -3247,9 +3256,18 @@ function settleWaterLocalityDistribution(
       catch { return {}; }
     }
 
+    // The main reservoir has already paid for non-sector demand. The remaining
+    // tank volume plus any production overflow is the only source water offered
+    // to all equipped neighborhoods in this interval.
+    const storedAfterMainDemandM3 = Math.max(0, Number(base.storedVolumeM3 ?? 0));
+    const storedBeforeMainDemandM3 = Math.max(0, Number(base.storedVolumeBeforeM3 ?? storedAfterMainDemandM3));
+    const producedM3 = Math.max(0, Number(base.producedM3SinceUpdate ?? 0));
+    const mainNonSectorDeliveredM3 = Math.max(0, Number(base.deliveredM3SinceUpdate ?? 0));
+    const grossRemainingAfterMainDemandM3 = Math.max(0,
+      storedBeforeMainDemandM3 + producedM3 - mainNonSectorDeliveredM3);
+    const sourceAvailableM3 = grossRemainingAfterMainDemandM3;
+
     const electricity = getLocalityInfrastructure(provinceId, localityId);
-    const sourceAvailableM3 = Math.max(0, Number(base.dailyProductionCapacityM3 ?? 0))
-      * elapsedHours / 24;
     const demands = rows.map(row => {
       const rowSettledMs = Date.parse(row.last_settled_at);
       const rowStartMs = Math.max(
@@ -3295,6 +3313,16 @@ function settleWaterLocalityDistribution(
       demands,
       segments
     });
+    const reservoirSettlement = settleMainReservoirAfterSectorAllocation({
+      storedAfterMainDemandM3,
+      grossRemainingAfterMainDemandM3,
+      sectorSourceUsedM3: allocation.sourceUsedM3
+    });
+    db.prepare(`UPDATE locality_water_infrastructure
+      SET stored_volume_m3 = ?, updated_at = ?
+      WHERE province_id = ? AND locality_id = ?`)
+      .run(reservoirSettlement.storedRemainingM3, timestamp, provinceId, localityId);
+
     const allocatedByNeighborhood = new Map(
       allocation.neighborhoods.map(item => [item.neighborhoodId, item])
     );
@@ -3302,6 +3330,9 @@ function settleWaterLocalityDistribution(
     const updateEquipment = db.prepare(`UPDATE locality_water_sector_equipment
       SET stored_volume_m3 = ?, last_settled_at = ?, updated_at = ?
       WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`);
+    let totalSectorDemandM3 = 0;
+    let totalSectorDeliveredM3 = 0;
+    let totalSectorUnmetM3 = 0;
 
     for (const row of rows) {
       const key = row.neighborhood.toLocaleLowerCase("es");
@@ -3312,6 +3343,7 @@ function settleWaterLocalityDistribution(
       );
       const sectorElapsedHours = Math.min(168,
         Math.max(0, (timestampMs - rowStartMs) / 3_600_000));
+      const demandM3 = Math.max(0, row.daily_demand_m3) * sectorElapsedHours / 24;
       const networkShare = allocatedByNeighborhood.get(key);
       const mainNetworkSupplyM3 = networkShare?.deliveredM3 ?? 0;
       const equipmentState = advanceWaterSectorNetwork({
@@ -3331,7 +3363,13 @@ function settleWaterLocalityDistribution(
       });
       updateEquipment.run(equipmentState.storedVolumeM3, timestamp, timestamp,
         provinceId, localityId, row.neighborhood);
+      totalSectorDemandM3 += demandM3;
+      totalSectorDeliveredM3 += equipmentState.deliveredM3;
+      totalSectorUnmetM3 += equipmentState.unmetDemandM3;
       result[key] = {
+        demandM3,
+        deliveredM3: equipmentState.deliveredM3,
+        unmetDemandM3: equipmentState.unmetDemandM3,
         mainNetworkSupplyM3,
         sourceUsedM3: networkShare?.sourceUsedM3 ?? 0,
         networkLostM3: networkShare?.lostM3 ?? 0,
@@ -3341,21 +3379,35 @@ function settleWaterLocalityDistribution(
       };
     }
 
+    const totalDemandM3 = Math.max(0, Number(base.nonSectorDemandM3SinceUpdate ?? 0))
+      + totalSectorDemandM3;
+    const totalDeliveredM3 = mainNonSectorDeliveredM3 + totalSectorDeliveredM3;
+    const totalUnmetM3 = Math.max(0, Number(base.unmetDemandM3SinceUpdate ?? 0))
+      + totalSectorUnmetM3;
+    const intervalHours = Math.max(
+      Number(base.elapsedHoursSinceUpdate ?? 0), elapsedHours
+    );
     db.prepare(`INSERT INTO locality_water_distribution_settlements
       (province_id, locality_id, last_settled_at, source_available_m3,
-       source_used_m3, delivered_m3, lost_m3, allocation_json, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       source_used_m3, delivered_m3, lost_m3, total_demand_m3,
+       total_delivered_m3, total_unmet_m3, interval_hours, allocation_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(province_id, locality_id) DO UPDATE SET
         last_settled_at = excluded.last_settled_at,
         source_available_m3 = excluded.source_available_m3,
         source_used_m3 = excluded.source_used_m3,
         delivered_m3 = excluded.delivered_m3,
         lost_m3 = excluded.lost_m3,
+        total_demand_m3 = excluded.total_demand_m3,
+        total_delivered_m3 = excluded.total_delivered_m3,
+        total_unmet_m3 = excluded.total_unmet_m3,
+        interval_hours = excluded.interval_hours,
         allocation_json = excluded.allocation_json,
         updated_at = excluded.updated_at`)
       .run(provinceId, localityId, timestamp,
         allocation.sourceAvailableM3, allocation.sourceUsedM3,
         allocation.totalDeliveredM3, allocation.totalLostM3,
+        totalDemandM3, totalDeliveredM3, totalUnmetM3, intervalHours,
         JSON.stringify(result), timestamp);
     return result;
   }).immediate();
