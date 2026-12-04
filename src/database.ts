@@ -1663,6 +1663,30 @@ db.exec(`
     ON business_payroll_payments(business_id, created_at);
 `);
 
+// Daily operating costs for private businesses, with a persistent charge schedule and audit trail.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS business_operating_costs (
+    business_id TEXT PRIMARY KEY REFERENCES player_businesses(id) ON DELETE CASCADE,
+    daily_cost_cents INTEGER NOT NULL DEFAULT 0 CHECK (daily_cost_cents BETWEEN 0 AND 100000000),
+    next_charge_at TEXT,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS business_operating_cost_events (
+    id TEXT PRIMARY KEY,
+    idempotency_key TEXT NOT NULL UNIQUE,
+    business_id TEXT NOT NULL REFERENCES player_businesses(id) ON DELETE CASCADE,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+    due_at TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('paid','unpaid')),
+    created_at TEXT NOT NULL,
+    UNIQUE(business_id, due_at)
+  );
+  CREATE INDEX IF NOT EXISTS idx_business_operating_cost_due
+    ON business_operating_costs(next_charge_at, daily_cost_cents);
+  CREATE INDEX IF NOT EXISTS idx_business_operating_cost_history
+    ON business_operating_cost_events(business_id, due_at DESC);
+`);
+
 // Private shops: business-owned stock, public listings and auditable sales.
 db.exec(`
   CREATE TABLE IF NOT EXISTS business_inventory (
