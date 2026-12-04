@@ -80,7 +80,7 @@ Convención de nodos: el primer nodo de la red debe llamarse `source`; el nodo f
 - Al completar la orden, se restaura la condición, la válvula y el estado activo que tenía el tramo antes de la avería.
 - SQLite recibe una migración aditiva con el ID del tramo y sus valores previos; no se reconstruyen ni borran incidentes anteriores.
 
-**Pendiente:** avisos ciudadanos específicos de corte por tramo, pruebas end-to-end y reparto multipunto sin duplicar producción entre barrios.
+**Pendiente:** pruebas end-to-end y reparto multipunto sin duplicar producción entre barrios.
 
 
 ## Avisos de agua integrados en la bandeja del teléfono
