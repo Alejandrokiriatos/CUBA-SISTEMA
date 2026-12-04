@@ -11299,8 +11299,13 @@ app.post<{ Body: {
   if (!coverage.length)
     return reply.code(409).send({ error: "Configura primero los barrios cubiertos por esta antena." });
 
-  // Account for the cell site's energy up to the fault moment before it is disabled.
-  settleLocalityMobileNetworkSites(provinceId, localityId);
+  // Account for cell-site energy up to the fault moment and snapshot which
+  // neighborhoods actually had service before the failure.
+  const sitePowerStates = settleLocalityMobileNetworkSites(provinceId, localityId);
+  const coverageBeforeFailure = new Map(coverage.map(item => [
+    item.neighborhood,
+    Boolean(getMobileNeighborhoodQuality(provinceId, localityId, item.neighborhood, sitePowerStates)?.available)
+  ]));
   const timestamp = now();
   const incidentId = randomUUID();
   const orderId = randomUUID();
@@ -11347,7 +11352,8 @@ app.post<{ Body: {
   const infrastructure = getLocalityInfrastructure(provinceId, localityId);
   const affectedNeighborhoods = infrastructure.mobile_network_available
     ? coverage.map(item => item.neighborhood).filter(neighborhood =>
-        !getMobileNeighborhoodQuality(provinceId, localityId, neighborhood)?.available)
+        coverageBeforeFailure.get(neighborhood) === true
+        && !getMobileNeighborhoodQuality(provinceId, localityId, neighborhood)?.available)
     : [];
   db.prepare("UPDATE locality_mobile_network_site_incidents SET affected_neighborhoods_json = ? WHERE id = ?")
     .run(JSON.stringify(affectedNeighborhoods), incidentId);
