@@ -581,3 +581,17 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 - Es un endpoint de consulta administrativa; no modifica existencias ni crea entregas.
 
 **Validación pendiente:** ejecutar TypeScript y pruebas locales; verificar el endpoint con datos SQLite de varias provincias y contrastar que las entregas activas se asocian a la tienda/producto correcto. El panel es API de backend: todavía falta construir su pantalla visual de administración.
+
+
+### Transporte físico de reposición comercial — 4 de diciembre de 2026
+- Las entregas mayoristas a tiendas ahora requieren un camión o furgón registrado en `public_enterprise_supply_vehicles`, ubicado en el almacén de origen y marcado como disponible.
+- Se aceptan vehículos de las empresas de transporte reconocidas, sin ruta de pasajeros asignada, con estado activo, combustible y condición mecánica suficientes.
+- La capacidad efectiva de carga es el menor valor entre la capacidad del vehículo y la capacidad logística configurada; un vehículo que no puede cargar todo el envío no se selecciona.
+- La entrega guarda `transport_vehicle_id`; la migración es aditiva y conserva las entregas antiguas con ese campo vacío.
+- El tiempo de viaje usa el estado operativo del transporte en origen y destino y la condición mecánica del vehículo.
+- El viaje consume combustible del inventario de transporte y porcentaje de combustible del vehículo; también suma kilometraje y desgaste mecánico.
+- El camión pasa a `in_transit`, llega a la localidad de destino y queda `arrived` mientras espera recepción. Cuando la tienda recibe la mercancía, vuelve a estar disponible; si quedó inoperativo, pasa a mantenimiento.
+- La reserva de mercancía, combustible, vehículo y creación de entrega se ejecutan dentro de la misma transacción para evitar descontar mercancía si el camión deja de estar disponible.
+- Si no hay camión apto en el origen, el sistema no inventa uno ni despacha: la escasez permanece pendiente.
+
+**Requisitos operativos:** un administrador debe registrar camiones/furgones en la flota y configurarlos como vehículos de abastecimiento por localidad. La asignación automática de camiones a pedidos ya está conectada en el ciclo de reposición; aún falta una pantalla de gestión de esa flota y un tablero visual de rutas/entregas. No se han ejecutado compilación ni pruebas de integración en esta sesión.
