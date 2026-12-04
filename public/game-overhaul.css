@@ -1347,3 +1347,63 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
 .job-task-card.maintenance .public-enterprise-resource-line{
   color:#e0c98d;
 }
+
+
+/* Espacio de trabajo específico del personal de la Empresa Eléctrica. */
+.electric-employee-workspace {
+  margin: 18px 0 24px;
+  padding: 20px;
+  border: 1px solid rgba(71, 190, 151, .28);
+  border-radius: 18px;
+  background: linear-gradient(135deg, rgba(19, 61, 57, .42), rgba(19, 31, 48, .72));
+  box-shadow: 0 16px 36px rgba(0, 0, 0, .16);
+}
+.electric-workspace-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.electric-workspace-heading h3 { margin: 4px 0; }
+.electric-workspace-badge {
+  padding: 7px 10px;
+  border: 1px solid rgba(92, 211, 164, .3);
+  border-radius: 999px;
+  color: #8fe2bc;
+  background: rgba(45, 150, 111, .12);
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+.electric-workspace-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.electric-workspace-metrics article {
+  min-width: 0;
+  padding: 13px;
+  border: 1px solid rgba(164, 194, 210, .12);
+  border-radius: 12px;
+  background: rgba(7, 17, 29, .36);
+}
+.electric-workspace-metrics article span,
+.electric-workspace-metrics article strong { display: block; }
+.electric-workspace-metrics article span { color: var(--muted, #a9b7c8); font-size: .78rem; }
+.electric-workspace-metrics article strong { margin-top: 7px; font-size: 1.12rem; overflow-wrap: anywhere; }
+.electric-workspace-note {
+  margin-top: 13px;
+  padding: 12px 14px;
+  border-left: 3px solid #56c69a;
+  border-radius: 8px;
+  background: rgba(48, 145, 111, .12);
+  line-height: 1.5;
+}
+.electric-workspace-footnote { margin: 12px 0 0; color: var(--muted, #a9b7c8); font-size: .78rem; line-height: 1.5; }
+@media (max-width: 680px) {
+  .electric-employee-workspace { padding: 15px; }
+  .electric-workspace-heading { flex-direction: column; }
+  .electric-workspace-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
