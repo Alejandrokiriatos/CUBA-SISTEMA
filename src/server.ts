@@ -6514,8 +6514,11 @@ app.get("/api/phone", async (request, reply) => {
   const wallet = ensureWallet(characterId);
   const location = db.prepare("SELECT province_id, locality_id FROM characters WHERE id = ?")
     .get(characterId) as { province_id: string; locality_id: string } | undefined;
+  const residenceNeighborhood = location
+    ? getCharacterResidenceNeighborhood(characterId, location.province_id, location.locality_id)
+    : undefined;
   const network = location
-    ? getTelecomQualitySnapshot(location.province_id, location.locality_id)
+    ? getTelecomQualitySnapshot(location.province_id, location.locality_id, residenceNeighborhood)
     : null;
 
   const appCatalog = PHONE_APPLICATIONS.filter((item) => model.apps.includes(item.name)).map((item) => {
@@ -11190,7 +11193,12 @@ app.get<{ Params: { contactId: string } }>("/api/messages/:contactId", async (re
     .get(session.character.id) as { province_id: string; locality_id: string } | undefined;
   if (!currentCharacter) return reply.code(404).send({ error: "Personaje no encontrado." });
   const network = getLocalityInfrastructure(currentCharacter.province_id, currentCharacter.locality_id);
-  const networkQuality = getTelecomQualitySnapshot(currentCharacter.province_id, currentCharacter.locality_id);
+  const currentNeighborhood = getCharacterResidenceNeighborhood(
+    session.character.id, currentCharacter.province_id, currentCharacter.locality_id
+  );
+  const networkQuality = getTelecomQualitySnapshot(
+    currentCharacter.province_id, currentCharacter.locality_id, currentNeighborhood
+  );
 
   // Both sides process their durable outboxes. A weak connection delays sending;
   // a complete outage leaves messages queued until service is restored.
@@ -11198,7 +11206,8 @@ app.get<{ Params: { contactId: string } }>("/api/messages/:contactId", async (re
   processMessageOutbox(contactId);
 
   deliverIncomingMessages(session.character.id);
-  if (network.mobile_network_available) {
+  if (network.mobile_network_available
+    && (!networkQuality.cellularNetworkConfigured || Boolean(networkQuality.available))) {
     db.prepare(`UPDATE player_messages
       SET read_at = COALESCE(read_at, ?)
       WHERE sender_character_id = ? AND recipient_character_id = ?
