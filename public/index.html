@@ -665,6 +665,18 @@
               </form>
             </section>
 
+            <section class="business-tool-card hidden" id="business-operating-cost-tool">
+              <div class="business-panel-heading"><div><p class="eyebrow">GASTOS FIJOS</p><h4>Costos operativos</h4></div><span class="business-status-pill">CICLO DIARIO</span></div>
+              <p class="business-intro">Configura el costo diario del local (alquiler, electricidad, mantenimiento u otros). El servidor lo descuenta cada 24 horas. Si la caja no alcanza, el cobro queda marcado como pendiente y no crea dinero ni saldo negativo.</p>
+              <form id="business-operating-cost-form" class="business-stock-forms">
+                <label>Costo diario (CUP) <input id="business-operating-cost-amount" type="number" min="0" max="1000000" step="0.01" required></label>
+                <button class="primary-button" id="business-operating-cost-submit" type="submit">Guardar costo diario <span aria-hidden="true">→</span></button>
+              </form>
+              <p class="feedback" id="business-operating-cost-feedback" role="status" aria-live="polite"></p>
+              <p class="muted" id="business-operating-cost-next">Consultando próximo cobro...</p>
+              <div class="business-stock-list" id="business-operating-cost-list"><p class="presence-empty">Consultando historial...</p></div>
+            </section>
+
             <div class="business-section-heading"><div><p class="eyebrow">PERSONAL</p><h4>Equipo de trabajo</h4></div><span class="muted" id="business-member-count">0 empleados</span></div>
             <div class="business-member-list" id="business-member-list"><p class="presence-empty">Consultando equipo...</p></div>
 
