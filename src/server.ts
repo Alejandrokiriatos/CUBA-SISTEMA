@@ -1167,14 +1167,6 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
       spare_parts_percent: number; equipment_condition_percent: number;
       notes: string; updated_at: string;
     }[];
-  const storageEvents = db.prepare(`SELECT e.id, e.storage_unit_id, u.unit_code,
-      e.locality_id, e.event_type, e.quantity_kwh, e.energy_after_kwh, e.reason, e.created_at
-    FROM power_storage_events e
-    JOIN power_storage_units u ON u.id = e.storage_unit_id
-    WHERE e.province_id = ?
-    ORDER BY e.created_at DESC LIMIT 100`)
-    .all(provinceId);
-
   return {
     province: { id: province.id, name: province.name },
     resourceControls: resourceControls.map((row) => ({
@@ -1272,7 +1264,13 @@ app.get<{ Querystring: { provinceId?: string } }>("/api/admin/power-grid/state",
       lastSettledAt: storage.last_settled_at,
       updatedAt: storage.updated_at
     })),
-    storageEvents,
+    storageEvents: db.prepare(`SELECT e.id, e.storage_unit_id, u.unit_code,
+        e.locality_id, e.event_type, e.quantity_kwh, e.energy_after_kwh, e.reason, e.created_at
+      FROM power_storage_events e
+      JOIN power_storage_units u ON u.id = e.storage_unit_id
+      WHERE e.province_id = ?
+      ORDER BY e.created_at DESC LIMIT 100`)
+      .all(provinceId),
     generatorIncidents: db.prepare(`SELECT i.id, i.generator_unit_id, u.unit_code, u.name AS generator_name,
         i.locality_id, i.failure_type, i.severity, i.reason,
         i.condition_before_percent, i.condition_after_percent, i.previous_status,
@@ -3873,9 +3871,14 @@ function getPowerGridSnapshot(provinceId: string, localityId: string) {
         demand_kw: number; backup_power_kw: number;
       }[];
     const managedDemandKw = dispatchCircuits.reduce((sum, entry) => sum + Math.max(0, entry.demand_kw), 0);
-    const desiredStorageFlowKw = baseAvailableGenerationKw < managedDemandKw
-      ? managedDemandKw - baseAvailableGenerationKw
-      : -(baseAvailableGenerationKw - managedDemandKw);
+    const availableLocalBackupKw = dispatchCircuits.reduce((sum, entry) =>
+      sum + Math.min(Math.max(0, entry.demand_kw), Math.max(0, entry.backup_power_kw)), 0);
+    // Storage only covers the demand that generation plus usable local backup
+    // cannot cover; it is not discharged unnecessarily when generators suffice.
+    const netManagedDemandKw = Math.max(0, managedDemandKw - availableLocalBackupKw);
+    const desiredStorageFlowKw = baseAvailableGenerationKw < netManagedDemandKw
+      ? netManagedDemandKw - baseAvailableGenerationKw
+      : -(baseAvailableGenerationKw - netManagedDemandKw);
     storageFlowPlan = planPowerStorageFlows(storageRows, desiredStorageFlowKw);
     persistPowerStorageFlows(provinceId, storageFlowPlan);
     const plannedStorageFlowById = new Map(storageFlowPlan.map((flow) => [flow.storageUnitId, flow.flowKw]));
