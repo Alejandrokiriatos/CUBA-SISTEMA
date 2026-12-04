@@ -264,7 +264,7 @@ function openPhoneSection(name) {
   const target = $("#screen-" + name);
   if (!config || !target) return;
   restorePhoneSection();
-  $(".game-screen").forEach((screen) => {
+  $( ".game-screen").forEach((screen) => {
     if (screen.id !== "screen-phone" && screen.id !== "screen-" + name) screen.classList.add("hidden");
   });
   activePhoneApp = config.app;
@@ -296,7 +296,7 @@ function setScreen(name) {
   if (!available.includes(name)) return;
   if (name === "home" || name === "phone") {
     restorePhoneSection();
-    $(".game-screen").forEach((screen) => {
+    $( ".game-screen").forEach((screen) => {
       if (screen.id !== "screen-phone") screen.classList.add("hidden");
     });
     activePhoneApp = null;
@@ -304,7 +304,7 @@ function setScreen(name) {
     renderPhone();
     return;
   }
-  $(".game-screen").forEach((screen) => {
+  $( ".game-screen").forEach((screen) => {
     if (screen.id !== "screen-phone" && screen.id !== "screen-" + name) screen.classList.add("hidden");
   });
   openPhoneSection(name);
