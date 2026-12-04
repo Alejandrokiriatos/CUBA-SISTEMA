@@ -13509,7 +13509,7 @@ function runBusinessOperatingCostCycle() {
             (id, idempotency_key, business_id, actor_character_id, kind, amount_cents, note, created_at)
             VALUES (?, ?, ?, ?, 'expense', ?, ?, ?)`)
             .run(randomUUID(), "business-operating-ledger:" + eventKey, setting.business_id,
-              db.prepare("SELECT owner_character_id FROM player_businesses WHERE id = ?").get(setting.business_id).owner_character_id,
+              (db.prepare("SELECT owner_character_id FROM player_businesses WHERE id = ?").get(setting.business_id) as { owner_character_id: string }).owner_character_id,
               setting.daily_cost_cents, "Costo operativo diario", chargedAt);
         }
       });
