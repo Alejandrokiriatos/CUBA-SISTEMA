@@ -3675,7 +3675,7 @@ function settlePowerStorageUnits(provinceId?: string) {
     .all(provinceId ?? null, provinceId ?? null) as PowerStorageRow[];
   if (!rows.length) return [];
 
-  return db.transaction(() => rows.map((row) => {
+  const settled = db.transaction(() => rows.map((row) => {
     const settlement = settlePowerStorage({
       capacityKwh: row.energy_capacity_kwh,
       energyKwh: row.energy_stored_kwh,
@@ -3710,6 +3710,26 @@ function settlePowerStorageUnits(provinceId?: string) {
 
     return { ...row, energy_stored_kwh: settlement.energyKwh, last_settled_at: timestamp };
   }))();
+
+  // Stop a previous automatic flow if a province has moved out of managed
+  // dispatch or all its managed feeders have been disabled. First settle the
+  // elapsed interval above, then freeze the battery at its resulting charge.
+  const affectedProvinces = [...new Set(rows.map((row) => row.province_id))];
+  for (const affectedProvinceId of affectedProvinces) {
+    const managed = db.prepare(`SELECT COUNT(*) AS count
+      FROM locality_power_circuits c
+      LEFT JOIN province_power_grid g ON g.province_id = c.province_id
+      WHERE c.province_id = ? AND c.is_enabled = 1
+        AND (c.mode = 'managed' OR (c.mode = 'inherit' AND g.default_mode = 'managed'))`)
+      .get(affectedProvinceId) as { count: number };
+    if (managed.count === 0) {
+      db.prepare(`UPDATE power_storage_units
+        SET last_flow_kw = 0, last_settled_at = ?, updated_at = ?
+        WHERE province_id = ? AND last_flow_kw <> 0`)
+        .run(timestamp, timestamp, affectedProvinceId);
+    }
+  }
+  return settled;
 }
 
 function planPowerStorageFlows(
