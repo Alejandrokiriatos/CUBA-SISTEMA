@@ -10,7 +10,7 @@ El motor de sectores ahora cuenta con cálculo, persistencia SQLite y rutas admi
 - Una válvula cerrada aísla el sector y conserva su reserva local.
 - Calcula volumen entregado, pérdidas, demanda no cubierta, presión, cobertura y activación del respaldo.
 - La liquidación se limita a siete días de tiempo transcurrido y persiste el volumen remanente.
-- La producción principal disponible se reparte provisionalmente a partes iguales entre los sectores que tengan equipo secundario; aún no es una distribución hidráulica por caudal, demanda ni topología.
+- El volumen de producción disponible para los sectores equipados se liquida una sola vez por localidad e intervalo y se asigna según la demanda, la prioridad configurada y la capacidad residual de las rutas físicas; las bifurcaciones no reutilizan caudal de una troncal ya consumido.
 - Si un sector no tiene equipo secundario, conserva el comportamiento anterior de válvula y condición de tuberías.
 
 ## Persistencia
@@ -56,7 +56,7 @@ Se incorpora el primer modelo dirigido de tuberías entre nodos de infraestructu
 - El caudal queda limitado por el cuello de botella de la ruta y las pérdidas se acumulan a través de cada tramo.
 - La tabla SQLite `locality_water_pipe_segments` conserva los tramos por provincia/localidad.
 
-**Límite de este bloque:** el motor y la persistencia ya existen, pero todavía no están conectados al cálculo ciudadano ni hay rutas administrativas para dibujar/editar el grafo. El reparto hidráulico real por barrios, incidencias por tramo y notificaciones se integrarán en los siguientes bloques.
+**Estado actualizado:** el grafo físico, sus rutas administrativas, las averías/reparaciones por tramo y la asignación multipunto persistida ya están conectados al cálculo ciudadano y al ciclo de simulación. El modelo sigue siendo una simulación configurable, no una réplica hidráulica calibrada de la red real.
 
 
 ## Administración e integración inicial de tuberías
@@ -68,7 +68,7 @@ Se incorpora el primer modelo dirigido de tuberías entre nodos de infraestructu
 
 Convención de nodos: el primer nodo de la red debe llamarse `source`; el nodo final de cada barrio equipado debe llamarse `neighborhood:<barrio>`. Los nodos intermedios son libres.
 
-**Pendiente:** averías y órdenes de mantenimiento referidas a un ID de tramo, distribución multipunto sin repartir producción duplicada entre barrios, notificaciones y pruebas end-to-end.
+**Completado en bloques posteriores:** averías por ID de tramo, asignación multipunto con capacidad residual compartida, liquidación persistente y avisos ciudadanos de corte/restablecimiento. Sigue pendiente la validación end-to-end.
 
 
 ## Averías localizadas de tuberías
@@ -80,7 +80,7 @@ Convención de nodos: el primer nodo de la red debe llamarse `source`; el nodo f
 - Al completar la orden, se restaura la condición, la válvula y el estado activo que tenía el tramo antes de la avería.
 - SQLite recibe una migración aditiva con el ID del tramo y sus valores previos; no se reconstruyen ni borran incidentes anteriores.
 
-**Pendiente:** pruebas end-to-end y liquidación multipunto persistente por intervalo.
+**Pendiente:** pruebas end-to-end, validación de concurrencia con la base de datos real y unificación del presupuesto de agua del acueducto principal con los sectores equipados y los barrios que aún no tienen equipo secundario.
 
 
 ## Avisos de agua integrados en la bandeja del teléfono
@@ -107,4 +107,17 @@ Se añadió `src/water-network-allocation.ts` para repartir una producción disp
 
 Pruebas escritas en `tests/water-network-allocation.test.ts` para troncal compartida, pérdidas, rutas alternativas, válvulas, prioridad, producción insuficiente y repetición determinista.
 
-**Importante:** este motor todavía no reemplaza la liquidación de `getWaterSectorSnapshot`. Falta ejecutarlo una sola vez por localidad e intervalo, persistir el resultado de esa liquidación en SQLite con protección frente a consultas concurrentes y hacer que todas las vistas ciudadanas lean el mismo reparto. Hasta integrar y validar esa parte, el acueducto multipunto no se considera terminado.
+**Integración completada:** `getWaterSectorSnapshot` y `GET /api/admin/water/sector-equipment` leen la liquidación común de `locality_water_distribution_settlements`. `settleConfiguredWaterNetworks` actualiza la red cada 30 segundos aunque no haya jugadores conectados. La transacción SQLite inmediata liquida todos los equipos de la localidad, consume cada troncal una sola vez y guarda el resultado completo para las consultas posteriores. Las pruebas nuevas están escritas, pero todavía no se han ejecutado.
+
+
+## Liquidación multipunto persistente
+
+- Tabla `locality_water_distribution_settlements`: guarda el último intervalo liquidado, volumen de fuente disponible/usado, volumen entregado, pérdidas y resultado por barrio.
+- `settleWaterLocalityDistribution` ejecuta una transacción SQLite inmediata por provincia/localidad. Todas las estaciones secundarias se liquidan en la misma operación y las consultas posteriores reutilizan el resultado persistido.
+- La liquidación corre desde `settleConfiguredWaterNetworks` en el ciclo autónomo de 30 segundos; no depende de que un ciudadano abra el teléfono.
+- Las capacidades de tubería en m³/h se convierten al volumen disponible del intervalo. Las capacidades residuales se comparten entre rutas, y las pérdidas de condición/fugas se descuentan tramo por tramo.
+- `distribution_priority` controla el orden: valores mayores se sirven primero; los empates se resuelven por nombre de barrio. La ruta administrativa de equipos acepta `distributionPriority` entre 0 y 100.
+- Si todavía no hay tramos físicos configurados, se usa una conexión directa virtual por barrio, conservando un único presupuesto de fuente compartido.
+- Después de recibir agua de la red principal, cada sector aplica su reserva, bombeo local, respaldo eléctrico, válvula, demanda y fuga secundaria.
+
+**Límite de conservación pendiente:** el presupuesto común evita duplicaciones entre los sectores que tienen equipo secundario y entre las ramas de sus tuberías. El depósito/demanda agregados de `locality_water_infrastructure` siguen siendo una capa separada; falta integrarlos en un único balance con viviendas y sectores sin equipo secundario para que toda el agua de la localidad salga de un solo depósito lógico.
