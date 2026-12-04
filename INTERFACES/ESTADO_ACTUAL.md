@@ -552,7 +552,7 @@ El nombre visible del juego y de la PWA se actualizó a **Cuba Drak**. Los ident
 
 ### Revisión de estabilidad del acueducto — 4 de diciembre de 2026
 - Se corrigió una declaración duplicada y ajena al formulario de vivienda que impedía compilar `src/server.ts`; la variable de tramo se eliminó de ese endpoint y permanece únicamente en la administración de averías hidráulicas.
-- El enrutador de tuberías ahora evalúa rutas alternativas simples y selecciona la que entrega mayor volumen efectivo, en vez de quedarse siempre con la primera ruta encontrada. Se añadió una prueba para una ruta corta deteriorada frente a una ruta alternativa sana.
+- El enrutador de tuberías evalúa rutas alternativas simples y selecciona la que entrega mayor volumen efectivo. El reparto multipunto prioriza además las rutas con mayor eficiencia hidráulica antes de desempatar por longitud; se añadieron pruebas para comparar rutas cortas deterioradas con rutas alternativas sanas.
 - La búsqueda de rutas y la enumeración de rutas para el reparto multipunto tienen un límite de exploración de 5.000 expansiones para evitar crecimiento descontrolado en topologías densas.
 - Se mantienen los presupuestos compartidos por troncal, pérdidas por condición/fugas y prioridad de barrios.
 - Validación pendiente: no se ejecutaron pruebas, typecheck ni compilación; tampoco se disparó GitHub Actions. La integración hidráulica aún requiere pruebas con SQLite temporal y rutas alternativas con residentes/órdenes reales.
