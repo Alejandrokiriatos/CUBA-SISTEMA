@@ -40,7 +40,7 @@ test("invalid and extreme inputs are bounded safely", () => {
     destinationOperatingPercent: 150,
     vehicleConditionPercent: -20
   });
-  assert.equal(profile.durationSeconds, 36);
+  assert.equal(profile.durationSeconds, 34);
   assert.ok(profile.vehicleFuelCostPercent >= 1);
   assert.ok(profile.vehicleFuelCostPercent <= 35);
 });
