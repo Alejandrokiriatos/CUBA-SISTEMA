@@ -3067,10 +3067,12 @@ async function loadJobs() {
   try {
     const [jobs, tasks] = await Promise.all([
       api("/api/jobs"),
-      api("/api/jobs/tasks")
+      api("/api/jobs/tasks"),
+      api("/api/world/public-enterprises")
     ]);
     jobState = jobs;
     jobTaskState = tasks;
+    publicEnterpriseState = enterprises;
     renderJobs();
     renderJobTasks();
     renderElectricEmployeeWorkspace();
@@ -3105,6 +3107,12 @@ function renderElectricEmployeeWorkspace() {
   const company = (jobState?.companies || []).find((item) => item.id === "empresa-electrica");
   const operation = company?.operation;
   const shift = jobState?.activeShift;
+  const resources = operation?.resources;
+  const stock = resources?.stock;
+  const staffing = company?.staffing || operation?.staffing;
+  const deliveries = (publicEnterpriseState?.supplyDeliveries || [])
+    .filter((delivery) => delivery.company_id === "empresa-electrica");
+  const pendingDeliveries = deliveries.filter((delivery) => delivery.status === "in_transit" || delivery.status === "arrived");
 
   $("#electric-workspace-role").textContent = employment.jobTitle + " · " + employment.companyName;
   $("#electric-workspace-shift").textContent = shift ? "En curso" : jobState?.canStartShift ? "Listo para iniciar" : "Fuera de turno";
@@ -3113,6 +3121,40 @@ function renderElectricEmployeeWorkspace() {
   $("#electric-workspace-operation").textContent = operation
     ? Number(operation.operatingPercent || 0) + "% · " + (operation.statusLabel || "Operación")
     : "Sin datos";
+  $("#electric-workspace-fuel").textContent = stock ? Number(stock.fuel.quantityUnits).toLocaleString("es-ES") + " L" : "Sin datos";
+  $("#electric-workspace-fuel-capacity").textContent = stock
+    ? "Capacidad " + Number(stock.fuel.capacityUnits).toLocaleString("es-ES") + " L" : "Almacén local";
+  $("#electric-workspace-spares").textContent = stock ? Number(stock.spareParts.quantityUnits).toLocaleString("es-ES") : "Sin datos";
+  $("#electric-workspace-spares-capacity").textContent = stock
+    ? "Capacidad " + Number(stock.spareParts.capacityUnits).toLocaleString("es-ES") + " piezas" : "Almacén local";
+  $("#electric-workspace-staff").textContent = staffing
+    ? staffing.staffOnDutyCount + " / " + staffing.requiredStaffCount : "Sin datos";
+  $("#electric-workspace-staff-detail").textContent = staffing
+    ? staffing.shiftLabel + " · " + staffing.playerOnShiftCount + " jugadores en turno" : "Cobertura del servicio";
+  $("#electric-workspace-deliveries").textContent = String(pendingDeliveries.length);
+  $("#electric-workspace-delivery-detail").textContent = pendingDeliveries.some((item) => item.status === "arrived")
+    ? "Hay entregas que esperan recepción" : "En tránsito o pendientes";
+  const deliveryList = $("#electric-workspace-delivery-list");
+  deliveryList.replaceChildren();
+  if (!pendingDeliveries.length) {
+    const emptyDelivery = document.createElement("small");
+    emptyDelivery.textContent = "No hay entregas de combustible o repuestos pendientes en esta localidad.";
+    deliveryList.append(emptyDelivery);
+  } else {
+    pendingDeliveries.slice(0, 4).forEach((delivery) => {
+      const row = document.createElement("div");
+      row.className = "electric-workspace-delivery";
+      const label = document.createElement("strong");
+      label.textContent = (delivery.resource_type === "fuel" ? "Combustible" : "Repuestos")
+        + " · " + Number(delivery.quantity_units).toLocaleString("es-ES")
+        + (delivery.resource_type === "fuel" ? " L" : " piezas");
+      const detail = document.createElement("small");
+      detail.textContent = (delivery.status === "arrived" ? "Llegó · pendiente de recepción" : "En tránsito")
+        + " · " + (delivery.transport_staff_name || "Transporte asignado");
+      row.append(label, detail);
+      deliveryList.append(row);
+    });
+  }
   const note = $("#electric-workspace-note");
   if (!jobTaskState) {
     note.textContent = "No se pudo consultar el estado de mantenimiento.";
