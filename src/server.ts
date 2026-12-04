@@ -22,6 +22,7 @@ import { limitPowerStorageFlow, settlePowerStorage } from "./power-grid-storage.
 import { advanceWaterNetwork, calculateWaterSectorState } from "./water-system.js";
 import { advanceWaterSectorNetwork } from "./water-sector-network.js";
 import { routeWaterThroughSegments } from "./water-pipe-network.js";
+import { allocateWaterAcrossNetwork } from "./water-network-allocation.js";
 import { calculateGeneratorOutput, dispatchProvincialPower } from "./power-grid-simulation.js";
 import { findInventoryItem } from "./inventory-data.js";
 import { PUBLIC_COMPANIES, findJobOffer } from "./job-data.js";
@@ -3085,13 +3086,174 @@ type HouseholdWaterNetworkState = {
   status: string;
 };
 
+function settleWaterLocalityDistribution(
+  provinceId: string,
+  localityId: string,
+  base: { dailyProductionCapacityM3?: number | null }
+): Record<string, any> {
+  return db.transaction(() => {
+    const rows = db.prepare(`SELECT e.neighborhood, e.storage_capacity_m3, e.stored_volume_m3,
+        e.local_source_capacity_m3_day, e.daily_demand_m3, e.pump_power_kw,
+        e.backup_power_kw, e.energy_kwh_per_m3, e.leakage_factor_percent,
+        e.last_settled_at, s.pipe_condition_percent, s.valve_open
+      FROM locality_water_sector_equipment e
+      JOIN locality_water_sectors s
+        ON s.province_id = e.province_id AND s.locality_id = e.locality_id
+        AND s.neighborhood = e.neighborhood COLLATE NOCASE
+      WHERE e.province_id = ? AND e.locality_id = ?
+      ORDER BY e.neighborhood COLLATE NOCASE`)
+      .all(provinceId, localityId) as {
+        neighborhood: string; storage_capacity_m3: number; stored_volume_m3: number;
+        local_source_capacity_m3_day: number; daily_demand_m3: number;
+        pump_power_kw: number; backup_power_kw: number; energy_kwh_per_m3: number;
+        leakage_factor_percent: number; last_settled_at: string;
+        pipe_condition_percent: number; valve_open: number;
+      }[];
+    if (!rows.length) return {};
+
+    const timestamp = now();
+    const timestampMs = Date.parse(timestamp);
+    const previous = db.prepare(`SELECT last_settled_at, allocation_json
+      FROM locality_water_distribution_settlements
+      WHERE province_id = ? AND locality_id = ?`)
+      .get(provinceId, localityId) as {
+        last_settled_at: string; allocation_json: string;
+      } | undefined;
+    let intervalStart = previous?.last_settled_at ?? rows[0].last_settled_at;
+    if (!previous) {
+      const earliest = rows.map(row => Date.parse(row.last_settled_at))
+        .filter(Number.isFinite).sort((a,b) => a-b)[0];
+      if (Number.isFinite(earliest)) intervalStart = new Date(earliest).toISOString();
+    }
+    const intervalStartMs = Date.parse(intervalStart);
+    const elapsedHours = Number.isFinite(intervalStartMs)
+      ? Math.min(168, Math.max(0, (timestampMs - intervalStartMs) / 3_600_000))
+      : 0;
+    if (elapsedHours <= 0.000001) {
+      if (!previous) return {};
+      try { return JSON.parse(previous.allocation_json) as Record<string, any>; }
+      catch { return {}; }
+    }
+
+    const electricity = getLocalityInfrastructure(provinceId, localityId);
+    const sourceAvailableM3 = Math.max(0, Number(base.dailyProductionCapacityM3 ?? 0))
+      * elapsedHours / 24;
+    const demands = rows.map(row => {
+      const rowSettledMs = Date.parse(row.last_settled_at);
+      const rowStartMs = Math.max(
+        Number.isFinite(intervalStartMs) ? intervalStartMs : timestampMs,
+        Number.isFinite(rowSettledMs) ? rowSettledMs : timestampMs
+      );
+      const sectorElapsedHours = Math.min(168,
+        Math.max(0, (timestampMs - rowStartMs) / 3_600_000));
+      return {
+        id: row.neighborhood.toLocaleLowerCase("es"),
+        node: "neighborhood:" + row.neighborhood.toLocaleLowerCase("es"),
+        demandM3: Math.max(0, row.daily_demand_m3) * sectorElapsedHours / 24
+      };
+    });
+
+    const pipeRows = db.prepare(`SELECT id, from_node, to_node, capacity_m3_hour,
+        condition_percent, leakage_percent, valve_open, active
+      FROM locality_water_pipe_segments WHERE province_id = ? AND locality_id = ?`)
+      .all(provinceId, localityId) as {
+        id: string; from_node: string; to_node: string; capacity_m3_hour: number;
+        condition_percent: number; leakage_percent: number; valve_open: number; active: number;
+      }[];
+    const segments = pipeRows.length
+      ? pipeRows.map(pipe => ({
+          id: pipe.id, fromNode: pipe.from_node, toNode: pipe.to_node,
+          capacityM3: Math.max(0, pipe.capacity_m3_hour) * elapsedHours,
+          conditionPercent: pipe.condition_percent,
+          leakagePercent: pipe.leakage_percent,
+          valveOpen: Boolean(pipe.valve_open), active: Boolean(pipe.active)
+        }))
+      : rows.map(row => ({
+          id: "legacy-direct:" + row.neighborhood.toLocaleLowerCase("es"),
+          fromNode: "source",
+          toNode: "neighborhood:" + row.neighborhood.toLocaleLowerCase("es"),
+          capacityM3: sourceAvailableM3,
+          conditionPercent: 100, leakagePercent: 0, valveOpen: true, active: true
+        }));
+
+    const allocation = allocateWaterAcrossNetwork({
+      sourceNode: "source",
+      sourceAvailableM3,
+      demands,
+      segments
+    });
+    const allocatedByNeighborhood = new Map(
+      allocation.neighborhoods.map(item => [item.neighborhoodId, item])
+    );
+    const result: Record<string, any> = {};
+    const updateEquipment = db.prepare(`UPDATE locality_water_sector_equipment
+      SET stored_volume_m3 = ?, last_settled_at = ?, updated_at = ?
+      WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`);
+
+    for (const row of rows) {
+      const key = row.neighborhood.toLocaleLowerCase("es");
+      const rowSettledMs = Date.parse(row.last_settled_at);
+      const rowStartMs = Math.max(
+        Number.isFinite(intervalStartMs) ? intervalStartMs : timestampMs,
+        Number.isFinite(rowSettledMs) ? rowSettledMs : timestampMs
+      );
+      const sectorElapsedHours = Math.min(168,
+        Math.max(0, (timestampMs - rowStartMs) / 3_600_000));
+      const networkShare = allocatedByNeighborhood.get(key);
+      const mainNetworkSupplyM3 = networkShare?.deliveredM3 ?? 0;
+      const equipmentState = advanceWaterSectorNetwork({
+        storageCapacityM3: row.storage_capacity_m3,
+        storedVolumeM3: row.stored_volume_m3,
+        mainNetworkSupplyM3,
+        localSourceCapacityM3PerDay: row.local_source_capacity_m3_day,
+        dailyDemandM3: row.daily_demand_m3,
+        pumpPowerKw: row.pump_power_kw,
+        backupPowerKw: row.backup_power_kw,
+        energyKwhPerM3: row.energy_kwh_per_m3,
+        pipeConditionPercent: row.pipe_condition_percent,
+        leakageFactorPercent: row.leakage_factor_percent,
+        electricityAvailable: Boolean(electricity.electricity_available),
+        valveOpen: Boolean(row.valve_open),
+        elapsedHours: sectorElapsedHours
+      });
+      updateEquipment.run(equipmentState.storedVolumeM3, timestamp, timestamp,
+        provinceId, localityId, row.neighborhood);
+      result[key] = {
+        mainNetworkSupplyM3,
+        sourceUsedM3: networkShare?.sourceUsedM3 ?? 0,
+        networkLostM3: networkShare?.lostM3 ?? 0,
+        networkPaths: networkShare?.paths ?? [],
+        equipmentState
+      };
+    }
+
+    db.prepare(`INSERT INTO locality_water_distribution_settlements
+      (province_id, locality_id, last_settled_at, source_available_m3,
+       source_used_m3, delivered_m3, lost_m3, allocation_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(province_id, locality_id) DO UPDATE SET
+        last_settled_at = excluded.last_settled_at,
+        source_available_m3 = excluded.source_available_m3,
+        source_used_m3 = excluded.source_used_m3,
+        delivered_m3 = excluded.delivered_m3,
+        lost_m3 = excluded.lost_m3,
+        allocation_json = excluded.allocation_json,
+        updated_at = excluded.updated_at`)
+      .run(provinceId, localityId, timestamp,
+        allocation.sourceAvailableM3, allocation.sourceUsedM3,
+        allocation.totalDeliveredM3, allocation.totalLostM3,
+        JSON.stringify(result), timestamp);
+    return result;
+  })();
+}
+
 function getWaterSectorSnapshot(
   provinceId: string,
   localityId: string,
   neighborhood: string,
   base = getLocalityWaterSnapshot(provinceId, localityId)
 ) {
-  const normalizedNeighborhood = neighborhood.trim().replace(/\s+/g, " ");
+  const normalizedNeighborhood = neighborhood.trim().replace(/\\s+/g, " ");
   const row = db.prepare(`SELECT * FROM locality_water_sectors
     WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
     .get(provinceId, localityId, normalizedNeighborhood) as LocalityWaterSectorRow | undefined;
@@ -3116,7 +3278,7 @@ function getWaterSectorSnapshot(
     pipeConditionPercent: row.pipe_condition_percent,
     valveOpen: Boolean(row.valve_open)
   });
-  const equipment = db.prepare(`SELECT * FROM locality_water_sector_equipment
+  let equipment = db.prepare(`SELECT * FROM locality_water_sector_equipment
     WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
     .get(provinceId, localityId, normalizedNeighborhood) as {
       storage_capacity_m3: number; stored_volume_m3: number;
@@ -3124,77 +3286,56 @@ function getWaterSectorSnapshot(
       pump_power_kw: number; backup_power_kw: number; energy_kwh_per_m3: number;
       leakage_factor_percent: number; last_settled_at: string;
     } | undefined;
+
   let effectiveState = state;
   let equipmentSnapshot: Record<string, unknown> | null = null;
   const timestamp = now();
   if (equipment) {
-    const previousMs = Date.parse(equipment.last_settled_at);
-    const elapsedHours = Math.min(168, Number.isFinite(previousMs)
-      ? Math.max(0, (Date.parse(timestamp) - previousMs) / 3_600_000) : 0);
-    const sectorCount = (db.prepare(`SELECT COUNT(*) AS count
-      FROM locality_water_sector_equipment WHERE province_id = ? AND locality_id = ?`)
-      .get(provinceId, localityId) as { count: number }).count;
-    const electricity = getLocalityInfrastructure(provinceId, localityId);
-    const plannedMainSupply = sectorCount > 0
-      ? Math.max(0, Number(base.dailyProductionCapacityM3 ?? 0)) * elapsedHours / 24 / sectorCount : 0;
-    const pipeRows = db.prepare(`SELECT id, from_node, to_node, capacity_m3_hour,
-        condition_percent, leakage_percent, valve_open, active
-      FROM locality_water_pipe_segments
-      WHERE province_id = ? AND locality_id = ?`)
-      .all(provinceId, localityId) as {
-        id: string; from_node: string; to_node: string; capacity_m3_hour: number;
-        condition_percent: number; leakage_percent: number; valve_open: number; active: number;
-      }[];
-    const routedSupply = pipeRows.length > 0
-      ? routeWaterThroughSegments({
-          sourceNode: "source",
-          destinationNode: "neighborhood:" + normalizedNeighborhood.toLocaleLowerCase("es"),
-          requestedM3: plannedMainSupply,
-          elapsedHours,
-          segments: pipeRows.map(pipe => ({
-            id: pipe.id, fromNode: pipe.from_node, toNode: pipe.to_node,
-            capacityM3PerHour: pipe.capacity_m3_hour,
-            conditionPercent: pipe.condition_percent, leakagePercent: pipe.leakage_percent,
-            valveOpen: Boolean(pipe.valve_open), active: Boolean(pipe.active)
-          }))
-        }).deliveredM3
-      : plannedMainSupply;
-    const equipmentState = advanceWaterSectorNetwork({
-      storageCapacityM3: equipment.storage_capacity_m3,
-      storedVolumeM3: equipment.stored_volume_m3,
-      mainNetworkSupplyM3: routedSupply,
-      localSourceCapacityM3PerDay: equipment.local_source_capacity_m3_day,
-      dailyDemandM3: equipment.daily_demand_m3,
-      pumpPowerKw: equipment.pump_power_kw,
-      backupPowerKw: equipment.backup_power_kw,
-      energyKwhPerM3: equipment.energy_kwh_per_m3,
-      pipeConditionPercent: row.pipe_condition_percent,
-      leakageFactorPercent: equipment.leakage_factor_percent,
-      electricityAvailable: Boolean(electricity.electricity_available),
-      valveOpen: Boolean(row.valve_open),
-      elapsedHours
-    });
+    const allocations = settleWaterLocalityDistribution(provinceId, localityId, base);
+    equipment = db.prepare(`SELECT * FROM locality_water_sector_equipment
+      WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
+      .get(provinceId, localityId, normalizedNeighborhood) as typeof equipment;
+    const allocation = allocations[normalizedNeighborhood.toLocaleLowerCase("es")];
+    let settledState = allocation?.equipmentState as ReturnType<typeof advanceWaterSectorNetwork> | undefined;
+    if (!settledState) {
+      const electricity = getLocalityInfrastructure(provinceId, localityId);
+      settledState = advanceWaterSectorNetwork({
+        storageCapacityM3: equipment!.storage_capacity_m3,
+        storedVolumeM3: equipment!.stored_volume_m3,
+        mainNetworkSupplyM3: 0,
+        localSourceCapacityM3PerDay: equipment!.local_source_capacity_m3_day,
+        dailyDemandM3: equipment!.daily_demand_m3,
+        pumpPowerKw: equipment!.pump_power_kw,
+        backupPowerKw: equipment!.backup_power_kw,
+        energyKwhPerM3: equipment!.energy_kwh_per_m3,
+        pipeConditionPercent: row.pipe_condition_percent,
+        leakageFactorPercent: equipment!.leakage_factor_percent,
+        electricityAvailable: Boolean(electricity.electricity_available),
+        valveOpen: Boolean(row.valve_open),
+        elapsedHours: 0
+      });
+    }
     effectiveState = {
-      waterAvailable: equipmentState.waterAvailable,
-      waterPressurePercent: equipmentState.pressurePercent,
-      supplyCoveragePercent: equipmentState.coveragePercent,
-      status: equipmentState.status
+      waterAvailable: settledState.waterAvailable,
+      waterPressurePercent: settledState.pressurePercent,
+      supplyCoveragePercent: settledState.coveragePercent,
+      status: settledState.status
     };
     equipmentSnapshot = {
-      secondaryStorageM3: equipmentState.storedVolumeM3,
-      secondaryStorageCapacityM3: equipment.storage_capacity_m3,
-      locallyPumpedM3: equipmentState.locallyPumpedM3,
-      receivedFromMainM3: equipmentState.receivedFromMainM3,
-      leakageM3: equipmentState.leakageM3,
-      unmetDemandM3: equipmentState.unmetDemandM3,
-      backupPumpActive: equipmentState.backupActive
+      secondaryStorageM3: equipment!.stored_volume_m3,
+      secondaryStorageCapacityM3: equipment!.storage_capacity_m3,
+      mainNetworkSupplyM3: allocation?.mainNetworkSupplyM3 ?? 0,
+      sourceUsedM3: allocation?.sourceUsedM3 ?? 0,
+      networkLostM3: allocation?.networkLostM3 ?? 0,
+      networkPaths: allocation?.networkPaths ?? [],
+      locallyPumpedM3: settledState.locallyPumpedM3,
+      receivedFromMainM3: settledState.receivedFromMainM3,
+      leakageM3: settledState.leakageM3,
+      unmetDemandM3: settledState.unmetDemandM3,
+      backupPumpActive: settledState.backupActive
     };
-    db.prepare(`UPDATE locality_water_sector_equipment
-      SET stored_volume_m3 = ?, last_settled_at = ?, updated_at = ?
-      WHERE province_id = ? AND locality_id = ? AND neighborhood = ? COLLATE NOCASE`)
-      .run(equipmentState.storedVolumeM3, timestamp, timestamp,
-        provinceId, localityId, normalizedNeighborhood);
   }
+
   const pressureChanged = Math.abs(row.last_pressure_percent - effectiveState.waterPressurePercent) >= 10;
   const statusChanged = row.last_status !== effectiveState.status;
   if (statusChanged || pressureChanged) {
