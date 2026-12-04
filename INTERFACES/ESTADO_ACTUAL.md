@@ -88,13 +88,15 @@ Este documento separa lo que ya está conectado al servidor de lo que solo tiene
 - La red móvil dispone de antenas locales persistentes por provincia/localidad, con capacidad Mbps, abonados, consumo eléctrico y batería de respaldo.
 - Cada antena se puede vincular a uno o varios barrios con intensidad de señal, usuarios y tráfico de fondo; varias antenas pueden cubrir una zona y su capacidad se comparte con la demanda local.
 - Las baterías de antenas se descargan durante apagones y se recargan cuando vuelve la electricidad; el ciclo autónomo liquida energía cada 30 segundos sin depender de jugadores conectados.
+- La demanda en kW de antenas activas se suma a los circuitos eléctricos de los modos gestionado y rotativo; las torres con averías dejan de consumir carga de red mientras permanecen desactivadas.
 - Cobertura y congestión por barrio modifican la calidad, velocidad y latencia de Internet; los SMS, llamadas, mensajes, descargas y Drak Market exigen cobertura cuando hay antenas configuradas.
-- Administración dispone de `POST /api/admin/mobile-network/site`, `POST /api/admin/mobile-network/coverage` y `GET /api/admin/mobile-network/sites` para configurar y consultar antenas y barrios cubiertos.
+- Administración dispone de `POST /api/admin/mobile-network/site`, `POST /api/admin/mobile-network/coverage`, `POST /api/admin/mobile-network/site-failure` y `GET /api/admin/mobile-network/sites` para configurar antenas, cobertura, averías y progreso de reparación.
+- Las averías de antenas generan órdenes de trabajo para `tecnico-telecom`; los técnicos pueden iniciar turno en la localidad de la reparación, consumir repuestos/combustible y devolver la antena al servicio. Los avisos de restablecimiento esperan hasta que la cobertura esté realmente recuperada.
 - API protegida para consultar los servicios de la localidad actual y API ciudadana para consultar el estado eléctrico provincial/local.
 
 La administración requiere `WORLD_ADMIN_TOKEN` en el entorno y la cabecera `x-world-admin-token`. Las rutas administrativas no están disponibles para cuentas normales.
 
-**Pendiente:** unificar el presupuesto hidráulico del acueducto principal, los barrios equipados y las viviendas/sectores sin equipo secundario en un único depósito lógico; calibrar demanda y prioridades; ampliar repuestos/cuadrillas, consumo por aparato, respaldo doméstico, depósitos intermedios y planificación automática de cisternas; descontar el consumo normal de antenas de la demanda del circuito; añadir averías y reparación por antena, propagación geográfica/interferencias y conmutación entre celdas; y terminar paneles administrativos visuales. El modelo usa parámetros configurables y observaciones agregadas, no telemetría por circuito, barrio o vivienda.
+**Pendiente:** unificar el presupuesto hidráulico del acueducto principal, barrios equipados y viviendas/sectores sin equipo secundario en un único depósito lógico; calibrar demanda y prioridades; ampliar repuestos/cuadrillas de agua, consumo por aparato, respaldo doméstico, depósitos intermedios y planificación automática de cisternas; profundizar la simulación de backhaul, propagación geográfica/interferencias y conmutación entre celdas; incorporar telemetría histórica de antenas; y terminar paneles administrativos visuales. El modelo usa parámetros configurables y observaciones agregadas, no telemetría por circuito, barrio o vivienda.
 
 ### Presencia de jugadores — sistema inicial del servidor
 - El cliente autenticado envía una señal de presencia cada 15 segundos.
