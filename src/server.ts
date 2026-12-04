@@ -10966,6 +10966,174 @@ app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
   }
 );
 
+app.post<{ Body: {
+  id?: string; provinceId?: string; localityId?: string; siteName?: string;
+  capacityMbps?: number; subscriberCapacity?: number; powerConsumptionKw?: number;
+  batteryCapacityKwh?: number; initialBatteryKwh?: number; batteryChargeKw?: number;
+  active?: boolean; notes?: string;
+} }>("/api/admin/mobile-network/site", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Gestión de antenas no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const b = request.body ?? {};
+  const provinceId = String(b.provinceId ?? "").trim();
+  const localityId = String(b.localityId ?? "").trim();
+  const siteName = String(b.siteName ?? "").trim().slice(0, 80);
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad indicada no existe." });
+  if (siteName.length < 3 || /[<>\u0000-\u001f]/.test(siteName))
+    return reply.code(400).send({ error: "El nombre de la antena debe tener entre 3 y 80 caracteres." });
+  const capacityMbps = b.capacityMbps;
+  const subscriberCapacity = b.subscriberCapacity;
+  const powerConsumptionKw = b.powerConsumptionKw;
+  const batteryCapacityKwh = b.batteryCapacityKwh;
+  const batteryChargeKw = b.batteryChargeKw ?? 0;
+  const numeric = [capacityMbps, subscriberCapacity, powerConsumptionKw, batteryCapacityKwh, batteryChargeKw];
+  if (numeric.some(value => !Number.isFinite(value) || Number(value) < 0)
+    || Number(capacityMbps) > 100_000 || Number(subscriberCapacity) > 10_000_000
+    || !Number.isSafeInteger(subscriberCapacity)
+    || Number(powerConsumptionKw) > 100_000 || Number(batteryCapacityKwh) > 1_000_000
+    || Number(batteryChargeKw) > 100_000
+    || (b.initialBatteryKwh !== undefined
+      && (!Number.isFinite(b.initialBatteryKwh) || Number(b.initialBatteryKwh) < 0
+        || Number(b.initialBatteryKwh) > Number(batteryCapacityKwh))))
+    return reply.code(400).send({ error: "La capacidad, consumo o batería de la antena no son válidos." });
+
+  const existingByName = db.prepare(`SELECT id, battery_remaining_kwh, active
+    FROM locality_mobile_network_sites
+    WHERE province_id = ? AND locality_id = ? AND site_name = ? COLLATE NOCASE`)
+    .get(provinceId, localityId, siteName) as {
+      id: string; battery_remaining_kwh: number; active: number;
+    } | undefined;
+  const id = String(b.id ?? existingByName?.id ?? randomUUID()).trim();
+  if (!id || id.length > 100)
+    return reply.code(400).send({ error: "El identificador de antena no es válido." });
+  const existingById = db.prepare("SELECT province_id, locality_id, battery_remaining_kwh FROM locality_mobile_network_sites WHERE id = ?")
+    .get(id) as { province_id: string; locality_id: string; battery_remaining_kwh: number } | undefined;
+  if (existingById && (existingById.province_id !== provinceId || existingById.locality_id !== localityId))
+    return reply.code(409).send({ error: "Ese identificador ya pertenece a otra localidad." });
+  if (existingByName && existingByName.id !== id)
+    return reply.code(409).send({ error: "Ya existe una antena con ese nombre en la localidad." });
+  const initialBattery = b.initialBatteryKwh === undefined
+    ? Math.min(Number(batteryCapacityKwh), existingById?.battery_remaining_kwh ?? Number(batteryCapacityKwh))
+    : Number(b.initialBatteryKwh);
+  const active = b.active ?? (existingByName ? Boolean(existingByName.active) : true);
+  if (typeof active !== "boolean")
+    return reply.code(400).send({ error: "active debe ser booleano." });
+  const timestamp = now();
+  db.prepare(`INSERT INTO locality_mobile_network_sites
+    (id, province_id, locality_id, site_name, capacity_mbps, subscriber_capacity,
+     power_consumption_kw, battery_capacity_kwh, battery_remaining_kwh,
+     battery_charge_kw, active, last_settled_at, updated_at, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET
+      site_name = excluded.site_name,
+      capacity_mbps = excluded.capacity_mbps,
+      subscriber_capacity = excluded.subscriber_capacity,
+      power_consumption_kw = excluded.power_consumption_kw,
+      battery_capacity_kwh = excluded.battery_capacity_kwh,
+      battery_remaining_kwh = excluded.battery_remaining_kwh,
+      battery_charge_kw = excluded.battery_charge_kw,
+      active = excluded.active,
+      last_settled_at = excluded.last_settled_at,
+      updated_at = excluded.updated_at,
+      notes = excluded.notes`)
+    .run(id, provinceId, localityId, siteName, Number(capacityMbps), Number(subscriberCapacity),
+      Number(powerConsumptionKw), Number(batteryCapacityKwh), initialBattery,
+      Number(batteryChargeKw), active ? 1 : 0, timestamp, timestamp,
+      String(b.notes ?? "").trim().slice(0, 240));
+  audit(null, "mobile_network.site_configured", { id, provinceId, localityId, siteName, active });
+  return { ok: true, siteId: id, batteryRemainingKwh: initialBattery, updatedAt: timestamp };
+});
+
+app.post<{ Body: {
+  provinceId?: string; localityId?: string; siteId?: string; neighborhood?: string;
+  signalPercent?: number; backgroundUsers?: number; backgroundTrafficMbps?: number; notes?: string;
+} }>("/api/admin/mobile-network/coverage", async (request, reply) => {
+  if (!process.env.WORLD_ADMIN_TOKEN)
+    return reply.code(404).send({ error: "Configuración de cobertura móvil no habilitada." });
+  if (!isWorldAdmin(request))
+    return reply.code(401).send({ error: "Credencial administrativa inválida." });
+  const b = request.body ?? {};
+  const provinceId = String(b.provinceId ?? "").trim();
+  const localityId = String(b.localityId ?? "").trim();
+  const siteId = String(b.siteId ?? "").trim();
+  const neighborhood = String(b.neighborhood ?? "").trim().replace(/\s+/g, " ");
+  const signalPercent = b.signalPercent ?? 100;
+  const backgroundUsers = b.backgroundUsers ?? 0;
+  const backgroundTrafficMbps = b.backgroundTrafficMbps ?? 0;
+  const { findLocality } = await import("./world-data.js");
+  if (!findLocality(provinceId, localityId))
+    return reply.code(400).send({ error: "La provincia o localidad indicada no existe." });
+  if (!siteId || neighborhood.length < 2 || neighborhood.length > 50)
+    return reply.code(400).send({ error: "Indica la antena y un barrio válido." });
+  if (!Number.isFinite(signalPercent) || Number(signalPercent) < 0 || Number(signalPercent) > 100
+    || !Number.isSafeInteger(backgroundUsers) || Number(backgroundUsers) < 0 || Number(backgroundUsers) > 10_000_000
+    || !Number.isFinite(backgroundTrafficMbps) || Number(backgroundTrafficMbps) < 0 || Number(backgroundTrafficMbps) > 1_000_000)
+    return reply.code(400).send({ error: "Los parámetros de señal, usuarios o tráfico no son válidos." });
+  const site = db.prepare(`SELECT 1 FROM locality_mobile_network_sites
+    WHERE id = ? AND province_id = ? AND locality_id = ?`)
+    .get(siteId, provinceId, localityId);
+  if (!site) return reply.code(404).send({ error: "La antena no existe en esa localidad." });
+  const timestamp = now();
+  db.prepare(`INSERT INTO locality_mobile_network_site_coverage
+    (site_id, neighborhood, signal_percent, background_users, background_traffic_mbps, updated_at, notes)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(site_id, neighborhood) DO UPDATE SET
+      signal_percent = excluded.signal_percent,
+      background_users = excluded.background_users,
+      background_traffic_mbps = excluded.background_traffic_mbps,
+      updated_at = excluded.updated_at,
+      notes = excluded.notes`)
+    .run(siteId, neighborhood, Number(signalPercent), Number(backgroundUsers),
+      Number(backgroundTrafficMbps), timestamp, String(b.notes ?? "").trim().slice(0, 240));
+  audit(null, "mobile_network.coverage_configured", {
+    provinceId, localityId, siteId, neighborhood, signalPercent, backgroundUsers
+  });
+  return { ok: true, siteId, neighborhood, updatedAt: timestamp };
+});
+
+app.get<{ Querystring: { provinceId?: string; localityId?: string } }>(
+  "/api/admin/mobile-network/sites", async (request, reply) => {
+    if (!process.env.WORLD_ADMIN_TOKEN)
+      return reply.code(404).send({ error: "Consulta de antenas no habilitada." });
+    if (!isWorldAdmin(request))
+      return reply.code(401).send({ error: "Credencial administrativa inválida." });
+    const provinceId = String(request.query.provinceId ?? "").trim();
+    const localityId = String(request.query.localityId ?? "").trim();
+    if (!provinceId || !localityId)
+      return reply.code(400).send({ error: "Indica provincia y localidad." });
+    const states = settleLocalityMobileNetworkSites(provinceId, localityId);
+    const sites = db.prepare(`SELECT * FROM locality_mobile_network_sites
+      WHERE province_id = ? AND locality_id = ? ORDER BY site_name COLLATE NOCASE`)
+      .all(provinceId, localityId) as MobileSiteRow[];
+    const coverage = db.prepare(`SELECT site_id, neighborhood, signal_percent,
+        background_users, background_traffic_mbps, updated_at, notes
+      FROM locality_mobile_network_site_coverage c
+      JOIN locality_mobile_network_sites s ON s.id = c.site_id
+      WHERE s.province_id = ? AND s.locality_id = ?
+      ORDER BY c.neighborhood COLLATE NOCASE, s.site_name COLLATE NOCASE`)
+      .all(provinceId, localityId);
+    return {
+      ok: true, provinceId, localityId,
+      sites: sites.map(site => ({
+        id: site.id, name: site.site_name, capacityMbps: site.capacity_mbps,
+        subscriberCapacity: site.subscriber_capacity, powerConsumptionKw: site.power_consumption_kw,
+        batteryCapacityKwh: site.battery_capacity_kwh,
+        batteryRemainingKwh: site.battery_remaining_kwh,
+        batteryChargeKw: site.battery_charge_kw,
+        configuredActive: Boolean(site.active),
+        powerState: states.get(site.id) ?? null,
+        updatedAt: site.updated_at, notes: site.notes
+      })),
+      coverage,
+      updatedAt: now()
+    };
+  }
+);
+
 app.setNotFoundHandler((request, reply) => {
   if (request.url.startsWith("/api/")) return reply.code(404).send({ error: "Ruta API inexistente." });
   return reply.code(404).type("text/plain").send("No encontrado");
@@ -11001,6 +11169,7 @@ if (process.env.NODE_ENV !== "test") {
       settlePowerGenerationFuel();
       processPowerFuelDeliveryArrivals();
       settleConfiguredWaterNetworks();
+      settleConfiguredMobileNetworkSites();
       const scheduledCircuits = db.prepare(`SELECT c.province_id, c.locality_id
         FROM locality_power_circuits c
         LEFT JOIN province_power_grid g ON g.province_id = c.province_id
