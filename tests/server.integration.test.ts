@@ -1680,6 +1680,16 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(chargedPhone.statusCode, 200);
   assert.equal(chargedPhone.json().charging, true);
   assert.ok(chargedPhone.json().batteryPercent >= 50, "Battery should increase while charging.");
+  const requiredPhoneApps = [
+    "Llamadas", "Contactos", "SMS", "Ajustes", "Drak Apps", "MiBarrio",
+    "TropiChat", "Banco", "Empleo", "Mercado", "Empresa", "Mapas",
+    "Navegador", "Transporte", "Vivienda", "Servicios", "Mi perfil", "Avisos"
+  ];
+  for (const appName of requiredPhoneApps) {
+    assert.ok(chargedPhone.json().apps.includes(appName), "Starter phone must have " + appName + " installed.");
+    const catalogueEntry = chargedPhone.json().appCatalog.find((entry: { name: string }) => entry.name === appName);
+    assert.ok(catalogueEntry?.installed, appName + " must appear installed in the phone catalogue.");
+  }
 
   const outage = await app.inject({
     method: "POST",
