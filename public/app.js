@@ -5208,7 +5208,9 @@ const PHONE_APP_CAPABILITIES = {
   calls: "Llamadas", contacts: "Contactos", sms: "SMS",
   mibarrio: "MiBarrio", messages: "TropiChat", bank: "Banco",
   jobs: "Empleo", market: "Mercado", business: "Empresa",
-  maps: "Mapas", browser: "Navegador", store: "Drak Apps", settings: "Ajustes"
+  maps: "Mapas", browser: "Navegador", store: "Drak Apps", settings: "Ajustes",
+  transport: "Transporte", housing: "Vivienda", services: "Servicios",
+  profile: "Mi perfil", notifications: "Avisos"
 };
 
 // Las aplicaciones principales del mundo forman parte del teléfono inicial.
@@ -6291,10 +6293,96 @@ function renderPhoneAgenda() {
   });
 }
 
+function renderPhoneSettings() {
+  const info = $("#phone-app-info");
+  if (!info || !phoneState) return;
+  info.replaceChildren();
+  info.className = "app-view-info phone-app-info phone-social-content phone-settings-content";
+
+  const model = phoneState.model || {};
+  const panel = document.createElement("section");
+  panel.className = "phone-settings-panel";
+  const heading = document.createElement("div");
+  heading.className = "phone-settings-heading";
+  const title = document.createElement("strong");
+  title.textContent = "Mi dispositivo";
+  const subtitle = document.createElement("small");
+  subtitle.textContent = [model.brand, model.name].filter(Boolean).join(" · ");
+  heading.append(title, subtitle);
+
+  const battery = document.createElement("div");
+  battery.className = "phone-settings-battery";
+  const batteryLabel = document.createElement("div");
+  batteryLabel.className = "phone-settings-row";
+  const batteryName = document.createElement("span");
+  batteryName.textContent = "Batería";
+  const batteryValue = document.createElement("strong");
+  batteryValue.textContent = Math.round(Number(phoneState.batteryPercent) || 0) + "%";
+  batteryLabel.append(batteryName, batteryValue);
+  const track = document.createElement("div");
+  track.className = "phone-settings-track";
+  const fill = document.createElement("span");
+  fill.style.width = Math.max(0, Math.min(100, Number(phoneState.batteryPercent) || 0)) + "%";
+  track.append(fill);
+  battery.append(batteryLabel, track);
+
+  const details = document.createElement("div");
+  details.className = "phone-settings-details";
+  const detailRows = [
+    ["Estado", phoneState.poweredOn ? "Encendido" : "Apagado"],
+    ["Sistema", model.osVersion || "CD OS"],
+    ["Memoria", (model.ramGb || "—") + " GB RAM"],
+    ["Almacenamiento", (model.storageGb || "—") + " GB"],
+    ["Red móvil", phoneNetworkCaption(phoneState.network)]
+  ];
+  detailRows.forEach(([label, value]) => {
+    const row = document.createElement("div");
+    row.className = "phone-settings-row";
+    const key = document.createElement("span");
+    key.textContent = label;
+    const copy = document.createElement("small");
+    copy.textContent = value;
+    row.append(key, copy);
+    details.append(row);
+  });
+
+  const charge = document.createElement("div");
+  charge.className = "phone-settings-charge";
+  const chargeTitle = document.createElement("strong");
+  chargeTitle.textContent = phoneState.charging ? "El móvil se está cargando" : "Carga del móvil";
+  const chargeReason = document.createElement("small");
+  chargeReason.textContent = phoneState.charging
+    ? "Cargando desde el suministro eléctrico de tu residencia."
+    : (phoneState.chargeReason || "Conecta el cargador en tu residencia.");
+  charge.append(chargeTitle, chargeReason);
+  const chargeButton = appendPhoneAction(
+    charge,
+    phoneState.charging ? "Detener carga" : "Cargar móvil",
+    phoneState.charging ? "danger" : "success",
+    async () => {
+      chargeButton.disabled = true;
+      try {
+        await api("/api/phone/charging", {
+          method: "POST",
+          body: JSON.stringify({ charging: !phoneState?.charging })
+        });
+        await loadPhone();
+      } catch (error) {
+        chargeReason.textContent = error.message || "No se pudo cambiar el estado de carga.";
+        chargeButton.disabled = !phoneState?.canCharge && !phoneState?.charging;
+      }
+    }
+  );
+  chargeButton.disabled = !phoneState.canCharge && !phoneState.charging;
+  if (!phoneState.canCharge && !phoneState.charging) {
+    chargeButton.title = phoneState.chargeReason || "No hay un cargador disponible en esta ubicación.";
+  }
+
+  panel.append(heading, battery, details, charge);
+  info.append(panel);
+}
+
 function renderPhoneApp(name) {
-  // Detail cards are mounted only inside the relevant phone app, never beside the device.
-  const detailCards = $(".phone-details > .detail-card");
-  detailCards.forEach((card) => $(".phone-details").append(card));
   const app = phoneApps[name];
   if (!app) return;
   renderPhoneNativeAppbar(name);
@@ -6305,9 +6393,7 @@ function renderPhoneApp(name) {
   info.replaceChildren();
   info.className = "app-view-info";
   if (name === "settings") {
-    info.textContent = "Modelo: " + phoneState.model.name + "\nBatería: " + Math.round(phoneState.batteryPercent) + "%\nEstado: " + (phoneState.poweredOn ? "encendido" : "apagado") + "\nLa energía y la cobertura son sistemas independientes.";
-    const deviceStatus = $(".phone-details > .detail-card");
-    if (deviceStatus) info.append(deviceStatus);
+    renderPhoneSettings();
   } else if (name === "mibarrio") {
     info.className = "app-view-info phone-app-info phone-social-content";
     info.textContent = "Cargando MiBarrio...";
