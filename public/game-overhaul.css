@@ -1482,3 +1482,22 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
 
 body:has(#game-panel:not(.hidden))>.site-header,
 body:has(#game-panel:not(.hidden)) .site-header{display:none!important}
+
+
+/* Ajustes del teléfono: batería y carga accesibles desde CD OS, sin salir del móvil. */
+#game-panel .phone-settings-content{max-height:405px;overflow-y:auto}
+#game-panel .phone-settings-panel{display:grid;gap:12px}
+#game-panel .phone-settings-heading{display:grid;gap:3px;padding:12px;border:1px solid #d8e4df;border-radius:13px;background:linear-gradient(120deg,#edf8f0,#f7f3e8)}
+#game-panel .phone-settings-heading strong{color:#24483d;font-size:12px}
+#game-panel .phone-settings-heading small{color:#71867b;font-size:8px}
+#game-panel .phone-settings-battery,#game-panel .phone-settings-details,#game-panel .phone-settings-charge{display:grid;gap:8px;padding:12px;border:1px solid #dce5dd;border-radius:12px;background:#fff}
+#game-panel .phone-settings-row{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#60766a;font-size:9px}
+#game-panel .phone-settings-row strong{color:#25483c;font-size:12px}
+#game-panel .phone-settings-row small{max-width:65%;color:#60766a;font-size:8px;text-align:right}
+#game-panel .phone-settings-track{height:10px;overflow:hidden;border-radius:99px;background:#e6eee8}
+#game-panel .phone-settings-track span{display:block;height:100%;border-radius:inherit;background:linear-gradient(90deg,#efc36e,#65c89b);transition:width .25s ease}
+#game-panel .phone-settings-charge{background:linear-gradient(145deg,#f1f8ed,#eaf5f1)}
+#game-panel .phone-settings-charge>strong{color:#25483c;font-size:11px}
+#game-panel .phone-settings-charge>small{color:#688174;font-size:8px;line-height:1.5}
+#game-panel .phone-settings-charge .phone-system-action{width:100%;min-height:38px;font-size:10px}
+#game-panel .phone-settings-charge .phone-system-action:disabled{opacity:.45;cursor:not-allowed}
