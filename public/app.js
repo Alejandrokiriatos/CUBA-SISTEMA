@@ -252,6 +252,42 @@ const phoneScreenHome = $("#screen-phone");
 const phoneScreenArea = $(".screen-area");
 const phoneAppInfoHost = $("#phone-app-info");
 
+const PHONE_NATIVE_APP_DESIGNS = {
+  maps: { title: "Mapas", caption: "PROVINCIAS · RUTAS · DESTINOS", icon: "🗺️", theme: "maps", chip: "GPS" },
+  transport: { title: "Transporte", caption: "RUTAS Y MOVILIDAD", icon: "🚌", theme: "transport", chip: "RUTAS" },
+  jobs: { title: "Empleo", caption: "TRABAJO Y TURNOS", icon: "💼", theme: "jobs", chip: "BOLSA" },
+  messages: { title: "TropiChat", caption: "MENSAJERÍA PRIVADA", icon: "💬", theme: "tropichat", chip: "CHAT" },
+  mibarrio: { title: "MiBarrio", caption: "RED SOCIAL DE TU LOCALIDAD", icon: "🏡", theme: "mibarrio", chip: "SOCIAL" },
+  market: { title: "Mercado", caption: "TIENDAS Y COMPRAS", icon: "🛒", theme: "market", chip: "CUP" },
+  business: { title: "Empresa", caption: "NEGOCIOS Y GESTIÓN", icon: "🏪", theme: "business", chip: "PYME" },
+  bank: { title: "Banco", caption: "BILLETERA Y OPERACIONES", icon: "🏦", theme: "bank", chip: "CUP" },
+  profile: { title: "Mi perfil", caption: "IDENTIDAD DEL CIUDADANO", icon: "👤", theme: "profile", chip: "ID" },
+  services: { title: "Servicios", caption: "ELECTRICIDAD · AGUA · RED", icon: "⚡", theme: "services", chip: "RED" },
+  housing: { title: "Vivienda", caption: "HOGAR Y DOMICILIO", icon: "🏠", theme: "housing", chip: "HOGAR" },
+  notifications: { title: "Avisos", caption: "CENTRO DE NOTIFICACIONES", icon: "🔔", theme: "notifications", chip: "AVISOS" },
+  browser: { title: "Navegador", caption: "PORTAL INFORMATIVO", icon: "🌐", theme: "browser", chip: "WEB" },
+  calls: { title: "Teléfono", caption: "LLAMADAS Y CONTACTOS", icon: "📞", theme: "calls", chip: "VOZ" },
+  sms: { title: "SMS", caption: "MENSAJES DE TEXTO", icon: "✉️", theme: "sms", chip: "SMS" },
+  store: { title: "Drak Apps", caption: "TIENDA DE APLICACIONES", icon: "▦", theme: "store", chip: "APP" },
+  contacts: { title: "Agenda", caption: "CONTACTOS GUARDADOS", icon: "👥", theme: "contacts", chip: "AGENDA" },
+  settings: { title: "Ajustes", caption: "DISPOSITIVO Y SISTEMA", icon: "⚙️", theme: "settings", chip: "CD OS" }
+};
+
+function renderPhoneNativeAppbar(appId) {
+  const design = PHONE_NATIVE_APP_DESIGNS[appId];
+  const bar = $("#phone-native-appbar");
+  if (!bar) return;
+  if (!design) {
+    bar.classList.add("hidden");
+    return;
+  }
+  bar.className = "phone-native-appbar app-theme-" + design.theme;
+  $("#phone-native-app-icon").textContent = design.icon;
+  $("#phone-native-app-name").textContent = design.title;
+  $("#phone-native-app-caption").textContent = design.caption;
+  $("#phone-native-app-chip").textContent = design.chip;
+}
+
 function restorePhoneSection() {
   if (!activePhoneSection) return;
   phoneScreenArea.append(activePhoneSection);
@@ -269,6 +305,9 @@ function openPhoneSection(name) {
   });
   activePhoneApp = config.app;
   activePhoneSection = target;
+  renderPhoneNativeAppbar(config.app);
+  target.dataset.phoneAppScreen = name;
+  target.classList.add("phone-native-screen");
   phoneAppInfoHost.replaceChildren();
   phoneAppInfoHost.className = "app-view-info phone-system-screen-host";
   phoneAppInfoHost.append(target);
@@ -6187,6 +6226,7 @@ function renderPhoneApp(name) {
   detailCards.forEach((card) => $(".phone-details").append(card));
   const app = phoneApps[name];
   if (!app) return;
+  renderPhoneNativeAppbar(name);
   $("#phone-app-symbol").textContent = app.symbol;
   $("#phone-app-title").textContent = app.title;
   $("#phone-app-description").textContent = app.description;
