@@ -320,7 +320,13 @@ function openPhoneSection(name) {
   phoneUnlocked = true;
   renderPhone();
   if (name === "transport") loadFleetPanel();
-  if (name === "services") { loadTelecom(); loadPowerGrid(); loadPublicEnterprises(); }
+  if (name === "services") {
+    loadServices();
+    loadUtilityWaterSummary();
+    loadTelecom();
+    loadPowerGrid();
+    loadPublicEnterprises();
+  }
   if (name === "housing") loadHousing();
   if (name === "chat") loadContacts();
   if (name === "notifications") loadNotifications();
@@ -432,9 +438,17 @@ async function loadServices() {
     $("#home-electricity-note").textContent = electricity
       ? "Suministro activo en esta localidad"
       : (services.outageReason || "Interrupción del suministro");
+    $("#services-electric-summary").textContent = electricity ? "Con corriente" : "Sin corriente";
+    $("#services-electric-note").textContent = services.circuitCode || services.outageReason || "Circuito local";
     $("#home-network").textContent = !mobileNetworkAvailable
       ? "Sin señal"
       : currentNetworkQuality?.status || "Disponible";
+    $("#services-internet-summary").textContent = !mobileNetworkAvailable
+      ? "Sin cobertura" : (currentNetworkQuality?.status || "Disponible");
+    $("#services-internet-note").textContent = currentNetworkQuality?.downloadMbps !== null
+      && currentNetworkQuality?.downloadMbps !== undefined
+      ? Number(currentNetworkQuality.downloadMbps).toFixed(1) + " Mbps · " + currentNetworkQuality.latencyMs + " ms"
+      : "Medición provincial pendiente";
     $("#home-network-note").textContent = !mobileNetworkAvailable
       ? (services.outageReason || "Sin conexión móvil en esta localidad")
       : currentNetworkQuality?.downloadMbps !== null && currentNetworkQuality?.downloadMbps !== undefined
@@ -447,10 +461,41 @@ async function loadServices() {
     currentNetworkQuality = null;
     $("#home-electricity").textContent = "Sin datos";
     $("#home-network").textContent = "Sin datos";
+    $("#services-electric-summary").textContent = "Sin datos";
+    $("#services-internet-summary").textContent = "Sin datos";
+    $("#services-electric-note").textContent = error.message;
+    $("#services-internet-note").textContent = "No se pudo consultar la red.";
     $("#home-electricity-note").textContent = error.message;
     $("#home-network-note").textContent = "No se pudo consultar la cobertura.";
     updatePhoneSignal();
     return null;
+  }
+}
+
+async function loadUtilityWaterSummary() {
+  try {
+    const data = await api("/api/housing");
+    const home = data.residence || {};
+    const water = data.services?.water || {};
+    const meter = water.householdMeter || {};
+    const labels = {
+      stable: "Servicio estable",
+      low_pressure: "Baja presión",
+      restricted: "Suministro limitado",
+      outage: "Sin agua",
+      unconfigured: "Sin red configurada"
+    };
+    $("#services-water-summary").textContent = !home.waterConnected
+      ? "Sin acometida"
+      : water.status === "unconfigured" ? "No configurado"
+        : water.available ? (labels[water.status] || "Disponible") : "Sin suministro";
+    $("#services-water-note").textContent = water.status === "unconfigured"
+      ? "Acueducto pendiente de configuración"
+      : "Presión " + Number(water.pressurePercent || 0) + "% · Consumo "
+        + Number(meter.periodConsumptionM3 || 0).toFixed(3) + " m³";
+  } catch (error) {
+    $("#services-water-summary").textContent = "Sin datos";
+    $("#services-water-note").textContent = error.message || "No se pudo consultar el acueducto.";
   }
 }
 
