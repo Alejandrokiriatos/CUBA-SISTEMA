@@ -122,9 +122,12 @@ app.get("/api/ready", async (_request, reply) => {
   }
 });
 
-app.post<{ Body: { email?: string; password?: string } }>("/api/auth/register", async (request, reply) => {
+app.post<{ Body: { email?: string; password?: string; displayName?: string } }>("/api/auth/register", async (request, reply) => {
   const email = String(request.body?.email ?? "").trim().toLowerCase();
   const password = String(request.body?.password ?? "");
+  const displayName = String(request.body?.displayName ?? "Nuevo ciudadano").trim() || "Nuevo ciudadano";
+  if (displayName.length < 3 || displayName.length > 24 || /[\\u0000-\\u001f\\u007f]/.test(displayName))
+    return reply.code(400).send({ error: "El nombre debe tener entre 3 y 24 caracteres." });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254)
     return reply.code(400).send({ error: "Introduce un correo válido." });
   if (password.length < 10 || password.length > 128)
@@ -140,7 +143,7 @@ app.post<{ Body: { email?: string; password?: string } }>("/api/auth/register", 
     db.prepare("INSERT INTO accounts (id, email, password_hash, created_at) VALUES (?, ?, ?, ?)")
       .run(accountId, email, passwordHash, timestamp);
     db.prepare("INSERT INTO characters (id, account_id, display_name, province_id, locality_id, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(characterId, accountId, "Nuevo ciudadano", "la-habana", "centro-habana", timestamp);
+      .run(characterId, accountId, displayName, "la-habana", "centro-habana", timestamp);
     db.prepare("INSERT INTO player_phones (character_id, model_id, battery_percent, last_battery_update, is_powered_on) VALUES (?, ?, 100, ?, 1)")
       .run(characterId, "basico-01", timestamp);
     db.prepare(`INSERT INTO housing_residences
