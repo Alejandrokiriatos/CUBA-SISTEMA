@@ -59,17 +59,16 @@ const PROVINCE_TELECOM_PAGE_NAMES: Record<string, string[]> = {
  */
 export function parseProvinceTelecomPage(html: string): ProvinceTelecomObservation[] {
   const plain = html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\\s\\S]*?<\\/script>/gi, " ")
+    .replace(/<style[\\s\\S]*?<\\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;|&#160;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
-    .replace(/\s+/g, " ")
+    .replace(/\\s+/g, " ")
     .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    // The source separates columns with middle dots; normalize them to spaces.
+    .replace(/\\p{Diacritic}/gu, "")
     .replace(/[·•]/g, " ");
   const lower = plain.toLowerCase();
   const sectionStart = lower.indexOf("province ranking");
@@ -77,18 +76,18 @@ export function parseProvinceTelecomPage(html: string): ProvinceTelecomObservati
   const sectionEnd = lower.indexOf("what do these speeds represent", sectionStart);
   const section = plain.slice(sectionStart, sectionEnd >= 0 ? sectionEnd : undefined);
 
-  const observations: ProvinceTelecomObservation[] = [];
+  const matches: { observation: ProvinceTelecomObservation; index: number }[] = [];
   for (const [provinceId, aliases] of Object.entries(PROVINCE_TELECOM_PAGE_NAMES)) {
     let found: RegExpMatchArray | null = null;
     for (const alias of aliases) {
       // Current aliases contain words only; whitespace is the only metacharacter.
-      const escaped = alias.replace(/\s+/g, "\\s+");
+      const escaped = alias.replace(/\\s+/g, "\\\\s+");
       const expression = new RegExp(
-        "(?:#\\s*\\d+\\s*)?" + escaped
-        + "\\s+([0-9]+(?:[.,][0-9]+)?)\\s*Mbps"
-        + "\\s+Upload\\s+([0-9]+(?:[.,][0-9]+)?)"
-        + "\\s+([0-9]+)\\s*ms"
-        + "\\s+([0-9]+)\\s*tests",
+        "(?:#\\\\s*\\\\d+\\\\s*)?" + escaped
+        + "\\\\s+([0-9]+(?:[.,][0-9]+)?)\\\\s*Mbps"
+        + "\\\\s+Upload\\\\s+([0-9]+(?:[.,][0-9]+)?)"
+        + "\\\\s+([0-9]+)\\\\s*ms"
+        + "\\\\s+([0-9]+)\\\\s*tests",
         "i"
       );
       found = section.match(expression);
@@ -103,9 +102,14 @@ export function parseProvinceTelecomPage(html: string): ProvinceTelecomObservati
       || !Number.isFinite(uploadMbps) || uploadMbps < 0 || uploadMbps > 1000
       || !Number.isSafeInteger(latencyMs) || latencyMs < 0 || latencyMs > 100_000
       || !Number.isSafeInteger(sampleCount) || sampleCount < 1 || sampleCount > 1_000_000) continue;
-    observations.push({ provinceId, downloadMbps, uploadMbps, latencyMs, sampleCount });
+    matches.push({
+      observation: { provinceId, downloadMbps, uploadMbps, latencyMs, sampleCount },
+      index: found.index ?? 0
+    });
   }
-  return observations;
+  // Preserve the order published by the source ranking instead of catalog order.
+  matches.sort((left, right) => left.index - right.index);
+  return matches.map((entry) => entry.observation);
 }
 
 export const TELECOM_OBSERVATION_SOURCE = {
