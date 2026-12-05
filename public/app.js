@@ -5211,6 +5211,14 @@ const PHONE_APP_CAPABILITIES = {
   maps: "Mapas", browser: "Navegador", store: "Drak Apps", settings: "Ajustes"
 };
 
+// Las aplicaciones principales del mundo forman parte del teléfono inicial.
+// No deben quedar bloqueadas por el catálogo de instalaciones opcionales.
+const CORE_PHONE_APPS = new Set([
+  "calls", "sms", "store", "maps", "browser", "mibarrio", "contacts",
+  "messages", "bank", "jobs", "market", "business", "transport",
+  "housing", "services", "profile", "notifications", "settings"
+]);
+
 function renderPhone() {
   if (!phoneState) return;
   const powered = phoneState.poweredOn;
@@ -5236,11 +5244,12 @@ function renderPhone() {
   }
 
   $$( "[data-phone-app]").forEach((button) => {
-    const feature = PHONE_APP_CAPABILITIES[button.dataset.phoneApp];
-    // Core world modules are built-in phone apps; optional catalog apps still
-    // respect the device model's compatibility and installation state.
-    const compatible = !feature || Boolean((phoneState.availableApps || []).includes(feature));
-    const installed = !feature || Boolean(phoneState.apps.includes(feature));
+    const appId = button.dataset.phoneApp;
+    const feature = PHONE_APP_CAPABILITIES[appId];
+    const core = CORE_PHONE_APPS.has(appId);
+    // Las apps centrales siempre abren sus pantallas, incluso en teléfonos básicos.
+    const compatible = core || !feature || Boolean((phoneState.availableApps || []).includes(feature));
+    const installed = core || !feature || Boolean((phoneState.apps || []).includes(feature));
     button.disabled = !installed;
     button.classList.toggle("is-locked", !installed);
     button.title = installed ? "" : compatible
