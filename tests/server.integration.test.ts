@@ -125,7 +125,10 @@ test("two accounts share server-managed presence, travel and phone charging rule
     (company: { id: string }) => company.id === "transporte-provincial"
   );
   assert.equal(initialTransportCompany.resources.fuelReservePercent, 100);
-  assert.equal(initialTransportCompany.resources.staffingCoveragePercent, 100);
+  // NPC guards cover part of the roster; the configured 100% is only the ceiling.
+  assert.equal(initialTransportCompany.resources.staffingCeilingPercent, 100);
+  assert.ok(initialTransportCompany.resources.staffingCoveragePercent >= 33);
+  assert.ok(initialTransportCompany.resources.staffingCoveragePercent <= 100);
 
   const deniedEnterpriseResources = await app.inject({
     method: "POST",
@@ -1512,6 +1515,25 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(aliceEmployed.json().employment.jobId, "operario-electrico");
   assert.equal(aliceEmployed.json().applications[0].status, "approved");
 
+  // State-company payroll is paid from the local treasury, which starts empty.
+  // Fund the electrical company explicitly so closing the shift can pay the wage.
+  const fundElectricCompany = await app.inject({
+    method: "POST",
+    url: "/api/admin/public-enterprises/finance-entry",
+    headers: { "x-world-admin-token": "test-world-admin-secret" },
+    payload: {
+      companyId: "empresa-electrica",
+      provinceId: "la-habana",
+      localityId: "centro-habana",
+      movementType: "income",
+      category: "budget_allocation",
+      amountCents: 50_000,
+      description: "Asignación presupuestaria de prueba para nómina.",
+      idempotencyKey: "test-electric-budget-0001"
+    }
+  });
+  assert.equal(fundElectricCompany.statusCode, 200, fundElectricCompany.body);
+
   const repairOutage = await app.inject({
     method: "POST",
     url: "/api/admin/locality-services",
@@ -1704,7 +1726,9 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const powerRestoredCompany = restorePower.json().publicEnterpriseOperations.find(
     (company: { companyId: string }) => company.companyId === "empresa-electrica"
   );
-  assert.equal(powerRestoredCompany.operatingPercent, initialElectricCompany.operation.operatingPercent);
+  // Preventive maintenance may raise equipment condition above its initial value.
+  assert.ok(powerRestoredCompany.operatingPercent >= initialElectricCompany.operation.operatingPercent);
+  assert.ok(powerRestoredCompany.operatingPercent > powerAffectedElectricCompany.operatingPercent);
 
   const trip = await request("POST", "/api/travel", alice.cookie, {
     provinceId: "la-habana",
@@ -1780,7 +1804,9 @@ test("two accounts share server-managed presence, travel and phone charging rule
   const housingAfterMove = await request("GET", "/api/housing", alice.cookie);
   assert.equal(housingAfterMove.json().residence.localityId, "vedado");
   assert.equal(housingAfterMove.json().homeIsCurrentLocation, true);
-  assert.equal(housingAfterMove.json().history.length, 1);
+  // The earlier same-locality address update also records history.
+  assert.equal(housingAfterMove.json().history.length, 2);
+  assert.equal(housingAfterMove.json().history[0].toLocalityId, "vedado");
 
   const aliceReadsAfterArrival = await request("GET", "/api/messages/" + bob.session.character.id, alice.cookie);
   assert.equal(aliceReadsAfterArrival.statusCode, 200, aliceReadsAfterArrival.body);
@@ -1892,7 +1918,10 @@ test("two accounts share server-managed presence, travel and phone charging rule
   });
   assert.equal(authorizedPowerGridState.statusCode, 200, authorizedPowerGridState.body);
   assert.equal(authorizedPowerGridState.json().circuits[0].circuitCode, "MTZ-01");
-  assert.equal(authorizedPowerGridState.json().circuits[0].publicEnterprises.length, 4);
+  assert.equal(
+    authorizedPowerGridState.json().circuits[0].publicEnterprises.length,
+    initialPublicOperations.json().companies.length
+  );
   assert.ok(authorizedPowerGridState.json().circuits[0].publicEnterprises.some(
     (company: { id: string }) => company.id === "transporte-provincial"
   ));
