@@ -264,7 +264,7 @@ function openPhoneSection(name) {
   const target = $("#screen-" + name);
   if (!config || !target) return;
   restorePhoneSection();
-  $( ".game-screen").forEach((screen) => {
+  $$( ".game-screen").forEach((screen) => {
     if (screen.id !== "screen-phone" && screen.id !== "screen-" + name) screen.classList.add("hidden");
   });
   activePhoneApp = config.app;
@@ -296,7 +296,7 @@ function setScreen(name) {
   if (!available.includes(name)) return;
   if (name === "home" || name === "phone") {
     restorePhoneSection();
-    $( ".game-screen").forEach((screen) => {
+    $$( ".game-screen").forEach((screen) => {
       if (screen.id !== "screen-phone") screen.classList.add("hidden");
     });
     activePhoneApp = null;
@@ -304,7 +304,7 @@ function setScreen(name) {
     renderPhone();
     return;
   }
-  $( ".game-screen").forEach((screen) => {
+  $$( ".game-screen").forEach((screen) => {
     if (screen.id !== "screen-phone" && screen.id !== "screen-" + name) screen.classList.add("hidden");
   });
   openPhoneSection(name);
@@ -339,7 +339,7 @@ async function enterGame(session) {
 
 function setAuthMode(mode) {
   authMode = mode;
-  $$(".tab").forEach((button) => {
+  $$$( ".tab").forEach((button) => {
     const active = button.dataset.mode === mode;
     button.classList.toggle("active", active);
     button.setAttribute("aria-selected", String(active));
@@ -351,7 +351,7 @@ function setAuthMode(mode) {
   authFeedback.textContent = "";
 }
 
-$$(".tab").forEach((button) => button.addEventListener("click", () => setAuthMode(button.dataset.mode)));
+$$$( ".tab").forEach((button) => button.addEventListener("click", () => setAuthMode(button.dataset.mode)));
 
 authForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -372,13 +372,13 @@ authForm.addEventListener("submit", async (event) => {
 
 $("#refresh-fleet")?.addEventListener("click", loadFleetPanel);
 
-$$(".nav-button[data-screen]").forEach((button) => {
+$$$( ".nav-button[data-screen]").forEach((button) => {
   button.addEventListener("click", () => {
     if (!button.disabled) setScreen(button.dataset.screen);
   });
 });
 
-$$("[data-open-screen]").forEach((button) => {
+$$$( "[data-open-screen]").forEach((button) => {
   button.addEventListener("click", () => setScreen(button.dataset.openScreen));
 });
 
@@ -5134,7 +5134,7 @@ function renderPhone() {
     signal.title = phoneState.network.status || "Red móvil";
   }
 
-  $$("[data-phone-app]").forEach((button) => {
+  $$$( "[data-phone-app]").forEach((button) => {
     const feature = PHONE_APP_CAPABILITIES[button.dataset.phoneApp];
     // Core world modules are built-in phone apps; optional catalog apps still
     // respect the device model's compatibility and installation state.
@@ -6244,7 +6244,7 @@ const PHONE_APP_SCREENS = {
   profile: "profile", housing: "housing", services: "services",
   notifications: "notifications", browser: "more"
 };
-$("[data-phone-app]").forEach((button) => {
+$$( "[data-phone-app]").forEach((button) => {
   button.addEventListener("click", () => {
     const appId = button.dataset.phoneApp;
     const target = PHONE_APP_SCREENS[appId];
@@ -6380,7 +6380,7 @@ $("#logout").addEventListener("click", async () => {
     phoneUnlocked = false;
     activePhoneApp = null;
     restorePhoneSection();
-    $(".game-screen").forEach((screen) => {
+    $$( ".game-screen").forEach((screen) => {
       if (screen.id !== "screen-phone") screen.classList.add("hidden");
     });
     $("#phone-off-screen")?.classList.add("hidden");
