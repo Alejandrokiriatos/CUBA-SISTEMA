@@ -677,3 +677,22 @@ body{min-height:100vh;padding:18px 10px;background:
 #screen-phone .phone-system-screen-host #screen-services .power-admin-shell{margin-top:12px;border:1px solid #d7e1e8;border-radius:12px;background:#f8fafc}
 #screen-phone .phone-system-screen-host #screen-services .power-admin-shell summary{padding:10px;font-size:9px;font-weight:900;color:#526a7d}
 #screen-phone .phone-system-screen-host #screen-services .power-admin-intro{padding:0 10px;font-size:8px;color:#758797}
+
+/* Phone-family hardware skins remain tied to the model purchased by the player. */
+#screen-phone .device-frame[data-phone-design="classic"]{border:8px solid #1c1c1e;border-radius:20px;background:linear-gradient(140deg,#343438,#171719 45%,#29292d)}
+#screen-phone .device-frame[data-phone-design="classic"] .device-screen{border-radius:10px}
+#screen-phone .device-frame[data-phone-design="classic"] .device-camera{width:44px;height:5px;top:12px;border-radius:8px}
+#screen-phone .device-frame[data-phone-design="drop"]{border:7px solid #62788e;border-radius:35px;background:linear-gradient(145deg,#b5c7d6,#203d5b 55%,#101c2d);box-shadow:0 22px 55px #000b,inset 0 0 0 2px #ffffff24}
+#screen-phone .device-frame[data-phone-design="drop"] .device-screen{border-radius:27px}
+#screen-phone .device-frame[data-phone-design="drop"] .device-camera{top:0;width:24px;height:13px;border-radius:0 0 12px 12px;background:#111c2b}
+#screen-phone .device-frame[data-phone-design="drop"] .device-nav-area{height:22px;flex-basis:22px;border-radius:0 0 18px 18px;background:transparent}
+#screen-phone .device-frame[data-phone-design="drop"] .device-cap-btn{display:none}
+#screen-phone .device-frame[data-phone-design="drop"] .device-home-btn{width:58px;height:4px;border:0;border-radius:99px;background:#394d61;box-shadow:none}
+#screen-phone .device-frame[data-phone-design="island"]{border:7px solid #7e8797;border-radius:45px;background:linear-gradient(145deg,#c0c7d2,#252e3f 50%,#090e17);box-shadow:0 24px 60px #000c,inset 0 0 0 2px #ffffff28}
+#screen-phone .device-frame[data-phone-design="island"] .device-screen{border-radius:34px}
+#screen-phone .device-frame[data-phone-design="island"] .device-camera{top:10px;width:78px;height:20px;border-radius:18px;background:#07090d;box-shadow:inset 0 0 0 1px #ffffff18}
+#screen-phone .device-frame[data-phone-design="island"] .device-nav-area{height:22px;flex-basis:22px;border-radius:0 0 25px 25px;background:transparent}
+#screen-phone .device-frame[data-phone-design="island"] .device-cap-btn{display:none}
+#screen-phone .device-frame[data-phone-design="island"] .device-home-btn{width:78px;height:4px;border:0;border-radius:99px;background:#263345;box-shadow:none}
+#screen-phone .phone-first-setup .setup-display-name.hidden{display:none!important}
+#screen-phone .phone-first-setup .setup-display-name{padding-top:1px}
