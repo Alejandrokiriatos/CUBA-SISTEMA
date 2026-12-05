@@ -427,8 +427,21 @@ $$( ".nav-button[data-screen]").forEach((button) => {
   });
 });
 
-$$( "[data-open-screen]").forEach((button) => {
+$( "[data-open-screen]").forEach((button) => {
   button.addEventListener("click", () => setScreen(button.dataset.openScreen));
+});
+
+$( "[data-service-focus]").forEach((button) => {
+  button.addEventListener("click", () => {
+    const focus = button.dataset.serviceFocus;
+    if (focus === "water") {
+      setScreen("housing");
+      requestAnimationFrame(() => $("#housing-services-grid")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+      return;
+    }
+    const target = focus === "electricity" ? $("#phone-utility-electricity") : $("#phone-utility-internet");
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
 });
 
 async function loadServices() {
