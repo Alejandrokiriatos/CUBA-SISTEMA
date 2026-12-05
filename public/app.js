@@ -6360,13 +6360,20 @@ $("#logout").addEventListener("click", async () => {
     await api("/api/auth/logout", { method: "POST" });
     gamePanel.classList.remove("hidden");
     landing.classList.add("hidden");
-    $("#phone-first-setup")?.classList.remove("hidden");
-    authForm.reset();
-    setAuthMode("login");
-    setScreen("home");
     phoneState = null;
     phoneUnlocked = false;
     activePhoneApp = null;
+    restorePhoneSection();
+    $(".game-screen").forEach((screen) => {
+      if (screen.id !== "screen-phone") screen.classList.add("hidden");
+    });
+    $("#phone-off-screen")?.classList.add("hidden");
+    $("#phone-lock-screen")?.classList.add("hidden");
+    $("#phone-home-screen")?.classList.add("hidden");
+    $("#phone-app-screen")?.classList.add("hidden");
+    $("#phone-first-setup")?.classList.remove("hidden");
+    authForm.reset();
+    setAuthMode("login");
   } catch (error) {
     $("#profile-feedback").textContent = error.message;
   } finally {
