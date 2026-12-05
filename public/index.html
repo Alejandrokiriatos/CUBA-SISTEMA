@@ -988,11 +988,11 @@ n>
             <span class="stage-tag">REDES PÚBLICAS</span>
           </div>
           <section class="phone-service-overview" aria-label="Resumen de servicios de la localidad">
-            <article class="phone-service-tile electricity"><span class="phone-service-symbol">⚡</span><div><small>ELECTRICIDAD</small><strong id="services-electric-summary">Consultando...</strong><span id="services-electric-note">Circuito local</span></div></article>
-            <article class="phone-service-tile water"><span class="phone-service-symbol">💧</span><div><small>ACUEDUCTO</small><strong id="services-water-summary">Consultando...</strong><span id="services-water-note">Presión de la red</span></div></article>
-            <article class="phone-service-tile internet"><span class="phone-service-symbol">📶</span><div><small>INTERNET MÓVIL</small><strong id="services-internet-summary">Consultando...</strong><span id="services-internet-note">Calidad de conexión</span></div></article>
+            <button type="button" class="phone-service-tile electricity" data-service-focus="electricity"><span class="phone-service-symbol">⚡</span><div><small>ELECTRICIDAD</small><strong id="services-electric-summary">Consultando...</strong><span id="services-electric-note">Circuito local</span></div></button>
+            <button type="button" class="phone-service-tile water" data-service-focus="water"><span class="phone-service-symbol">💧</span><div><small>ACUEDUCTO</small><strong id="services-water-summary">Consultando...</strong><span id="services-water-note">Presión de la red</span></div></button>
+            <button type="button" class="phone-service-tile internet" data-service-focus="internet"><span class="phone-service-symbol">📶</span><div><small>INTERNET MÓVIL</small><strong id="services-internet-summary">Consultando...</strong><span id="services-internet-note">Calidad de conexión</span></div></button>
           </section>
-          <section class="power-grid-panel" aria-label="Estado de la red eléctrica">
+          <section class="power-grid-panel" id="phone-utility-electricity" aria-label="Estado de la red eléctrica">
             <div class="power-grid-heading">
               <div><p class="eyebrow">RED ELÉCTRICA</p><h3>Estado del circuito local</h3><p class="muted" id="power-grid-location">Consultando circuito...</p></div>
               <button class="chat-refresh" id="refresh-power-grid" type="button" aria-label="Actualizar red eléctrica">↻</button>
@@ -1268,7 +1268,7 @@ n>
               <div><p class="eyebrow">TU LOCALIDAD</p><h3 id="telecom-current-location">Consultando ubicación...</h3></div>
               <button class="chat-refresh" id="refresh-telecom" type="button" aria-label="Actualizar servicios">↻</button>
             </div>
-            <div class="telecom-current-grid">
+            <div class="telecom-current-grid" id="phone-utility-internet">
               <article class="telecom-metric-card"><span>⚡ Electricidad</span><strong id="telecom-electricity-state">Consultando...</strong><small id="telecom-electricity-note">Estado del suministro local</small></article>
               <article class="telecom-metric-card"><span>📡 Calidad de Internet</span><strong id="telecom-network-state">Consultando...</strong><small id="telecom-network-note">Calibración provincial</small></article>
               <article class="telecom-metric-card"><span>⬇ Descarga observada</span><strong id="telecom-download">—</strong><small>Mbps · muestra agregada</small></article>
@@ -1325,7 +1325,7 @@ n>
               <article><span>Contador eléctrico</span><strong id="housing-meter">—</strong></article>
               <article><span>Barrio</span><strong id="housing-neighborhood">—</strong></article>
             </div>
-            <div class="housing-services-grid">
+            <div class="housing-services-grid" id="housing-services-grid">
               <article class="housing-service-card"><span>⚡ Electricidad</span><strong id="housing-electricity">Consultando...</strong><small id="housing-electricity-note">Estado de tu suministro</small></article>
               <article class="housing-service-card"><span>📡 Internet móvil</span><strong id="housing-network">Consultando...</strong><small id="housing-network-note">Conectividad en el domicilio</small></article>
               <article class="housing-service-card"><span>🔌 Cargador doméstico</span><strong id="housing-charger">Consultando...</strong><small id="housing-charger-note">Disponibilidad del cargador</small></article>
