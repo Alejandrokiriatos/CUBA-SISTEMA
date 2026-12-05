@@ -1453,7 +1453,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--mint)!important;box-s
 #game-panel .device-home,#game-panel .device-lock,#game-panel .device-app-view{height:100%;min-height:100%;overflow-y:auto;overscroll-behavior:contain}
 #game-panel .device-home{padding:18px 14px 14px}
 #game-panel .device-app-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 7px}
-#game-panel .device-app{min-width:0;padding:8px 3px;display:flex;align-items:center;gap:4px;text-align:center}
+#game-panel .device-app{min-width:0;padding:8px 3px;display:grid;grid-template-columns:1fr;justify-items:center;align-content:start;gap:4px;text-align:center}
 #game-panel .device-app strong{font-size:10px;line-height:1.15}
 #game-panel .device-app small{font-size:8px;line-height:1.15}
 #game-panel .app-icon{width:42px;height:42px;border-radius:13px;display:grid;place-items:center;font-size:23px}
