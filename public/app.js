@@ -329,6 +329,7 @@ function initials(value) {
 async function enterGame(session) {
   landing.classList.add("hidden");
   gamePanel.classList.remove("hidden");
+  $("#phone-first-setup")?.classList.add("hidden");
   const requestedScreen = new URLSearchParams(window.location.search).get("screen");
   setScreen(requestedScreen && requestedScreen !== "home" && requestedScreen !== "phone" ? requestedScreen : "phone");
   updateCitizen(session);
@@ -6357,8 +6358,9 @@ $("#logout").addEventListener("click", async () => {
   button.disabled = true;
   try {
     await api("/api/auth/logout", { method: "POST" });
-    gamePanel.classList.add("hidden");
-    landing.classList.remove("hidden");
+    gamePanel.classList.remove("hidden");
+    landing.classList.add("hidden");
+    $("#phone-first-setup")?.classList.remove("hidden");
     authForm.reset();
     setAuthMode("login");
     setScreen("home");
