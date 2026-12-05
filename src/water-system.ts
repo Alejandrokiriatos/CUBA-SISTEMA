@@ -74,7 +74,14 @@ export function advanceWaterNetwork(input: WaterNetworkInput): WaterNetworkState
     : 0;
   const waterPressurePercent = Math.round(Math.min(
     100,
-    productionCoveragePercent * 0.7 + (supplyCoveragePercent >= 90 ? storagePercent * 0.3 : 0)
+    Math.max(
+      productionCoveragePercent * 0.7 + (supplyCoveragePercent >= 90 ? storagePercent * 0.3 : 0),
+      // Entre ticks de liquidación (o justo después de un apagón) el intervalo es
+      // cero y la producción/cobertura leen 0 aunque el depósito conserve agua.
+      // La reserva actúa como piso de presión para que el apagón vacíe el tanque
+      // en lugar de fingir que el agua desapareció al instante.
+      storedVolumeM3 > 0 ? storagePercent * 0.3 : 0
+    )
   ));
   const waterAvailable = dailyProductionCapacityM3 > 0 || storedVolumeM3 > 0;
   const status = !waterAvailable ? "outage"
