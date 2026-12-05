@@ -489,3 +489,191 @@ body{min-height:100vh;padding:18px 10px;background:
 #screen-phone .device-home-btn{width:48px;height:34px;display:grid;place-items:center;border:2px solid #45454a;border-radius:8px;background:linear-gradient(#3a3a3d,#202023);box-shadow:0 2px 0 #09090a}
 #screen-phone .device-home-btn svg{width:19px;height:19px;fill:#a8a8ac}
 #screen-phone .device-cap-btn:active,#screen-phone .device-home-btn:active{filter:brightness(1.6);transform:translateY(1px)}
+
+/* Native CD OS applications: independent visual identities, compact controls and phone-sized layouts. */
+#screen-phone .device-app-view{background:linear-gradient(180deg,#eef3f7,#f8fafc);color:#193246}
+#screen-phone .device-app-view>.device-back{min-height:29px;padding:5px 10px;border:0;border-radius:9px;background:#e1e9ef;color:#39556b;font-size:10px;font-weight:800}
+#phone-native-appbar{display:flex;align-items:center;gap:10px;min-height:62px;margin:0 0 12px;padding:9px 10px;border:1px solid #d8e1e8;border-radius:15px;background:linear-gradient(120deg,#fff,#edf4f8);box-shadow:0 3px 10px #12324a0d;color:#18344a}
+.phone-native-app-icon{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;border:1px solid #ffffffaa;border-radius:13px;background:var(--phone-app-accent,#147bbd);color:#fff;font-size:21px;box-shadow:0 3px 8px #102d4325}
+.phone-native-app-copy{display:grid;gap:3px;min-width:0;flex:1}
+.phone-native-app-copy strong{font-size:13px;font-weight:950;color:#17364d}
+.phone-native-app-copy small{font-size:7px;letter-spacing:.09em;font-weight:900;color:#6a8294}
+.phone-native-app-chip{padding:5px 7px;border:1px solid color-mix(in srgb,var(--phone-app-accent,#147bbd) 26%,white);border-radius:99px;background:color-mix(in srgb,var(--phone-app-accent,#147bbd) 10%,white);color:var(--phone-app-accent,#147bbd);font-size:7px;font-weight:1000;letter-spacing:.08em}
+#phone-native-appbar.app-theme-tropichat{--phone-app-accent:#0c9c6a}
+#phone-native-appbar.app-theme-mibarrio{--phone-app-accent:#8a55c5}
+#phone-native-appbar.app-theme-bank{--phone-app-accent:#1765ad}
+#phone-native-appbar.app-theme-market{--phone-app-accent:#e68d21}
+#phone-native-appbar.app-theme-transport{--phone-app-accent:#138ac5}
+#phone-native-appbar.app-theme-jobs{--phone-app-accent:#298264}
+#phone-native-appbar.app-theme-services{--phone-app-accent:#d47d25}
+#phone-native-appbar.app-theme-maps{--phone-app-accent:#258bc3}
+#phone-native-appbar.app-theme-business{--phone-app-accent:#258d82}
+#phone-native-appbar.app-theme-housing{--phone-app-accent:#a66b45}
+#phone-native-appbar.app-theme-notifications{--phone-app-accent:#c27b20}
+#phone-native-appbar.app-theme-profile{--phone-app-accent:#5275b8}
+#phone-native-appbar.app-theme-browser{--phone-app-accent:#278fa2}
+#phone-native-appbar.app-theme-calls{--phone-app-accent:#1b9d69}
+#phone-native-appbar.app-theme-sms{--phone-app-accent:#278aca}
+#phone-native-appbar.app-theme-store{--phone-app-accent:#7b62c2}
+#phone-native-appbar.app-theme-settings{--phone-app-accent:#677888}
+#screen-phone .phone-system-screen-host>.game-screen>.screen-title{display:none!important}
+#screen-phone .phone-system-screen-host>.game-screen{font-size:11px}
+#screen-phone .phone-system-screen-host>.game-screen h3{font-size:14px}
+#screen-phone .phone-system-screen-host>.game-screen h4{font-size:11px}
+#screen-phone .phone-system-screen-host>.game-screen .eyebrow{font-size:7px;color:#688497}
+#screen-phone .phone-system-screen-host>.game-screen .muted{font-size:9px;color:#708393}
+#screen-phone .phone-system-screen-host>.game-screen .system-note{padding:9px;border-radius:11px;background:#e8f0f5;color:#607587;font-size:8px}
+#screen-phone .phone-system-screen-host>.game-screen .section-heading{align-items:center;margin:16px 0 9px}
+#screen-phone .phone-system-screen-host>.game-screen .section-heading h3{font-size:13px}
+#screen-phone .phone-system-screen-host>.game-screen .stage-tag{display:none!important}
+#screen-phone .phone-system-screen-host>.game-screen .detail-card,
+#screen-phone .phone-system-screen-host>.game-screen .panel,
+#screen-phone .phone-system-screen-host>.game-screen section{min-width:0}
+#screen-phone .phone-system-screen-host>.game-screen input,
+#screen-phone .phone-system-screen-host>.game-screen select,
+#screen-phone .phone-system-screen-host>.game-screen textarea{font-size:11px;border-radius:10px;background:#fff;color:#203d51;border-color:#d1dce5}
+#screen-phone .phone-system-screen-host>.game-screen label{font-size:9px;color:#587083}
+#screen-phone .phone-system-screen-host>.game-screen .primary-button{min-height:39px;padding:9px 11px;border-radius:10px;background:linear-gradient(135deg,#168de0,#1269b5);color:#fff;font-size:10px;box-shadow:0 3px 7px #155b8a20}
+#screen-phone .phone-system-screen-host>.game-screen .secondary-button{min-height:34px;padding:7px 10px;border-radius:9px;font-size:9px}
+
+/* TropiChat — private messenger */
+#screen-phone .phone-system-screen-host #screen-chat .chat-layout{display:flex!important;flex-direction:column;gap:9px}
+#screen-phone .phone-system-screen-host #screen-chat .chat-sidebar,
+#screen-phone .phone-system-screen-host #screen-chat .chat-room{width:100%;min-width:0;border:1px solid #d9e5e9;border-radius:14px;background:#fff;box-shadow:0 3px 9px #163a5010}
+#screen-phone .phone-system-screen-host #screen-chat .chat-sidebar{padding:10px}
+#screen-phone .phone-system-screen-host #screen-chat .chat-sidebar-heading{margin:0 0 7px}
+#screen-phone .phone-system-screen-host #screen-chat .chat-sidebar-heading h3{font-size:13px;color:#1b4d3e}
+#screen-phone .phone-system-screen-host #screen-chat .contact-search-label{margin:7px 0}
+#screen-phone .phone-system-screen-host #screen-chat .contact-list{display:grid;gap:5px;max-height:205px;overflow:auto}
+#screen-phone .phone-system-screen-host #screen-chat .contact-item{min-height:51px;padding:7px;border:1px solid #e0ece6;border-radius:10px;background:#f8fcfa}
+#screen-phone .phone-system-screen-host #screen-chat .contact-item strong{font-size:10px;color:#1d493a}
+#screen-phone .phone-system-screen-host #screen-chat .contact-item small{font-size:8px;color:#718b7f}
+#screen-phone .phone-system-screen-host #screen-chat .chat-room{min-height:245px;padding:9px}
+#screen-phone .phone-system-screen-host #screen-chat .conversation-head{gap:7px;padding:7px;border-radius:10px;background:#f0f8f4}
+#screen-phone .phone-system-screen-host #screen-chat .conversation-title strong{font-size:10px;color:#154a38}
+#screen-phone .phone-system-screen-host #screen-chat .conversation-title small{font-size:8px;color:#6b8a7c}
+#screen-phone .phone-system-screen-host #screen-chat .conversation-actions{gap:3px}
+#screen-phone .phone-system-screen-host #screen-chat .chat-action-button{padding:5px 6px;border-radius:7px;font-size:7px}
+#screen-phone .phone-system-screen-host #screen-chat .chat-messages{min-height:160px;max-height:255px;padding:8px;background-color:#edf5ef;background-image:radial-gradient(#b3c9ba 0.7px,transparent .8px);background-size:12px 12px}
+#screen-phone .phone-system-screen-host #screen-chat .chat-compose{position:sticky;bottom:0;gap:5px;padding:7px 0 0;background:#fff}
+#screen-phone .phone-system-screen-host #screen-chat .chat-compose textarea{min-height:38px;padding:8px}
+#screen-phone .phone-system-screen-host #screen-chat .chat-compose .primary-button{width:auto;min-width:65px}
+#screen-phone .phone-system-screen-host #screen-chat .chat-empty{padding:25px 8px}
+#screen-phone .phone-system-screen-host #screen-chat .chat-empty h3{color:#285e49}
+#screen-phone .phone-system-screen-host #screen-chat .chat-empty p{font-size:9px;color:#728b7d}
+
+/* MiBarrio — neighborhood social network */
+#phone-app-info.phone-social-content{display:grid;gap:9px}
+#phone-app-info .phone-social-banner{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #e5d9f2;border-radius:14px;background:linear-gradient(130deg,#f7f0ff,#fff)}
+#phone-app-info .phone-social-badge{width:40px;height:40px;display:grid;place-items:center;border-radius:13px;background:#8d60c7;color:#fff;font-size:21px}
+#phone-app-info .phone-social-banner strong{font-size:13px;color:#503775}
+#phone-app-info .phone-social-banner small{display:block;margin-top:3px;font-size:7px;letter-spacing:.1em;color:#8b7a9e}
+#phone-app-info .phone-social-privacy{padding:8px 10px;border:1px solid #eadff3;border-radius:10px;background:#fbf7ff;color:#74578e;font-size:8px;line-height:1.4}
+#phone-app-info .phone-social-section{display:grid;gap:6px;padding:10px;border:1px solid #e2d8ed;border-radius:13px;background:#fff}
+#phone-app-info .phone-social-section h4{margin:0;color:#503775}
+#phone-app-info .phone-social-card{display:flex;align-items:center;gap:8px;padding:8px;border:1px solid #ece5f3;border-radius:11px;background:#fbf9ff}
+#phone-app-info .phone-social-avatar{width:34px;height:34px;flex:0 0 34px;display:grid;place-items:center;border-radius:50%;background:#e6d7f8;font-size:18px}
+#phone-app-info .phone-social-copy{display:grid;gap:2px;min-width:0;flex:1}
+#phone-app-info .phone-social-copy strong{overflow:hidden;color:#49336b;font-size:10px;text-overflow:ellipsis;white-space:nowrap}
+#phone-app-info .phone-social-copy small{font-size:8px;color:#8d7ba0}
+#phone-app-info .phone-social-actions{display:flex;flex-wrap:wrap;gap:4px}
+#phone-app-info .phone-social-button{min-height:28px;padding:5px 7px;border:1px solid #d9c8ec;border-radius:8px;background:#f1e9fa;color:#5b3c80;font-size:8px;font-weight:900}
+#phone-app-info .phone-social-button.main,#phone-app-info .phone-social-button.accept{border-color:#7651a8;background:#7950ae;color:#fff}
+#phone-app-info .phone-social-empty,#phone-app-info .phone-social-muted{margin:0;padding:9px;border-radius:9px;background:#f8f5fc;color:#826f95;font-size:9px;line-height:1.45}
+#phone-app-info .phone-social-unread{padding:3px 6px;border-radius:99px;background:#e94d73;color:white;font-size:8px;font-weight:900}
+
+/* Bank — wallet, ATM and transaction history */
+#screen-phone .phone-system-screen-host #screen-inventory .economy-balance-grid{grid-template-columns:1fr 1fr;gap:7px}
+#screen-phone .phone-system-screen-host #screen-inventory .balance-card{min-width:0;padding:10px;border:1px solid #d3e1ed;border-radius:13px;background:linear-gradient(145deg,#f7fbff,#e8f2fb);box-shadow:0 3px 9px #24527b12}
+#screen-phone .phone-system-screen-host #screen-inventory .balance-card.account{grid-column:1/-1}
+#screen-phone .phone-system-screen-host #screen-inventory .balance-card .balance-label{font-size:8px;color:#617a91}
+#screen-phone .phone-system-screen-host #screen-inventory .balance-card strong{font-size:17px;color:#145b9c}
+#screen-phone .phone-system-screen-host #screen-inventory .balance-card small{font-size:7px;color:#8093a4}
+#screen-phone .phone-system-screen-host #screen-inventory .atm-panel,
+#screen-phone .phone-system-screen-host #screen-inventory .economy-panel,
+#screen-phone .phone-system-screen-host #screen-inventory .inventory-object-panel{margin:9px 0;padding:10px;border:1px solid #d9e3ec;border-radius:14px;background:#fff;box-shadow:0 3px 10px #254c6a0b}
+#screen-phone .phone-system-screen-host #screen-inventory .economy-layout{display:block}
+#screen-phone .phone-system-screen-host #screen-inventory .economy-panel-heading h3{font-size:12px;color:#1e527d}
+#screen-phone .phone-system-screen-host #screen-inventory .transaction-list{max-height:220px;overflow:auto}
+#screen-phone .phone-system-screen-host #screen-inventory .inventory-grid{grid-template-columns:1fr 1fr;gap:6px}
+#screen-phone .phone-system-screen-host #screen-inventory .inventory-item-card{padding:8px;border:1px solid #dce7f0;border-radius:10px;background:#f7fbff}
+#screen-phone .phone-system-screen-host #screen-inventory .atm-requirements,
+#screen-phone .phone-system-screen-host #screen-inventory .bank-requirements{font-size:8px;color:#74899b}
+
+/* Mercado — local shops and product shelves */
+#screen-phone .phone-system-screen-host #screen-market .market-location-panel{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding:10px;border:1px solid #f1dfbd;border-radius:14px;background:linear-gradient(130deg,#fff9ed,#fff)}
+#screen-phone .phone-system-screen-host #screen-market .market-location-panel>div{display:grid;gap:3px;min-width:0;flex:1}
+#screen-phone .phone-system-screen-host #screen-market .market-location-panel strong{font-size:11px;color:#704913}
+#screen-phone .phone-system-screen-host #screen-market .market-location-panel small{font-size:8px;color:#9a815f}
+#screen-phone .phone-system-screen-host #screen-market .market-location-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:11px;background:#f3a52f;color:#fff}
+#screen-phone .phone-system-screen-host #screen-market .market-toolbar{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:9px;border:1px solid #f0e2cc;border-radius:12px;background:#fffaf2}
+#screen-phone .phone-system-screen-host #screen-market .market-toolbar label:first-child{grid-column:1/-1}
+#screen-phone .phone-system-screen-host #screen-market .market-shop-list,
+#screen-phone .phone-system-screen-host #screen-market .business-market-list{display:grid;grid-template-columns:1fr;gap:8px}
+#screen-phone .phone-system-screen-host #screen-market .market-shop-card,
+#screen-phone .phone-system-screen-host #screen-market .market-product-card,
+#screen-phone .phone-system-screen-host #screen-market .business-store-card{padding:10px;border:1px solid #efdfc6;border-radius:13px;background:#fffdf8;box-shadow:0 3px 9px #8c57110b}
+#screen-phone .phone-system-screen-host #screen-market .market-product-card strong{font-size:10px;color:#67451b}
+#screen-phone .phone-system-screen-host #screen-market .market-buy-button{min-height:34px}
+#screen-phone .phone-system-screen-host #screen-market .market-purchase-history{padding:8px;border:1px solid #eee5d6;border-radius:12px;background:#fff}
+
+/* Transporte — route finder and vehicle cards */
+#screen-phone .phone-system-screen-host #screen-transport .fleet-hero{display:grid;grid-template-columns:44px 1fr;gap:8px;padding:10px;border:1px solid #cce4f2;border-radius:14px;background:linear-gradient(120deg,#e8f7ff,#fff)}
+#screen-phone .phone-system-screen-host #screen-transport .fleet-hero-art{width:42px;height:42px;display:grid;place-items:center;border-radius:12px;background:#148dcb;color:#fff;font-size:22px}
+#screen-phone .phone-system-screen-host #screen-transport .fleet-hero h3{margin:0;color:#175b7b;font-size:13px}
+#screen-phone .phone-system-screen-host #screen-transport .fleet-hero p:not(.eyebrow){font-size:8px;color:#668293}
+#screen-phone .phone-system-screen-host #screen-transport .fleet-live{grid-column:1/-1;font-size:7px}
+#screen-phone .phone-system-screen-host #screen-transport .fleet-grid{display:grid;grid-template-columns:1fr;gap:8px}
+#screen-phone .phone-system-screen-host #screen-transport .fleet-panel{padding:9px;border:1px solid #d5e7ef;border-radius:13px;background:#fff}
+#screen-phone .phone-system-screen-host #screen-transport .fleet-route-card,
+#screen-phone .phone-system-screen-host #screen-transport .fleet-vehicle-card,
+#screen-phone .phone-system-screen-host #screen-transport .fleet-maintenance-card{padding:9px;border:1px solid #dceaf1;border-radius:11px;background:#f7fcff}
+#screen-phone .phone-system-screen-host #screen-transport .fleet-route-head{gap:6px}
+#screen-phone .phone-system-screen-host #screen-transport .fleet-route-copy strong{font-size:10px}
+#screen-phone .phone-system-screen-host #screen-transport .fleet-route-meta{font-size:8px}
+#screen-phone .phone-system-screen-host #screen-transport .fleet-route-path{font-size:8px}
+
+/* Empleo — employment status and job board */
+#screen-phone .phone-system-screen-host #screen-jobs .employment-status-panel{display:grid;grid-template-columns:36px 1fr;gap:8px;padding:10px;border:1px solid #d3e9df;border-radius:14px;background:linear-gradient(130deg,#eefaf3,#fff)}
+#screen-phone .phone-system-screen-host #screen-jobs .employment-status-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:#2b966e;color:#fff}
+#screen-phone .phone-system-screen-host #screen-jobs .employment-status-copy h3{margin:0;font-size:12px;color:#1d654b}
+#screen-phone .phone-system-screen-host #screen-jobs .employment-status-copy p{font-size:8px;color:#698b7b}
+#screen-phone .phone-system-screen-host #screen-jobs .work-shift-control{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:7px}
+#screen-phone .phone-system-screen-host #screen-jobs .job-company-list,
+#screen-phone .phone-system-screen-host #screen-jobs .job-application-list,
+#screen-phone .phone-system-screen-host #screen-jobs .job-task-list{display:grid;grid-template-columns:1fr;gap:7px}
+#screen-phone .phone-system-screen-host #screen-jobs .job-company-card,
+#screen-phone .phone-system-screen-host #screen-jobs .job-offer-card,
+#screen-phone .phone-system-screen-host #screen-jobs .job-task-card{padding:10px;border:1px solid #dcebe3;border-radius:12px;background:#fbfffc}
+#screen-phone .phone-system-screen-host #screen-jobs .job-company-card strong,
+#screen-phone .phone-system-screen-host #screen-jobs .job-offer-card strong{font-size:10px;color:#205c46}
+#screen-phone .phone-system-screen-host #screen-jobs .job-requirements,
+#screen-phone .phone-system-screen-host #screen-jobs .job-review-note{font-size:8px;color:#738f81}
+
+/* Servicios: separate service cards surface live electricity, water and mobile internet data. */
+#screen-phone .phone-system-screen-host #screen-services .phone-service-overview{display:grid;grid-template-columns:1fr;gap:7px;margin:0 0 11px}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile{display:flex;align-items:center;gap:9px;padding:9px;border:1px solid #d8e2e8;border-radius:13px;background:#fff;box-shadow:0 3px 9px #1d364a0b}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-symbol{width:36px;height:36px;flex:0 0 36px;display:grid;place-items:center;border-radius:11px;background:#edf4f8;font-size:20px}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile>div{display:grid;gap:2px;min-width:0}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile small{font-size:7px;letter-spacing:.1em;font-weight:950;color:#7c8f9d}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile strong{font-size:11px;color:#1d4056}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile span:last-child{font-size:8px;color:#7a8c99}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile.electricity .phone-service-symbol{background:#fff2cf}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile.water .phone-service-symbol{background:#dff2ff}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile.internet .phone-service-symbol{background:#e5edff}
+#screen-phone .phone-system-screen-host #screen-services .power-grid-panel,
+#screen-phone .phone-system-screen-host #screen-services .national-power-reference,
+#screen-phone .phone-system-screen-host #screen-services .telecom-current-panel,
+#screen-phone .phone-system-screen-host #screen-services .national-telecom-monitor{margin:8px 0;padding:10px;border:1px solid #dbe4eb;border-radius:13px;background:#fff}
+#screen-phone .phone-system-screen-host #screen-services .power-grid-metrics,
+#screen-phone .phone-system-screen-host #screen-services .national-power-metrics,
+#screen-phone .phone-system-screen-host #screen-services .telecom-current-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#screen-phone .phone-system-screen-host #screen-services .power-grid-metrics article,
+#screen-phone .phone-system-screen-host #screen-services .national-power-metrics article,
+#screen-phone .phone-system-screen-host #screen-services .telecom-metric-card{padding:8px;border:1px solid #e2eaf0;border-radius:10px;background:#f8fbfd}
+#screen-phone .phone-system-screen-host #screen-services .power-grid-metrics strong,
+#screen-phone .phone-system-screen-host #screen-services .national-power-metrics strong,
+#screen-phone .phone-system-screen-host #screen-services .telecom-metric-card strong{display:block;font-size:11px;color:#1d5276}
+#screen-phone .phone-system-screen-host #screen-services .power-admin-shell{margin-top:12px;border:1px solid #d7e1e8;border-radius:12px;background:#f8fafc}
+#screen-phone .phone-system-screen-host #screen-services .power-admin-shell summary{padding:10px;font-size:9px;font-weight:900;color:#526a7d}
+#screen-phone .phone-system-screen-host #screen-services .power-admin-intro{padding:0 10px;font-size:8px;color:#758797}
