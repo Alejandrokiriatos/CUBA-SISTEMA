@@ -481,3 +481,11 @@ body{min-height:100vh;padding:18px 10px;background:
 .setup-footnote{margin:10px 4px 0;color:#c5d2df;font-size:8px;line-height:1.45;text-align:center}
 @media(min-width:700px){body{padding:24px 10px}.shell{width:390px}}
 @media(max-height:680px){#screen-phone .device-frame{height:calc(100dvh - 20px);min-height:0}.phone-first-setup{padding-top:8px}.setup-welcome{margin:3px 0 9px}.setup-logo{width:42px;height:42px;margin:6px auto}.setup-welcome h2{font-size:21px}}
+
+#screen-phone .device-frame{display:flex;flex-direction:column}
+#screen-phone .device-screen{flex:1 1 auto;height:auto;min-height:0}
+#screen-phone .device-nav-area{height:42px;flex:0 0 42px;display:flex;align-items:center;justify-content:space-around;background:linear-gradient(#27272a,#111113);border-top:1px solid #ffffff16;border-radius:0 0 9px 9px}
+#screen-phone .device-cap-btn{width:56px;height:38px;display:grid;place-items:center;border:0;background:transparent;color:#a8a8ac;font-size:17px}
+#screen-phone .device-home-btn{width:48px;height:34px;display:grid;place-items:center;border:2px solid #45454a;border-radius:8px;background:linear-gradient(#3a3a3d,#202023);box-shadow:0 2px 0 #09090a}
+#screen-phone .device-home-btn svg{width:19px;height:19px;fill:#a8a8ac}
+#screen-phone .device-cap-btn:active,#screen-phone .device-home-btn:active{filter:brightness(1.6);transform:translateY(1px)}
