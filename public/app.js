@@ -313,7 +313,7 @@ function openPhoneSection(name) {
   if (!config || !target) return;
   restorePhoneSection();
   restorePhoneStoreCards();
-  $( ".game-screen").forEach((screen) => {
+  $$( ".game-screen").forEach((screen) => {
     if (screen.id !== "screen-phone" && screen.id !== "screen-" + name) screen.classList.add("hidden");
   });
   activePhoneApp = config.app;
