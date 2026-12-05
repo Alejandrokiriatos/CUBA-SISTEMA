@@ -29,7 +29,7 @@
       </div>
     </header>
 
-    <section class="landing" id="landing">
+    <section class="landing hidden" id="landing" aria-hidden="true">
       <div class="hero-copy">
         <p class="eyebrow">UN PAÍS. MUCHAS HISTORIAS.</p>
         <h2>Tu vida empieza<br><em>en Cuba.</em></h2>
@@ -41,30 +41,10 @@
         </div>
       </div>
 
-      <section class="auth-card" id="auth-panel" aria-labelledby="auth-title">
-        <div class="auth-heading">
-          <p class="eyebrow">ACCESO AL MUNDO</p>
-          <h2 id="auth-title">Bienvenido</h2>
-          <p class="muted">Entra con tu cuenta o crea tu ciudadano.</p>
-        </div>
-        <div class="tabs" role="tablist" aria-label="Acceso">
-          <button class="tab active" type="button" data-mode="login" role="tab" aria-selected="true">Iniciar sesión</button>
-          <button class="tab" type="button" data-mode="register" role="tab" aria-selected="false">Crear cuenta</button>
-        </div>
-        <form id="auth-form">
-          <label>Correo electrónico
-            <input name="email" type="email" placeholder="tu@correo.com" autocomplete="email" maxlength="254" required>
-          </label>
-          <label>Contraseña
-            <input name="password" type="password" minlength="10" maxlength="128" placeholder="Mínimo 10 caracteres" autocomplete="current-password" required>
-          </label>
-          <button class="primary-button" type="submit" id="submit">Entrar al país <span aria-hidden="true">→</span></button>
-          <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
-        </form>
-      </section>
+n>
     </section>
 
-    <section class="game-panel hidden" id="game-panel" aria-label="Interfaz del juego">
+    <section class="game-panel" id="game-panel" aria-label="Interfaz del juego">
       <div class="game-topbar">
         <div class="citizen-summary">
           <div class="citizen-avatar" id="top-avatar">CD</div>
@@ -165,7 +145,7 @@
           <p class="system-note"><span class="note-dot"></span> El mundo está en construcción. Las funciones visibles se conectan progresivamente a los datos persistentes del servidor.</p>
         </section>
 
-        <section class="game-screen hidden" id="screen-phone">
+        <section class="game-screen" id="screen-phone">
           <div class="section-heading screen-title">
             <div><p class="eyebrow">DISPOSITIVO PERSONAL</p><h2>Tu teléfono</h2><p class="muted">Un dispositivo real dentro del mundo del juego.</p></div>
             <span class="stage-tag">ETAPA 3 · EN PROGRESO</span>
@@ -178,6 +158,36 @@
                   <span class="device-time-brand"><span id="device-clock">--:--</span><span class="device-brand-tag" id="device-brand-tag">CUBA DRAK · Taino Mobile Taino Uno</span></span>
                   <span class="device-status-right"><span class="signal-glyph" id="device-signal" aria-label="Estado de la red móvil">NET</span><span id="device-battery">100%</span><button type="button" class="device-notification-trigger" id="phone-notification-trigger" aria-label="Abrir avisos"><span aria-hidden="true">🔔</span><b id="phone-notification-badge" class="hidden">0</b></button></span>
                 </div>
+                <section class="phone-first-setup" id="phone-first-setup">
+                  <div class="setup-welcome">
+                    <span class="setup-kicker">CD OS · CONFIGURACIÓN INICIAL</span>
+                    <div class="setup-logo">CD</div>
+                    <h2>Tu vida en Cuba<br><em>comienza aquí.</em></h2>
+                    <p>Este teléfono será tu conexión con el país, tus amigos, tu trabajo y tus negocios.</p>
+                  </div>
+                  <section class="auth-card" id="auth-panel" aria-labelledby="auth-title">
+                    <div class="auth-heading">
+                      <p class="eyebrow">ACCESO AL MUNDO</p>
+                      <h2 id="auth-title">Bienvenido</h2>
+                      <p class="muted">Entra con tu cuenta o crea tu ciudadano.</p>
+                    </div>
+                    <div class="tabs" role="tablist" aria-label="Acceso">
+                      <button class="tab active" type="button" data-mode="login" role="tab" aria-selected="true">Iniciar sesión</button>
+                      <button class="tab" type="button" data-mode="register" role="tab" aria-selected="false">Crear cuenta</button>
+                    </div>
+                    <form id="auth-form">
+                      <label>Correo electrónico
+                        <input name="email" type="email" placeholder="tu@correo.com" autocomplete="email" maxlength="254" required>
+                      </label>
+                      <label>Contraseña
+                        <input name="password" type="password" minlength="10" maxlength="128" placeholder="Mínimo 10 caracteres" autocomplete="current-password" required>
+                      </label>
+                      <button class="primary-button" type="submit" id="submit">Entrar al país <span aria-hidden="true">→</span></button>
+                      <p class="feedback" id="feedback" role="status" aria-live="polite"></p>
+                    </form>
+                  </sectio
+                  <p class="setup-footnote">Al continuar se crea o recupera tu ciudadano en el servidor de Cuba Drak.</p>
+                </section>
                 <section class="device-off hidden" id="phone-off-screen">
                   <div class="device-orb">CD</div><h3>Teléfono apagado</h3><p>La batería está agotada o el dispositivo fue apagado.</p>
                   <button type="button" class="device-action" id="phone-turn-on">Encender teléfono</button>
