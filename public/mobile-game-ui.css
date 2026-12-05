@@ -696,3 +696,8 @@ body{min-height:100vh;padding:18px 10px;background:
 #screen-phone .device-frame[data-phone-design="island"] .device-home-btn{width:78px;height:4px;border:0;border-radius:99px;background:#263345;box-shadow:none}
 #screen-phone .phone-first-setup .setup-display-name.hidden{display:none!important}
 #screen-phone .phone-first-setup .setup-display-name{padding-top:1px}
+
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile{width:100%;appearance:none;text-align:left;font:inherit;cursor:pointer}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile:active{transform:translateY(1px);filter:brightness(.98)}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile:focus-visible{outline:2px solid #1689d7;outline-offset:2px}
+#screen-phone .phone-system-screen-host #screen-services .phone-service-tile>div{flex:1}
