@@ -24,12 +24,15 @@ test("every phone model has valid screen and hardware specifications", () => {
   }
 });
 
-test("higher tiers unlock more apps and improve battery efficiency", () => {
+test("all phone models include the complete playable app suite while hardware tiers remain distinct", () => {
   const basic = findPhoneModel("basico-01")!;
   const intermediate = findPhoneModel("orbe-neo")!;
   const premium = findPhoneModel("nebula-nova")!;
-  assert.ok(basic.apps.length < intermediate.apps.length);
-  assert.ok(intermediate.apps.length < premium.apps.length);
+  assert.deepEqual(basic.apps, intermediate.apps);
+  assert.deepEqual(intermediate.apps, premium.apps);
+  for (const required of ["TropiChat", "Banco", "Mercado", "MiBarrio", "Transporte", "Empleo", "Servicios", "Vivienda", "Mapas", "Mi perfil", "Avisos"]) {
+    assert.ok(basic.apps.includes(required), "The starter phone must include " + required);
+  }
   assert.ok(basic.batteryDrainFactor > intermediate.batteryDrainFactor);
   assert.ok(intermediate.batteryDrainFactor > premium.batteryDrainFactor);
   assert.ok(basic.priceCents < intermediate.priceCents);
@@ -52,7 +55,12 @@ test("phone application catalogue uses unique IDs and marks core applications as
   assert.equal(new Set(ids).size, ids.length);
   assert.ok(PHONE_APPLICATIONS.filter((app) => app.system).length >= 5);
   assert.equal(PHONE_APPLICATIONS.find((app) => app.id === "sms")?.system, true);
-  assert.equal(PHONE_APPLICATIONS.find((app) => app.id === "messages")?.system, false);
+  assert.equal(PHONE_APPLICATIONS.find((app) => app.id === "messages")?.system, true);
+  assert.equal(PHONE_APPLICATIONS.find((app) => app.id === "transport")?.system, true);
+  assert.equal(PHONE_APPLICATIONS.find((app) => app.id === "housing")?.system, true);
+  assert.equal(PHONE_APPLICATIONS.find((app) => app.id === "services")?.system, true);
+  assert.equal(PHONE_APPLICATIONS.find((app) => app.id === "profile")?.system, true);
+  assert.equal(PHONE_APPLICATIONS.find((app) => app.id === "notifications")?.system, true);
 });
 
 test("app downloads take longer on a slower and weaker provincial connection", () => {
