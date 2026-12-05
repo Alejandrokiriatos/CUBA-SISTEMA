@@ -435,8 +435,7 @@ $$( "[data-service-focus]").forEach((button) => {
   button.addEventListener("click", () => {
     const focus = button.dataset.serviceFocus;
     if (focus === "water") {
-      setScreen("housing");
-      requestAnimationFrame(() => $("#housing-services-grid")?.scrollIntoView({ behavior: "smooth", block: "center" }));
+      $("#phone-utility-water")?.scrollIntoView({ behavior: "smooth", block: "start" });
       return;
     }
     const target = focus === "electricity" ? $("#phone-utility-electricity") : $("#phone-utility-internet");
@@ -490,6 +489,10 @@ async function loadServices() {
 }
 
 async function loadUtilityWaterSummary() {
+  const setText = (selector, value) => {
+    const element = $(selector);
+    if (element) element.textContent = value;
+  };
   try {
     const data = await api("/api/housing");
     const home = data.residence || {};
@@ -502,17 +505,43 @@ async function loadUtilityWaterSummary() {
       outage: "Sin agua",
       unconfigured: "Sin red configurada"
     };
-    $("#services-water-summary").textContent = !home.waterConnected
+    const status = !home.waterConnected
       ? "Sin acometida"
       : water.status === "unconfigured" ? "No configurado"
         : water.available ? (labels[water.status] || "Disponible") : "Sin suministro";
-    $("#services-water-note").textContent = water.status === "unconfigured"
+    const pressure = Number.isFinite(Number(water.pressurePercent)) ? Number(water.pressurePercent) : 0;
+    const coverage = Number.isFinite(Number(water.supplyCoveragePercent)) ? Number(water.supplyCoveragePercent) : 0;
+    const stored = Number.isFinite(Number(water.storedVolumeM3)) ? Number(water.storedVolumeM3) : 0;
+    const period = Number.isFinite(Number(meter.periodConsumptionM3)) ? Number(meter.periodConsumptionM3) : 0;
+    const cumulative = Number.isFinite(Number(meter.cumulativeConsumptionM3)) ? Number(meter.cumulativeConsumptionM3) : 0;
+
+    setText("#services-water-summary", status);
+    setText("#services-water-note", water.status === "unconfigured"
       ? "Acueducto pendiente de configuración"
-      : "Presión " + Number(water.pressurePercent || 0) + "% · Consumo "
-        + Number(meter.periodConsumptionM3 || 0).toFixed(3) + " m³";
+      : "Presión " + pressure + "% · Consumo " + period.toFixed(3) + " m³");
+    setText("#services-water-detail-state", status);
+    setText("#services-water-detail-pressure", pressure + "%");
+    setText("#services-water-detail-coverage", coverage + "%");
+    setText("#services-water-detail-storage", stored.toFixed(2) + " m³");
+    setText("#services-water-detail-period", period.toFixed(3) + " m³");
+    setText("#services-water-detail-total", cumulative.toFixed(3) + " m³");
+
+    const sectorNote = water.sectorConfigured
+      ? "Sector " + (water.sectorNeighborhood || home.neighborhood || "local") +
+        " · tuberías " + (water.pipeConditionPercent ?? "—") + "%" +
+        " · válvula " + (water.valveOpen ? "abierta" : "cerrada") + ". "
+      : "La red sectorial aún no está configurada. ";
+    const note = water.status === "unconfigured"
+      ? sectorNote + "No hay lecturas de presión disponibles para este acueducto."
+      : sectorNote + "Estado y consumo correspondientes a " +
+        (home.neighborhood || "tu domicilio") + ". La reserva se reduce según el suministro de la red.";
+    setText("#services-water-detail-note", note);
   } catch (error) {
-    $("#services-water-summary").textContent = "Sin datos";
-    $("#services-water-note").textContent = error.message || "No se pudo consultar el acueducto.";
+    const message = error.message || "No se pudo consultar el acueducto.";
+    setText("#services-water-summary", "Sin datos");
+    setText("#services-water-note", message);
+    setText("#services-water-detail-state", "Sin datos");
+    setText("#services-water-detail-note", message);
   }
 }
 
