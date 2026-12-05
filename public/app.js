@@ -252,6 +252,18 @@ const phoneScreenHome = $("#screen-phone");
 const phoneScreenArea = $(".screen-area");
 const phoneAppInfoHost = $("#phone-app-info");
 
+// Drak Apps monta el mercado de teléfonos dentro de su propia pantalla.
+// Al navegar a otra app, devuelve primero esas tarjetas al contenedor estable
+// para que no se pierdan al vaciar phone-app-info.
+function restorePhoneStoreCards() {
+  const details = $(".phone-details");
+  if (!details || !phoneAppInfoHost) return;
+  [".phone-market-card", ".phone-used-market-card"].forEach((selector) => {
+    const card = phoneAppInfoHost.querySelector(selector);
+    if (card) details.append(card);
+  });
+}
+
 const PHONE_NATIVE_APP_DESIGNS = {
   maps: { title: "Mapas", caption: "PROVINCIAS · RUTAS · DESTINOS", icon: "🗺️", theme: "maps", chip: "GPS" },
   transport: { title: "Transporte", caption: "RUTAS Y MOVILIDAD", icon: "🚌", theme: "transport", chip: "RUTAS" },
@@ -300,7 +312,8 @@ function openPhoneSection(name) {
   const target = $("#screen-" + name);
   if (!config || !target) return;
   restorePhoneSection();
-  $$( ".game-screen").forEach((screen) => {
+  restorePhoneStoreCards();
+  $( ".game-screen").forEach((screen) => {
     if (screen.id !== "screen-phone" && screen.id !== "screen-" + name) screen.classList.add("hidden");
   });
   activePhoneApp = config.app;
@@ -6414,6 +6427,7 @@ function renderPhoneSettings() {
 function renderPhoneApp(name) {
   const app = phoneApps[name];
   if (!app) return;
+  restorePhoneStoreCards();
   renderPhoneNativeAppbar(name);
   $("#phone-app-symbol").textContent = app.symbol;
   $("#phone-app-title").textContent = app.title;
