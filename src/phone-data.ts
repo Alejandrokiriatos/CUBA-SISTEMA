@@ -15,6 +15,13 @@ export type PhoneModel = {
   apps: string[];
 };
 
+const CORE_PHONE_APP_NAMES = [
+  "Llamadas", "Contactos", "SMS", "Ajustes", "Drak Apps",
+  "MiBarrio", "TropiChat", "Banco", "Empleo", "Mercado", "Empresa",
+  "Mapas", "Navegador", "Transporte", "Vivienda", "Servicios",
+  "Mi perfil", "Avisos"
+];
+
 /** Catálogo ficticio de dispositivos y valores de balance del prototipo. */
 export const PHONE_MODELS: PhoneModel[] = [
   {
@@ -23,7 +30,7 @@ export const PHONE_MODELS: PhoneModel[] = [
     screenWidth: 360, screenHeight: 640, batteryMah: 2100,
     ramGb: 1, storageGb: 8, osVersion: "CD OS Lite 1.0",
     batteryDrainFactor: 1.1,
-    apps: ["Llamadas", "Contactos", "SMS", "Ajustes", "Drak Apps"]
+    apps: [...CORE_PHONE_APP_NAMES]
   },
   {
     id: "orbe-neo", brand: "Orbe", name: "Orbe Neo",
@@ -31,7 +38,7 @@ export const PHONE_MODELS: PhoneModel[] = [
     screenWidth: 393, screenHeight: 852, batteryMah: 4000,
     ramGb: 4, storageGb: 64, osVersion: "CD OS 2.0",
     batteryDrainFactor: 0.82,
-    apps: ["Llamadas", "Contactos", "SMS", "MiBarrio", "TropiChat", "Banco", "Empleo", "Mercado", "Ajustes", "Drak Apps"]
+    apps: [...CORE_PHONE_APP_NAMES]
   },
   {
     id: "nebula-nova", brand: "Nébula", name: "Nébula Nova",
@@ -39,7 +46,7 @@ export const PHONE_MODELS: PhoneModel[] = [
     screenWidth: 412, screenHeight: 892, batteryMah: 5000,
     ramGb: 8, storageGb: 128, osVersion: "CD OS 3.0",
     batteryDrainFactor: 0.66,
-    apps: ["Llamadas", "Contactos", "SMS", "MiBarrio", "TropiChat", "Banco", "Empleo", "Mercado", "Empresa", "Mapas", "Navegador", "Ajustes", "Drak Apps"]
+    apps: [...CORE_PHONE_APP_NAMES]
   }
 ];
 
@@ -60,16 +67,21 @@ export const PHONE_APPLICATIONS: PhoneApplication[] = [
   { id: "calls", name: "Llamadas", sizeMb: 14, system: true, description: "Llamadas entrantes, salientes e historial." },
   { id: "contacts", name: "Contactos", sizeMb: 8, system: true, description: "Agenda de ciudadanos y contactos." },
   { id: "sms", name: "SMS", sizeMb: 16, system: true, description: "Mensajes de texto por la red móvil." },
-  { id: "settings", name: "Ajustes", sizeMb: 8, system: true, description: "Estado y configuración del teléfono." },
-  { id: "store", name: "Drak Apps", sizeMb: 18, system: true, description: "Catálogo para instalar aplicaciones compatibles." },
-  { id: "mibarrio", name: "MiBarrio", sizeMb: 35, system: false, description: "Amistades y actividad social del barrio." },
-  { id: "messages", name: "TropiChat", sizeMb: 46, system: false, description: "Mensajería privada por Internet." },
-  { id: "bank", name: "Banco", sizeMb: 30, system: false, description: "Cuenta, transferencias y movimientos." },
-  { id: "jobs", name: "Empleo", sizeMb: 24, system: false, description: "Vacantes, turnos y formación." },
-  { id: "market", name: "Mercado", sizeMb: 42, system: false, description: "Tiendas, productos y pedidos." },
-  { id: "business", name: "Empresa", sizeMb: 55, system: false, description: "Gestión y administración empresarial." },
-  { id: "maps", name: "Mapas", sizeMb: 75, system: false, description: "Mapas, destinos y puntos de interés." },
-  { id: "browser", name: "Navegador", sizeMb: 65, system: false, description: "Acceso a los servicios informativos del país." }
+  { id: "settings", name: "Ajustes", sizeMb: 8, system: true, description: "Batería, carga, conectividad y configuración del teléfono." },
+  { id: "store", name: "Drak Apps", sizeMb: 18, system: true, description: "Catálogo de aplicaciones del dispositivo." },
+  { id: "mibarrio", name: "MiBarrio", sizeMb: 35, system: true, description: "Amistades y actividad social del barrio." },
+  { id: "messages", name: "TropiChat", sizeMb: 46, system: true, description: "Mensajería privada por Internet." },
+  { id: "bank", name: "Banco", sizeMb: 30, system: true, description: "Cuenta, transferencias y movimientos." },
+  { id: "jobs", name: "Empleo", sizeMb: 24, system: true, description: "Vacantes, turnos y formación." },
+  { id: "market", name: "Mercado", sizeMb: 42, system: true, description: "Tiendas, productos y pedidos." },
+  { id: "business", name: "Empresa", sizeMb: 55, system: true, description: "Gestión y administración empresarial." },
+  { id: "maps", name: "Mapas", sizeMb: 75, system: true, description: "Mapas, destinos y puntos de interés." },
+  { id: "browser", name: "Navegador", sizeMb: 65, system: true, description: "Portal y servicios informativos del país." },
+  { id: "transport", name: "Transporte", sizeMb: 38, system: true, description: "Rutas, flotas y viajes entre localidades." },
+  { id: "housing", name: "Vivienda", sizeMb: 22, system: true, description: "Residencia, domicilio y servicios del hogar." },
+  { id: "services", name: "Servicios", sizeMb: 28, system: true, description: "Electricidad, agua y telecomunicaciones." },
+  { id: "profile", name: "Mi perfil", sizeMb: 12, system: true, description: "Identidad, cuenta y datos del ciudadano." },
+  { id: "notifications", name: "Avisos", sizeMb: 10, system: true, description: "Notificaciones del mundo y de tus aplicaciones." }
 ];
 
 export function findPhoneApplication(appId: string): PhoneApplication | null {
