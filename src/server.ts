@@ -6152,8 +6152,7 @@ function updatePublicEnterpriseStockPercentages(companyId: string, provinceId: s
     FROM public_enterprise_resource_controls WHERE company_id = ? AND province_id = ? AND locality_id = ?`)
     .get(companyId, provinceId, localityId) as {
       staffing_coverage_percent: number; equipment_condition_percent: number;
-      notes: string; updated_at: string;
-      updated_at: string;
+      notes: string | null;
     } | undefined;
   db.prepare(`INSERT INTO public_enterprise_resource_controls
     (company_id, province_id, locality_id, staffing_coverage_percent, fuel_reserve_percent,
