@@ -7564,19 +7564,17 @@ app.get("/api/phone", async (request, reply) => {
     (character_id, model_id, acquired_at, purchase_price_cents)
     VALUES (?, ?, ?, 0)`).run(characterId, model.id, now());
 
-  const installedCount = db.prepare(`SELECT COUNT(*) AS count
-    FROM player_phone_installed_apps WHERE character_id = ? AND model_id = ?`)
-    .get(characterId, model.id) as { count: number };
-
-  // Existing accounts get the apps that were part of their model before this catalogue existed.
-  if (installedCount.count === 0) {
-    const insertApp = db.prepare(`INSERT OR IGNORE INTO player_phone_installed_apps
-      (character_id, model_id, app_id, installed_at, download_ready_at)
-      VALUES (?, ?, ?, ?, ?)`);
-    const timestamp = now();
-    for (const app of PHONE_APPLICATIONS.filter((item) => model.apps.includes(item.name))) {
-      insertApp.run(characterId, model.id, app.id, timestamp, timestamp);
-    }
+  // Seed every protected built-in app on first use and migrate existing accounts.
+  // The phone's world systems (bank, transport, jobs, services, housing, etc.)
+  // are part of the game itself, not optional downloads that can strand a player.
+  const insertSystemApp = db.prepare(`INSERT OR IGNORE INTO player_phone_installed_apps
+    (character_id, model_id, app_id, installed_at, download_ready_at)
+    VALUES (?, ?, ?, ?, ?)`);
+  const systemAppsTimestamp = now();
+  for (const application of PHONE_APPLICATIONS.filter((item) =>
+    item.system && model.apps.includes(item.name)
+  )) {
+    insertSystemApp.run(characterId, model.id, application.id, systemAppsTimestamp, systemAppsTimestamp);
   }
 
   const installedRows = db.prepare(`SELECT app_id, installed_at, download_ready_at
