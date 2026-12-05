@@ -384,19 +384,23 @@ async function enterGame(session) {
 
 function setAuthMode(mode) {
   authMode = mode;
-  $$$( ".tab").forEach((button) => {
+  $$( ".tab").forEach((button) => {
     const active = button.dataset.mode === mode;
     button.classList.toggle("active", active);
     button.setAttribute("aria-selected", String(active));
   });
   const password = authForm.querySelector('[name="password"]');
   password.autocomplete = mode === "register" ? "new-password" : "current-password";
+  const displayName = authForm.querySelector('[name="displayName"]');
+  const displayNameLabel = displayName?.closest("label");
+  if (displayNameLabel) displayNameLabel.classList.toggle("hidden", mode !== "register");
+  if (displayName) displayName.required = mode === "register";
   $("#auth-title").textContent = mode === "register" ? "Crear ciudadano" : "Bienvenido";
   $("#submit").innerHTML = mode === "register" ? 'Crear mi cuenta <span aria-hidden="true">→</span>' : 'Entrar al país <span aria-hidden="true">→</span>';
   authFeedback.textContent = "";
 }
 
-$$$( ".tab").forEach((button) => button.addEventListener("click", () => setAuthMode(button.dataset.mode)));
+$$( ".tab").forEach((button) => button.addEventListener("click", () => setAuthMode(button.dataset.mode)));
 
 authForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -417,13 +421,13 @@ authForm.addEventListener("submit", async (event) => {
 
 $("#refresh-fleet")?.addEventListener("click", loadFleetPanel);
 
-$$$( ".nav-button[data-screen]").forEach((button) => {
+$$( ".nav-button[data-screen]").forEach((button) => {
   button.addEventListener("click", () => {
     if (!button.disabled) setScreen(button.dataset.screen);
   });
 });
 
-$$$( "[data-open-screen]").forEach((button) => {
+$$( "[data-open-screen]").forEach((button) => {
   button.addEventListener("click", () => setScreen(button.dataset.openScreen));
 });
 
@@ -5218,7 +5222,7 @@ function renderPhone() {
     signal.title = phoneState.network.status || "Red móvil";
   }
 
-  $$$( "[data-phone-app]").forEach((button) => {
+  $$( "[data-phone-app]").forEach((button) => {
     const feature = PHONE_APP_CAPABILITIES[button.dataset.phoneApp];
     // Core world modules are built-in phone apps; optional catalog apps still
     // respect the device model's compatibility and installation state.
