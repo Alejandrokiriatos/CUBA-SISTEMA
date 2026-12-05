@@ -427,11 +427,11 @@ $$( ".nav-button[data-screen]").forEach((button) => {
   });
 });
 
-$( "[data-open-screen]").forEach((button) => {
+$$( "[data-open-screen]").forEach((button) => {
   button.addEventListener("click", () => setScreen(button.dataset.openScreen));
 });
 
-$( "[data-service-focus]").forEach((button) => {
+$$( "[data-service-focus]").forEach((button) => {
   button.addEventListener("click", () => {
     const focus = button.dataset.serviceFocus;
     if (focus === "water") {
