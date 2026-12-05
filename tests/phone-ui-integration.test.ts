@@ -41,8 +41,13 @@ test("phone app navigation iterates over the full screen collection", () => {
   const end = appJs.indexOf("function setScreen", start);
   assert.ok(start >= 0 && end > start, "openPhoneSection must exist");
   const navigation = appJs.slice(start, end);
-  assert.ok(navigation.includes('$( ".game-screen").forEach'));
-  assert.ok(!navigation.includes('$( ".game-screen").forEach'));
+  const screenLoop = navigation.split("\\n").find((line) =>
+    line.includes('" .game-screen"') && line.includes(".forEach")
+  );
+  const dollar = String.fromCharCode(36);
+  assert.ok(screenLoop, "the phone navigation must iterate over game screens");
+  assert.ok(screenLoop!.trimStart().startsWith(dollar + dollar + "("),
+    "the code must use querySelectorAll rather than querySelector");
 });
 
 test("native phone apps have dedicated renderers", () => {
