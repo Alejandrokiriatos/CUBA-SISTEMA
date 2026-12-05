@@ -36,6 +36,15 @@ test("world applications open their existing game screens inside the phone", () 
   }
 });
 
+test("phone app navigation iterates over the full screen collection", () => {
+  const start = appJs.indexOf("function openPhoneSection");
+  const end = appJs.indexOf("function setScreen", start);
+  assert.ok(start >= 0 && end > start, "openPhoneSection must exist");
+  const navigation = appJs.slice(start, end);
+  assert.ok(navigation.includes('$( ".game-screen").forEach'));
+  assert.ok(!navigation.includes('$( ".game-screen").forEach'));
+});
+
 test("native phone apps have dedicated renderers", () => {
   const start = appJs.indexOf("const phoneApps = {");
   const end = appJs.indexOf("function phoneSocialButton", start);
