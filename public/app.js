@@ -332,7 +332,7 @@ function openPhoneSection(name) {
   if (name === "notifications") loadNotifications();
   if (name === "market") loadMarket();
   if (name === "jobs") loadJobs();
-  if (name === "businesses") { loadContacts(); loadBusinesses(); }
+  if (name === "businesses") { loadContacts(); loadBusinesses(); loadBusinessProduction(); }
   if (name === "inventory") { loadContacts(); loadEconomy(); loadInventory(); loadAtm(); }
 }
 
