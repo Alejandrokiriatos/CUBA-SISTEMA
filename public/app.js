@@ -6274,6 +6274,22 @@ $("#phone-app-back").addEventListener("click", () => {
   renderPhone();
 });
 
+function returnToPhoneHome() {
+  restorePhoneSection();
+  activePhoneApp = null;
+  if (phoneState?.poweredOn) phoneUnlocked = true;
+  renderPhone();
+}
+$("#phone-nav-home")?.addEventListener("click", returnToPhoneHome);
+$("#phone-nav-menu")?.addEventListener("click", returnToPhoneHome);
+$("#phone-nav-back")?.addEventListener("click", () => {
+  if (activePhoneApp || activePhoneSection) returnToPhoneHome();
+  else {
+    phoneUnlocked = false;
+    renderPhone();
+  }
+});
+
 $("#phone-app-launch-chat").addEventListener("click", () => {
   if (activePhoneApp === "contacts") {
     activePhoneApp = "mibarrio";
