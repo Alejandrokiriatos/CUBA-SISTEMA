@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import argon2 from "argon2";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { db, audit } from "./database.js";
+import { HOUSEHOLD_BASE_LOAD_KW, settleHouseholdElectricityMeter as calculateHouseholdElectricityMeter } from "./household-electric-meter.js";
 import {
   calculatePhoneAppDownloadMs,
   calculatePhoneSmsDelayMs,
@@ -316,6 +317,9 @@ app.get("/api/housing", async (request, reply) => {
   if (!homePlace) return reply.code(500).send({ error: "La dirección de tu vivienda no coincide con el catálogo del país." });
   syncLocalityPowerState(home.province_id, home.locality_id);
   const power = getLocalityInfrastructure(home.province_id, home.locality_id);
+  const householdElectricityMeter = settleHouseholdElectricityMeter(
+    session.character.id, home.id, Boolean(power.electricity_available)
+  );
   const water = getWaterSectorSnapshot(home.province_id, home.locality_id, home.neighborhood);
   const householdWaterMeter = settleHouseholdWaterMeter(session.character.id, water);
   const currentPlace = findLocality(character.province_id, character.locality_id);
@@ -360,6 +364,7 @@ app.get("/api/housing", async (request, reply) => {
       localityName: currentPlace?.locality.name ?? character.locality_id
     },
     homeIsCurrentLocation,
+    electricityMeter: householdElectricityMeter,
     canMoveResidence: travel.status !== "in_transit" && !homeIsCurrentLocation,
     travelStatus: travel.status,
     services: {
@@ -4508,6 +4513,56 @@ function settleHouseholdWaterMeter(
       ? Math.round(meter.daily_allocation_m3 * pressurePercent / 100 * 1_000_000) / 1_000_000
       : 0,
     lastReadingAt: timestamp
+  };
+}
+
+type HouseholdElectricityMeterRow = {
+  billing_period: string;
+  period_consumption_kwh: number;
+  cumulative_consumption_kwh: number;
+  last_settled_at: string;
+};
+
+function settleHouseholdElectricityMeter(
+  characterId: string,
+  residenceId: string,
+  electricityAvailable: boolean
+) {
+  const timestamp = now();
+  db.prepare(`INSERT OR IGNORE INTO housing_electricity_meters
+    (residence_id, character_id, billing_period, period_consumption_kwh,
+     cumulative_consumption_kwh, last_settled_at, updated_at)
+    VALUES (?, ?, ?, 0, 0, ?, ?)`)
+    .run(residenceId, characterId, timestamp.slice(0, 7), timestamp, timestamp);
+
+  const previous = db.prepare(`SELECT billing_period, period_consumption_kwh,
+      cumulative_consumption_kwh, last_settled_at
+    FROM housing_electricity_meters WHERE residence_id = ? AND character_id = ?`)
+    .get(residenceId, characterId) as HouseholdElectricityMeterRow | undefined;
+  if (!previous) throw new Error("No se pudo inicializar el contador eléctrico de la vivienda.");
+
+  const settled = calculateHouseholdElectricityMeter({
+    billingPeriod: previous.billing_period,
+    periodConsumptionKwh: previous.period_consumption_kwh,
+    cumulativeConsumptionKwh: previous.cumulative_consumption_kwh,
+    lastSettledAt: previous.last_settled_at
+  }, electricityAvailable, timestamp);
+
+  db.prepare(`UPDATE housing_electricity_meters
+    SET billing_period = ?, period_consumption_kwh = ?,
+        cumulative_consumption_kwh = ?, last_settled_at = ?, updated_at = ?
+    WHERE residence_id = ? AND character_id = ?`)
+    .run(settled.billingPeriod, settled.periodConsumptionKwh,
+      settled.cumulativeConsumptionKwh, timestamp, timestamp, residenceId, characterId);
+
+  return {
+    billingPeriod: settled.billingPeriod,
+    periodConsumptionKwh: settled.periodConsumptionKwh,
+    cumulativeConsumptionKwh: settled.cumulativeConsumptionKwh,
+    consumedKwh: settled.consumedKwh,
+    averageLoadKw: HOUSEHOLD_BASE_LOAD_KW,
+    lastReadingAt: timestamp,
+    simulation: true
   };
 }
 
