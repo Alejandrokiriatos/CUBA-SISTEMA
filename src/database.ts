@@ -2,7 +2,6 @@ import Database from "better-sqlite3";
 import { mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { PROVINCE_TELECOM_OBSERVATIONS, TELECOM_OBSERVATION_SOURCE } from "./telecom-data.js";
-import { NATIONAL_POWER_OBSERVATIONS, NATIONAL_POWER_SOURCE } from "./power-data.js";
 
 const filename = resolve(process.env.DATABASE_PATH ?? "data/cuba-sistema.sqlite");
 mkdirSync(dirname(filename), { recursive: true });
@@ -462,6 +461,27 @@ db.exec(`
   FROM housing_residences;
 `);
 
+// Fictitious household electricity consumption. The meter is persistent and
+// advances from the simulated local circuit state, never from external grid feeds.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS housing_electricity_meters (
+    residence_id TEXT PRIMARY KEY REFERENCES housing_residences(id) ON DELETE CASCADE,
+    character_id TEXT NOT NULL UNIQUE REFERENCES characters(id) ON DELETE CASCADE,
+    billing_period TEXT NOT NULL,
+    period_consumption_kwh REAL NOT NULL DEFAULT 0 CHECK (period_consumption_kwh >= 0),
+    cumulative_consumption_kwh REAL NOT NULL DEFAULT 0 CHECK (cumulative_consumption_kwh >= 0),
+    last_settled_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_housing_electricity_meters_character
+    ON housing_electricity_meters(character_id);
+  INSERT OR IGNORE INTO housing_electricity_meters
+    (residence_id, character_id, billing_period, period_consumption_kwh,
+      cumulative_consumption_kwh, last_settled_at, updated_at)
+  SELECT id, character_id, substr(created_at, 1, 7), 0, 0, created_at, created_at
+  FROM housing_residences;
+`);
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS national_power_observations (
     date TEXT PRIMARY KEY,
@@ -479,27 +499,6 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_national_power_observations_date
     ON national_power_observations(date DESC);
 `);
-
-const seedNationalPowerObservation = db.prepare(`INSERT OR IGNORE INTO national_power_observations
-  (date, peak_available_mw, peak_demand_mw, peak_deficit_mw, forecast_affected_mw,
-    source_name, source_url, source_data_url, source_note, caveat, imported_at)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-const nationalPowerImportTime = new Date().toISOString();
-for (const observation of NATIONAL_POWER_OBSERVATIONS) {
-  seedNationalPowerObservation.run(
-    observation.date,
-    observation.peakAvailableMw,
-    observation.peakDemandMw,
-    observation.peakDeficitMw,
-    observation.forecastAffectedMw,
-    NATIONAL_POWER_SOURCE.name,
-    NATIONAL_POWER_SOURCE.url,
-    NATIONAL_POWER_SOURCE.dataUrl,
-    observation.sourceNote,
-    NATIONAL_POWER_SOURCE.caveat,
-    nationalPowerImportTime
-  );
-}
 
 // The provincial feed preserves each electric company's own daily report.
 // Rows are never combined into a national total or ranked across provinces.
