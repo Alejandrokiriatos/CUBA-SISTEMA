@@ -50,5 +50,5 @@ export function settleHouseholdElectricityMeter(
 }
 
 function roundKwh(value: number): number {
-  return Math.round(Math.max(0, value) * 1000) / 1000;
+  return Math.round(Math.max(0, value) * 1_000_000) / 1_000_000;
 }
