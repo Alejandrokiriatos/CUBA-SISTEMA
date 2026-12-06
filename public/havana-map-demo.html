@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#172b32">
+<title>Cuba Drak · La Habana — mapa urbano</title>
+<style>
+:root{color-scheme:dark;--ink:#e9e3cf;--muted:#a9b8aa;--panel:#14272beF}
+*{box-sizing:border-box}html,body{margin:0;min-height:100%;background:#0d1b20;color:var(--ink);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+body{display:grid;place-items:center;padding:14px}
+.app{width:min(100%,900px)}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px}
+.brand{display:flex;align-items:center;gap:10px}.mark{width:38px;height:38px;display:grid;place-items:center;background:#d94b3e;color:#fff;font-weight:950;letter-spacing:-2px;box-shadow:3px 3px 0 #6e2e2c}
+h1{font-size:15px;letter-spacing:.12em;margin:0}.sub{font-size:10px;color:var(--muted);letter-spacing:.16em}
+.actions{display:flex;gap:7px}button{border:1px solid #48605a;background:#1b3538;color:var(--ink);border-radius:7px;padding:9px 12px;font-weight:700;font-size:11px}
+button:active{transform:translateY(1px);background:#29494a}
+.frame{position:relative;width:100%;aspect-ratio:1;overflow:hidden;border:4px solid #243e3c;background:#668d79;box-shadow:0 18px 55px #0009;touch-action:none}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges}
+.hud{position:absolute;inset:10px 10px auto;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;gap:8px}
+.pill{background:#102328df;border:1px solid #b8c4a54a;border-radius:5px;padding:7px 9px;font-size:10px;box-shadow:2px 2px 0 #07131666}
+.pill b{color:#f4c56c}.legend{position:absolute;left:10px;bottom:10px;background:#102328df;border:1px solid #b8c4a54a;border-radius:5px;padding:7px 9px;font-size:9px;color:#d3ddca;pointer-events:none}
+.help{display:flex;justify-content:space-between;gap:10px;padding:10px 2px;color:#aebdb0;font-size:11px;line-height:1.5}
+.help strong{color:#f1ca83}.tag{color:#9ad4b1}
+@media(max-width:520px){body{padding:8px}.sub{font-size:8px}.pill{font-size:9px;padding:6px}.help{font-size:10px}}
+</style>
+</head>
+<body>
+<main class="app">
+<header><div class="brand"><div class="mark">CD</div><div><h1>CUBA DRAK / LA HABANA</h1><div class="sub">PROTOTIPO DE MAPA URBANO · PIXEL ART TOP-DOWN</div></div></div><div class="actions"><button id="reset">REINICIAR</button><button id="labels">RÓTULOS: ON</button></div></header>
+<div class="frame" id="frame">
+<canvas id="world" width="768" height="768" aria-label="Mapa pixel art de una zona urbana inspirada en La Habana"></canvas>
+<div class="hud"><div class="pill"><b>⌖</b> CENTRO HABANA · SECTOR 01</div><div class="pill" id="coords">DESTINO: LIBRE</div></div>
+<div class="legend">TOCA UNA CALLE PARA MOVERTE · <span class="tag">●</span> peatones · <span style="color:#f1c36c">■</span> vehículos</div>
+</div>
+<div class="help"><span><strong>Movimiento:</strong> toca/clica un punto transitable; el personaje calcula una ruta evitando edificios.</span><span>Mapa de demostración generado por código · sin imágenes externas.</span></div>
+</main>
+<script>
+(()=>{
+'use strict';
+const canvas=document.getElementById('world'),ctx=canvas.getContext('2d'),N=64,S=12,W=N*S;
+const frame=document.getElementById('frame'),coords=document.getElementById('coords');
+let labels=true,seed=94127;
+const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+const pick=a=>a[Math.floor(rand()*a.length)];
+const ground=Array.from({length:N},()=>Array(N).fill('grass'));
+const solid=Array.from({length:N},()=>Array(N).fill(false));
+const roadsX=[9,23,37,51],roadsY=[13,29,45,59];
+const buildings=[];
+function rect(x,y,w,h,t){for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)if(i>=0&&j>=0&&i<N&&j<N)ground[j][i]=t}
+function road(x,y,w,h){rect(x,y,w,h,'road')}
+function building(x,y,w,h,kind='house'){
+ const roof=pick(['#bd5743','#d18a50','#c7b58d','#b9a58b','#9b5145','#d3c2a0','#8b7770']);
+ buildings.push({x,y,w,h,roof,kind});
+ for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++){if(i>=0&&j>=0&&i<N&&j<N){ground[j][i]='building';solid[j][i]=true}}
+ // small doorway opens toward the nearest street
+ const dx=x+Math.floor(w/2),dy=y+h-1;solid[dy][dx]=false;ground[dy][dx]='doorstep';
+}
+function setup(){
+ // Coastal strip and sea at the north edge
+ rect(0,0,N,8,'sea');rect(0,8,N,2,'shore');rect(0,10,N,1,'malecon');
+ road(0,11,N,2);
+ // Urban street grid with broad avenues and sidewalks
+ for(const x of roadsX){rect(x-1,0,3,N,'sidewalk');road(x,0,1,N)}
+ for(const y of roadsY){rect(0,y-1,N,3,'sidewalk');road(0,y, N,1)}
+ // Small squares and pocket parks in selected blocks
+ rect(2,31,5,6,'park');rect(26,16,8,7,'park');rect(40,47,8,7,'park');rect(12,49,7,6,'park');
+ // Plaza / civic landmark at the center
+ rect(25,31,10,11,'plaza');
+ // Building parcels inside blocks, deliberately varied rather than a uniform grid
+ const blocks=[[1,14,8,14],[11,14,11,14],[25,14,11,14],[39,14,11,14],[53,14,10,14],
+ [1,31,8,13],[11,31,11,13],[39,31,11,13],[53,31,10,13],
+ [1,47,8,11],[11,47,11,11],[25,47,11,11],[39,47,11,11],[53,47,10,11]];
+ for(const [bx,by,bw,bh] of blocks){
+   const parkCell=(bx===1&&by===31)||(bx===11&&by===47)||(bx===39&&by===47);
+   if(parkCell)continue;
+   const count=bw>9?3:2;
+   for(let k=0;k<count;k++){
+     const cw=Math.max(2,Math.floor((bw-2)/count)-1),ch=Math.max(3,bh-4);
+     const x=bx+1+k*(cw+1),y=by+2+(k%2);
+     const ww=Math.min(cw,bx+bw-x-1),hh=Math.min(ch,by+bh-y-1);
+     if(ww>=2&&hh>=3)building(x,y,ww,hh,rand()>.83?'shop':'house');
+   }
+ }
+ // Signature urban landmarks
+ building(27,33,6,6,'capitol');building(42,17,5,8,'hotel');
+ building(3,16,4,5,'colonial');building(55,16,6,5,'colonial');
+ // Fort and lighthouse overlooking the bay
+ rect(3,1,10,7,'fort-ground');rect(49,1,12,7,'fort-ground');
+ // Road crossings, pedestrian crossings and planted medians
+ for(const x of roadsX)for(const y of roadsY){rect(x-1,y-1,3,3,'crossing')}
+}
+setup();
+function tile(x,y){return x>=0&&y>=0&&x<N&&y<N?ground[y][x]:'void'}
+function walkable(x,y){return x>=0&&y>=0&&x<N&&y<N&&!solid[y][x]&&!['sea','shore','fort-ground'].includes(tile(x,y))}
+function drawTile(x,y,t){
+ const px=x*S,py=y*S;
+ const colors={grass:'#6f9568',road:'#45494a',sidewalk:'#c9b99b',shore:'#b6a77d',malecon:'#8c9a8c',sea:'#286d83',park:'#54845c',plaza:'#b7a98b',crossing:'#45494a',doorstep:'#b8a17c','fort-ground':'#8b8b70'};
+ ctx.fillStyle=colors[t]||'#7b7565';ctx.fillRect(px,py,S,S);
+ if(t==='road'){
+   ctx.fillStyle='#55595a';ctx.fillRect(px+1,py+1,S-2,S-2);
+   if(x%14===9){ctx.fillStyle='#c9b987';ctx.fillRect(px+5,py+2,2,3)}
+   if(y%16===13){ctx.fillStyle='#c9b987';ctx.fillRect(px+2,py+5,3,2)}
+ }
+ if(t==='sidewalk'){ctx.fillStyle='#d8c9aa';ctx.fillRect(px,py,1,S);ctx.fillRect(px,py,S,1);ctx.fillStyle='#a99e88';ctx.fillRect(px+10,py+10,1,1)}
+ if(t==='sea'){ctx.fillStyle='#347f91';if((x*7+y*11)%9===0)ctx.fillRect(px+2,py+5,5,1);if((x+y*3)%17===0)ctx.fillRect(px+7,py+2,3,1)}
+ if(t==='park'){ctx.fillStyle='#6e9b62';ctx.fillRect(px+2,py+2,8,8);if((x+y)%4===0){ctx.fillStyle='#d6c58b';ctx.fillRect(px+5,py+5,2,2)}}
+ if(t==='plaza'){ctx.fillStyle='#cbbd9e';ctx.fillRect(px+1,py+1,10,10);if((x+y)%3===0){ctx.fillStyle='#9d9279';ctx.fillRect(px+5,py+5,1,1)}}
+ if(t==='crossing'){ctx.fillStyle='#e8dfc5';if(x%14===9){ctx.fillRect(px+1,py+1,2,10);ctx.fillRect(px+8,py+1,2,10)}else{ctx.fillRect(px+1,py+1,10,2);ctx.fillRect(px+1,py+8,10,2)}}
+}
+function drawBuildings(){
+ for(const b of buildings){
+  const x=b.x*S,y=b.y*S,w=b.w*S,h=b.h*S;
+  ctx.fillStyle='#3b3934';ctx.fillRect(x+2,y+3,w,h);
+  ctx.fillStyle=b.roof;ctx.fillRect(x,y,w-2,h-2);
+  ctx.fillStyle='#e1c99c';ctx.fillRect(x+2,y+2,w-6,2);
+  ctx.fillStyle='#8d6550';ctx.fillRect(x+4,y+4,w-10,h-10);
+  // roof terrace / inner roof variation
+  ctx.fillStyle=b.kind==='hotel'?'#d8c7a2':'#c5ad88';ctx.fillRect(x+5,y+6,Math.max(5,w-14),Math.max(5,h-15));
+  ctx.fillStyle='#6e7770';ctx.fillRect(x+7,y+8,Math.max(3,w-18),2);
+  // windows on street-facing wall
+  for(let wx=x+3;wx<x+w-5;wx+=7){ctx.fillStyle='#3f5960';ctx.fillRect(wx,y+h-4,3,3);ctx.fillStyle='#b6a27d';ctx.fillRect(wx+1,y+h-4,1,3)}
+  // small rooftop tank
+  if(b.w>3){ctx.fillStyle='#747d77';ctx.fillRect(x+w-9,y+5,4,4);ctx.fillStyle='#9ca69a';ctx.fillRect(x+w-8,y+5,2,1)}
+  if(b.kind==='capitol'){
+   ctx.fillStyle='#d9c9a7';ctx.fillRect(x+w/2-10,y-9,20,9);ctx.fillStyle='#e4d5b6';ctx.fillRect(x+w/2-7,y-13,14,5);
+   ctx.fillStyle='#b99c72';ctx.fillRect(x+w/2-2,y-17,4,5);
+  }
+  if(b.kind==='hotel'){ctx.fillStyle='#263d42';ctx.fillRect(x+4,y+3,w-12,7);ctx.fillStyle='#f4e5c1';ctx.font='bold 5px monospace';ctx.fillText('HOTEL',x+7,y+9)}
+ }
+}
+function palm(x,y){
+ const px=x*S,py=y*S;ctx.fillStyle='#73553b';ctx.fillRect(px+5,py+5,2,5);
+ ctx.fillStyle='#2e6948';ctx.fillRect(px+1,py+3,5,2);ctx.fillRect(px+5,py+1,5,2);ctx.fillRect(px+6,py+6,5,2);ctx.fillRect(px+2,py+7,4,2);
+ ctx.fillStyle='#5e9a57';ctx.fillRect(px+3,py+2,3,2);ctx.fillRect(px+7,py+4,3,2);
+}
+const palms=[[2,10],[15,10],[31,10],[46,10],[61,10],[8,26],[20,27],[36,26],[48,27],[4,42],[16,43],[34,43],[50,43],[60,43],[8,56],[22,56],[35,56],[48,56],[60,56]];
+const people=Array.from({length:34},()=>({x:pick([9.5,23.5,37.5,51.5])+((rand()-.5)*.35),y:rand()*54+10,phase:rand()*6,color:pick(['#d9a06d','#e7d9bd','#b94d40','#4b7180','#d8c45e'])}));
+const cars=Array.from({length:13},(_,i)=>({x:rand()*64,y:pick(roadsY)+.5,dir:rand()>.5?1:-1,speed:.018+rand()*.018,color:pick(['#d9b44f','#b74d3f','#477b91','#e4d9b7','#46624e'])}));
+const player={x:31.5,y:43.5,path:[],step:0};
+function drawFort(){
+ // lighthouse and two simplified fort complexes
+ ctx.fillStyle='#aaa58a';ctx.fillRect(4*S,2*S,8*S,5*S);ctx.fillStyle='#706f60';ctx.fillRect(5*S,3*S,6*S,3*S);
+ ctx.fillStyle='#d7c9a5';ctx.fillRect(7*S,1*S,2*S,5*S);ctx.fillStyle='#a94b3d';ctx.fillRect(7*S,1*S,2*S,1);
+ ctx.fillStyle='#a7a188';ctx.fillRect(50*S,2*S,10*S,5*S);ctx.fillStyle='#777865';ctx.fillRect(51*S,3*S,8*S,3*S);
+ ctx.fillStyle='#d6c59f';for(let i=0;i<5;i++)ctx.fillRect((51+i*2)*S,2*S,1*S,1*S);
+ // Cuban flag
+ ctx.fillStyle='#fff';ctx.fillRect(56*S,1*S,5*S,3);ctx.fillStyle='#1e4f91';ctx.fillRect(56*S,1*S,5*S,1);ctx.fillRect(56*S,3*S,5*S,1);ctx.fillStyle='#d84b40';ctx.beginPath();ctx.moveTo(56*S,1);ctx.lineTo(59*S,2.5);ctx.lineTo(56*S,4);ctx.fill();
+}
+function drawPeople(time){
+ for(const p of people){const bob=Math.sin(time/240+p.phase)*.6,x=p.x*S,y=(p.y+bob*.04)*S;
+  ctx.fillStyle='#25312e';ctx.fillRect(x-2,y+2,5,5);ctx.fillStyle=p.color;ctx.fillRect(x-2,y-2,5,5);ctx.fillStyle='#d4aa7c';ctx.fillRect(x-1,y-4,3,3);
+ }
+}
+function drawCars(){
+ for(const c of cars){const x=c.x*S,y=c.y*S;ctx.fillStyle='#242b2b';ctx.fillRect(x-5,y-3,11,7);ctx.fillStyle=c.color;ctx.fillRect(x-5,y-3,10,5);ctx.fillStyle='#a8c4c4';ctx.fillRect(x-3,y-2,3,2);ctx.fillRect(x+1,y-2,2,2);ctx.fillStyle='#252a2a';ctx.fillRect(x-3,y+3,2,1);ctx.fillRect(x+3,y+3,2,1)}
+}
+function drawPlayer(time){
+ const x=player.x*S,y=player.y*S;
+ ctx.fillStyle='#1b292b';ctx.fillRect(x-4,y+3,8,4);
+ ctx.fillStyle='#e8c7a0';ctx.fillRect(x-2,y-5,5,5);
+ ctx.fillStyle='#397b73';ctx.fillRect(x-3,y,7,6);
+ ctx.fillStyle='#263c42';ctx.fillRect(x-3,y+6,2,3);ctx.fillRect(x+1,y+6,2,3);
+ ctx.fillStyle='#202d30';ctx.fillRect(x-3,y-6,6,2);
+ if(player.path.length){ctx.fillStyle='#f5d47d';ctx.fillRect(x-1,y-10,2,2)}
+}
+function vignette(){
+ const g=ctx.createRadialGradient(W/2,W/2,W*.28,W/2,W/2,W*.72);
+ g.addColorStop(0,'rgba(10,23,27,0)');g.addColorStop(.72,'rgba(10,23,27,.06)');g.addColorStop(1,'rgba(10,23,27,.78)');
+ ctx.fillStyle=g;ctx.fillRect(0,0,W,W);
+}
+function drawLabels(){
+ if(!labels)return;
+ ctx.font='bold 7px monospace';ctx.textAlign='center';
+ ctx.fillStyle='#f2e7c6';ctx.fillText('BAHÍA DE LA HABANA',W/2,8*S);
+ ctx.fillStyle='#293b36';ctx.fillText('PLAZA CÍVICA',30*S,32*S);
+ ctx.fillStyle='#f3e2bd';ctx.fillText('MALECÓN',W/2,10*S);
+ ctx.textAlign='left';
+}
+function render(time){
+ ctx.clearRect(0,0,W,W);
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++)drawTile(x,y,tile(x,y));
+ drawBuildings();for(const [x,y] of palms)palm(x,y);drawFort();drawLabels();drawCars();drawPeople(time);drawPlayer(time);vignette();
+ requestAnimationFrame(render);
+}
+function findPath(start,end){
+ const key=(x,y)=>x+','+y,open=[{x:start.x,y:start.y,g:0,f:0,parent:null}],best=new Map([[key(start.x,start.y),0]]),closed=new Set();
+ while(open.length){
+  open.sort((a,b)=>a.f-b.f);const cur=open.shift(),k=key(cur.x,cur.y);
+  if(closed.has(k))continue;closed.add(k);
+  if(cur.x===end.x&&cur.y===end.y){const path=[];let n=cur;while(n.parent){path.push({x:n.x+.5,y:n.y+.5});n=n.parent}return path.reverse()}
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){
+   const x=cur.x+dx,y=cur.y+dy;if(!walkable(x,y))continue;
+   if(dx&&dy&&(!walkable(cur.x+dx,cur.y)||!walkable(cur.x,cur.y+dy)))continue;
+   const nk=key(x,y),g=cur.g+(dx&&dy?1.414:1);if(g>=(best.get(nk)??Infinity))continue;
+   best.set(nk,g);const h=Math.hypot(end.x-x,end.y-y);
+   open.push({x,y,g,f:g+h,parent:cur});
+  }
+ }
+ return [];
+}
+function moveTo(px,py){
+ const x=Math.floor(px/S),y=Math.floor(py/S);
+ if(!walkable(x,y)){coords.textContent='DESTINO: OBSTÁCULO';return}
+ const sx=Math.floor(player.x),sy=Math.floor(player.y);
+ player.path=findPath({x:sx,y:sy},{x,y});player.step=0;
+ coords.textContent=player.path.length?'RUTA: '+player.path.length+' TRAMOS':'DESTINO: AQUÍ';
+}
+function tick(){
+ if(player.path.length){const target=player.path[0],dx=target.x-player.x,dy=target.y-player.y,d=Math.hypot(dx,dy),speed=.075;
+  if(d<speed){player.x=target.x;player.y=target.y;player.path.shift()}else{player.x+=dx/d*speed;player.y+=dy/d*speed}
+ }
+ for(const c of cars){c.x+=c.speed*c.dir;if(c.x>66)c.x=-2;if(c.x< -2)c.x=66}
+ requestAnimationFrame(tick);
+}
+function pointer(e){const r=canvas.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*W,y=(e.clientY-r.top)/r.height*W;moveTo(x,y)}
+canvas.addEventListener('pointerdown',e=>{e.preventDefault();pointer(e)});
+document.getElementById('reset').addEventListener('click',()=>{player.x=31.5;player.y=43.5;player.path=[];coords.textContent='DESTINO: LIBRE'});
+document.getElementById('labels').addEventListener('click',e=>{labels=!labels;e.currentTarget.textContent='RÓTULOS: '+(labels?'ON':'OFF')});
+requestAnimationFrame(render);requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
