@@ -680,163 +680,26 @@ async function loadPowerGrid() {
     $("#power-grid-state").textContent = power.electricityAvailable ? "Con corriente" : "Sin corriente";
     $("#power-grid-state").classList.toggle("power-available", Boolean(power.electricityAvailable));
     $("#power-grid-state").classList.toggle("power-unavailable", !power.electricityAvailable);
-    $("#power-grid-circuit").textContent = power.circuitCode || "Sin circuito";
+    $("#power-grid-circuit").textContent = power.circuitCode || "Sin circuito asignado";
     $("#power-grid-generation").textContent = power.configured
-      ? formatPowerKw(power.availableGenerationKw) : "Sin configurar";
+      ? formatPowerKw(power.availableGenerationKw) : "Pendiente de configurar";
     $("#power-grid-demand").textContent = power.configured
-      ? formatPowerKw(power.demandKw) : "Sin configurar";
+      ? formatPowerKw(power.demandKw) : "Pendiente de configurar";
     const supply = Math.max(0, Math.min(100, Number(power.supplyPercent) || 0));
     $("#power-grid-supply").textContent = supply + "%";
     $("#power-grid-supply-fill").style.width = supply + "%";
-    $("#power-grid-mode").textContent = "Modo: " + (power.controlMode || "Control manual");
+    $("#power-grid-mode").textContent = "Despacho: " + (power.controlMode || "Control manual del juego");
     $("#power-grid-next-change").textContent = power.estimatedNextChangeAt
       ? "Próximo cambio: " + new Date(power.estimatedNextChangeAt).toLocaleTimeString("es-ES", {
         hour: "2-digit", minute: "2-digit"
       })
-      : "Próximo cambio: sin horario";
+      : "Próximo cambio: sin horario programado";
     reason.textContent = power.electricityAvailable
       ? power.configured
-        ? power.mode === "rotational" ? "El circuito está dentro de su tramo energizado del ciclo." : "El circuito recibe suministro en este momento."
-        : "La localidad todavía utiliza el control eléctrico manual anterior."
-      : (power.outageReason || "El suministro está interrumpido.");
+        ? power.mode === "rotational" ? "Tu circuito está dentro del tramo energizado de su ciclo simulado." : "El circuito recibe suministro dentro de la simulación."
+        : "El circuito todavía utiliza el control eléctrico inicial del juego."
+      : (power.outageReason || "El suministro simulado está interrumpido.");
     reason.classList.toggle("is-outage", !power.electricityAvailable);
-
-    const national = data.nationalReference || {};
-    const observations = national.observations || [];
-    const latest = observations[0];
-    const formatMw = (value) => new Intl.NumberFormat("es-ES", { maximumFractionDigits: 0 }).format(value) + " MW";
-    if (latest) {
-      $("#national-power-date").textContent = latest.date;
-      $("#national-power-available").textContent = formatMw(latest.peakAvailableMw);
-      $("#national-power-demand").textContent = formatMw(latest.peakDemandMw);
-      $("#national-power-deficit").textContent = formatMw(latest.peakDeficitMw);
-      $("#national-power-affected").textContent = formatMw(latest.forecastAffectedMw);
-    } else {
-      $("#national-power-date").textContent = "Sin registros";
-      for (const id of ["national-power-available", "national-power-demand", "national-power-deficit", "national-power-affected"]) {
-        $("#" + id).textContent = "—";
-      }
-    }
-    const nationalHistory = $("#national-power-history");
-    nationalHistory.replaceChildren();
-    for (const observation of observations) {
-      const row = document.createElement("div");
-      row.className = "national-power-history-row";
-      const date = document.createElement("strong");
-      date.textContent = observation.date;
-      const detail = document.createElement("small");
-      detail.textContent = "Disponible " + formatMw(observation.peakAvailableMw)
-        + " · Demanda " + formatMw(observation.peakDemandMw)
-        + " · Afectación " + formatMw(observation.forecastAffectedMw);
-      row.append(date, detail);
-      nationalHistory.append(row);
-    }
-    const source = national.source;
-    $("#national-power-source").textContent = source
-      ? source.name + ". " + (latest?.sourceNote || "") + " " + source.caveat
-      : "No hay una observación nacional de referencia cargada.";
-
-    const provincial = data.provincialReference || {};
-    const records = provincial.records || [];
-    const latestProvince = records[0];
-    $("#provincial-power-title").textContent = "Reporte de " + (provincial.provinceName || data.location?.provinceName || "tu provincia");
-    const provincialDate = latestProvince?.date || "Sin registros";
-    $("#provincial-power-date").textContent = provincialDate + (latestProvince ? " · parte hasta 15:00" : "");
-    const formatOptionalMw = (value) => value === null || value === undefined ? "No informado" : formatMw(value);
-    if (latestProvince) {
-      $("#provincial-power-max-outage").textContent = formatOptionalMw(latestProvince.maxOutageMw);
-      $("#provincial-power-max-time").textContent = latestProvince.maxOutageTime
-        ? "Hora " + latestProvince.maxOutageTime : "Día anterior al reporte";
-      if (latestProvince.latestServedMw !== null && latestProvince.latestServedMw !== undefined) {
-        $("#provincial-power-latest-label").textContent = "Demanda atendida · último dato";
-        $("#provincial-power-latest").textContent = formatMw(latestProvince.latestServedMw);
-        $("#provincial-power-latest-time").textContent = latestProvince.latestServedTime || "Hora no informada";
-      } else {
-        $("#provincial-power-latest-label").textContent = "Afectación · último dato";
-        $("#provincial-power-latest").textContent = formatOptionalMw(latestProvince.latestOutageMw);
-        $("#provincial-power-latest-time").textContent = latestProvince.latestOutageTime || "Hora no informada";
-      }
-      const low = latestProvince.serviceHoursMin;
-      const high = latestProvince.serviceHoursMax;
-      $("#provincial-power-service-hours").textContent =
-        low !== null && low !== undefined && high !== null && high !== undefined
-          ? low === high ? low + " h" : low + "–" + high + " h"
-          : "No informado";
-      $("#provincial-power-circuits").textContent =
-        latestProvince.circuitsAffected === null || latestProvince.circuitsAffected === undefined
-          ? "No informado" : String(latestProvince.circuitsAffected);
-    } else {
-      $("#provincial-power-max-outage").textContent = "Sin datos";
-      $("#provincial-power-max-time").textContent = "";
-      $("#provincial-power-latest-label").textContent = "Último dato publicado";
-      $("#provincial-power-latest").textContent = "Sin datos";
-      $("#provincial-power-latest-time").textContent = "";
-      $("#provincial-power-service-hours").textContent = "Sin datos";
-      $("#provincial-power-circuits").textContent = "Sin datos";
-    }
-
-    const highlights = $("#provincial-power-highlights");
-    highlights.replaceChildren();
-    if (latestProvince?.highlights?.length) {
-      for (const highlight of latestProvince.highlights) {
-        const item = document.createElement("p");
-        item.className = "provincial-power-highlight";
-        item.textContent = highlight;
-        highlights.append(item);
-      }
-    } else {
-      const empty = document.createElement("p");
-      empty.className = "presence-empty";
-      empty.textContent = latestProvince
-        ? "La empresa eléctrica no publicó incidencias textuales en este parte."
-        : "No hay reportes accesibles para esta provincia. Pinar del Río y Guantánamo no tienen canal público legible en la fuente.";
-      highlights.append(empty);
-    }
-
-    const provincialHistory = $("#provincial-power-history");
-    provincialHistory.replaceChildren();
-    for (const record of records) {
-      const row = document.createElement("article");
-      row.className = "provincial-power-history-row";
-      const date = document.createElement("strong");
-      date.textContent = record.date;
-      const detail = document.createElement("small");
-      const values = [];
-      if (record.maxOutageMw !== null && record.maxOutageMw !== undefined) values.push("Máxima afectación " + formatMw(record.maxOutageMw));
-      if (record.latestOutageMw !== null && record.latestOutageMw !== undefined) values.push("Última afectación " + formatMw(record.latestOutageMw));
-      if (record.latestServedMw !== null && record.latestServedMw !== undefined) values.push("Demanda atendida " + formatMw(record.latestServedMw));
-      if (record.serviceHoursMin !== null && record.serviceHoursMin !== undefined) {
-        values.push("Servicio " + record.serviceHoursMin
-          + (record.serviceHoursMax !== null && record.serviceHoursMax !== undefined && record.serviceHoursMax !== record.serviceHoursMin
-            ? "–" + record.serviceHoursMax : "") + " h");
-      }
-      detail.textContent = values.length ? values.join(" · ") : "La empresa no informó cifras para este día.";
-      row.append(date, detail);
-      provincialHistory.append(row);
-    }
-    const provincialSource = latestProvince?.source || "Empresas eléctricas provinciales";
-    const provincialCaveat = provincial.source?.caveat || "";
-    const sourceLinks = latestProvince?.sourcePosts || [];
-    const linksContainer = $("#provincial-power-links");
-    linksContainer.replaceChildren();
-    sourceLinks.forEach((value, index) => {
-      try {
-        const url = new URL(value);
-        if (url.protocol !== "https:") return;
-        const link = document.createElement("a");
-        link.href = url.href;
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
-        link.textContent = "Publicación original " + (index + 1) + " ↗";
-        linksContainer.append(link);
-      } catch {
-        // Ignore malformed source URLs from the external feed.
-      }
-    });
-    const sourceLinkText = sourceLinks.length ? " Publicaciones originales: " + linksContainer.childElementCount + "." : "";
-    $("#provincial-power-source").textContent = provincial.coverageAvailable
-      ? provincialSource + " · Datos recibidos " + latestProvince.feedUpdatedAt + ". " + provincialCaveat + sourceLinkText
-      : "Sin reporte disponible para este territorio. " + provincialCaveat;
 
     const units = $("#power-grid-units");
     units.replaceChildren();
@@ -892,7 +755,7 @@ async function loadPowerGrid() {
     return data;
   } catch (error) {
     $("#power-grid-state").textContent = "Sin datos";
-    $("#power-grid-reason").textContent = error.message || "No se pudo consultar la red eléctrica.";
+    $("#power-grid-reason").textContent = error.message || "No se pudo consultar la simulación eléctrica.";
     return null;
   }
 }
