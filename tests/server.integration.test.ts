@@ -71,33 +71,15 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(firstAliceHeartbeat.statusCode, 200);
   assert.equal(firstBobHeartbeat.statusCode, 200);
 
-  db.prepare(`INSERT INTO province_power_observations
-    (date, province_id, province_name, source_name, max_outage_mw, max_outage_time,
-      share_of_national_pct, latest_outage_mw, latest_outage_time, latest_served_mw,
-      latest_served_time, service_hours_min, service_hours_max, circuits_affected,
-      average_outage, longest_outage_circuit, longest_outage_duration,
-      highlights_json, source_posts_json, feed_updated_at, imported_at)
-    VALUES (?, 'la-habana', 'La Habana', 'Empresa Eléctrica de La Habana',
-      810, '20:00', 18.5, 720, '15:00', 940, '14:30', 8, 10, 12,
-      '7 horas', 'Circuito H-12', '4 horas', ?, ?, ?, ?)`)
-    .run(
-      "2026-12-02", JSON.stringify(["Afectación elevada durante el horario pico."]),
-      JSON.stringify(["https://example.com/parte-prueba"]),
-      new Date().toISOString(), new Date().toISOString()
-    );
-
   const powerDashboard = await request("GET", "/api/world/power", alice.cookie);
   assert.equal(powerDashboard.statusCode, 200, powerDashboard.body);
-  assert.equal(powerDashboard.json().nationalReference.observations[0].date, "2026-12-02");
-  assert.equal(powerDashboard.json().nationalReference.observations[0].peakAvailableMw, 1135);
-  assert.equal(powerDashboard.json().nationalReference.observations[0].peakDemandMw, 2800);
-  assert.equal(powerDashboard.json().nationalReference.observations[0].forecastAffectedMw, 1695);
-  assert.equal(powerDashboard.json().provincialReference.provinceId, "la-habana");
-  assert.equal(powerDashboard.json().provincialReference.coverageAvailable, true);
-  assert.equal(powerDashboard.json().provincialReference.records[0].date, "2026-12-02");
-  assert.equal(powerDashboard.json().provincialReference.records[0].maxOutageMw, 810);
-  assert.equal(powerDashboard.json().provincialReference.records[0].serviceHoursMin, 8);
-  assert.match(powerDashboard.json().provincialReference.source.caveat, /no sumar ni ordenar provincias/i);
+  assert.equal(powerDashboard.json().simulation, true);
+  assert.equal(powerDashboard.json().worldName, "Cuba Drak");
+  assert.equal("nationalReference" in powerDashboard.json(), false);
+  assert.equal("provincialReference" in powerDashboard.json(), false);
+  assert.ok(powerDashboard.json().location.localityId);
+  assert.ok(powerDashboard.json().power);
+  assert.ok(Array.isArray(powerDashboard.json().eventHistory));
 
   const telecomDashboard = await request("GET", "/api/world/telecom", alice.cookie);
   assert.equal(telecomDashboard.statusCode, 200, telecomDashboard.body);
@@ -265,6 +247,20 @@ test("two accounts share server-managed presence, travel and phone charging rule
   assert.equal(initialHousing.statusCode, 200, initialHousing.body);
   assert.equal(initialHousing.json().residence.localityId, "centro-habana");
   assert.equal(initialHousing.json().homeIsCurrentLocation, true);
+  assert.equal(initialHousing.json().electricityMeter.simulation, true);
+  assert.equal(typeof initialHousing.json().electricityMeter.periodConsumptionKwh, "number");
+  assert.equal(typeof initialHousing.json().electricityMeter.cumulativeConsumptionKwh, "number");
+  assert.match(initialHousing.json().residence.powerMeterId, /^MTR-/);
+
+  // The in-game electric meter advances only while the simulated local supply is available.
+  db.prepare("UPDATE housing_electricity_meters SET last_settled_at = ? WHERE character_id = ?")
+    .run(new Date(Date.now() - 60 * 60 * 1000).toISOString(), alice.session.character.id);
+  const electricityMeterAfterHour = await request("GET", "/api/housing", alice.cookie);
+  assert.equal(electricityMeterAfterHour.statusCode, 200);
+  if (electricityMeterAfterHour.json().services.electricityAvailable) {
+    assert.ok(electricityMeterAfterHour.json().electricityMeter.periodConsumptionKwh >= 0.17);
+    assert.ok(electricityMeterAfterHour.json().electricityMeter.cumulativeConsumptionKwh >= 0.17);
+  }
   const housingAddressUpdate = await request("PATCH", "/api/housing/residence", alice.cookie, {
     neighborhood: "Cayo Hueso",
     streetName: "San Rafael",
