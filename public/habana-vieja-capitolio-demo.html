@@ -37,8 +37,9 @@ canvas{display:block;width:100%;height:100%;image-rendering:pixelated;touch-acti
 <script>
 (()=>{'use strict';
 const canvas=document.getElementById('world'),ctx=canvas.getContext('2d'),frame=document.getElementById('frame'),status=document.getElementById('status');
-const W=canvas.width,H=canvas.height,C=36,R=34,TW=36,TH=18;
-let zoom=1.03,camX=0,camY=0,seed=81273;
+const W=canvas.width,H=canvas.height,C=48,R=44,TW=46,TH=23;
+let zoom=1.28,camX=0,camY=0,seed=81273;
+ctx.imageSmoothingEnabled=false;
 const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
 const pick=a=>a[Math.floor(rand()*a.length)];
 const floor=Array.from({length:R},()=>Array(C).fill('block'));
@@ -57,11 +58,11 @@ const palettes=[
 ];
 const P=(x,y,z=0)=>({x:W*.5+(x-y)*TW*zoom*.5+camX,y:H*.40+(x+y)*TH*zoom*.5-z*zoom+camY});
 function poly(points,fill,stroke='#2c39342b',line=1){
- ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+ ctx.beginPath();ctx.moveTo(Math.round(points[0].x),Math.round(points[0].y));for(let i=1;i<points.length;i++)ctx.lineTo(Math.round(points[i].x),Math.round(points[i].y));ctx.closePath();ctx.fillStyle=fill;ctx.fill();
  if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=Math.max(.65,line*zoom);ctx.stroke()}
 }
 function line(a,b,color,width=1){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=color;ctx.lineWidth=Math.max(.7,width*zoom);ctx.stroke()}
-function box(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+function box(x,y,w,h,c){const px=Math.round(x),py=Math.round(y);ctx.fillStyle=c;ctx.fillRect(px,py,Math.max(1,Math.round(w)),Math.max(1,Math.round(h)))}
 function tile(x,y,type){if(x>=0&&x<C&&y>=0&&y<R)floor[y][x]=type}
 function area(x,y,w,h,type){for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)tile(i,j,type)}
 function roadX(x,name){for(let y=0;y<R;y++){tile(x,y,'road');if(x>0)tile(x-1,y,'side');if(x+1<C)tile(x+1,y,'side')}labels.push({x:x+.5,y:4.1,text:name,axis:'v'})}
@@ -75,8 +76,8 @@ function lot(x,y,w,d,kind='home',height=null){
 function markLot(x,y,w,d){for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++)if(i>=0&&i<C&&j>=0&&j<R)solid[j][i]=true}
 function makeScene(){
  // Real-world-inspired street skeleton: Neptuno, Prado, San Jose, Dragones and cross streets.
- roadX(6,'NEPTUNO');roadX(13,'PRADO');roadX(22,'SAN JOSÉ');roadX(29,'DRAGONES');
- roadY(5,'ZULUETA');roadY(12,'SAN MARTÍN');roadY(20,'INDUSTRIA');roadY(27,'BARCELONA');
+ roadX(6,'NEPTUNO');roadX(13,'PRADO');roadX(22,'SAN JOSÉ');roadX(29,'DRAGONES');roadX(37,'MONSERRATE');roadX(44,'AGUIAR');
+ roadY(5,'ZULUETA');roadY(12,'SAN MARTÍN');roadY(20,'INDUSTRIA');roadY(27,'BARCELONA');roadY(35,'AMISTAD');roadY(42,'ÁGUILA');
  // Specific public spaces and landmark plots.
  area(14,6,7,5,'park');area(14,6,7,5,'park');
  area(13,21,10,5,'park');
@@ -97,6 +98,12 @@ function makeScene(){
  [0,14,4,5,'home',32],[30,13,5,5,'home',35]
  ];
  for(const b of homes)lot(...b);
+ // Extra urban blocks extend the playable sample beyond the first postcard-sized cluster.
+ // Each parcel is separated by street/sidewalk bands and receives a varied low-rise Havana facade.
+ for(let yy=1;yy<R-3;yy+=5){for(let xx=1;xx<C-3;xx+=5){
+  let free=true;for(let j=yy;j<yy+3;j++)for(let i=xx;i<xx+3;i++)if(floor[j][i]!=='block'||solid[j][i])free=false;
+  if(free){const ww=2+(rand()>.55?1:0),dd=2+(rand()>.55?1:0);lot(xx,yy,ww,dd,pick(['home','home','shop']),pick([25,29,33,38,42]));}
+ }}
  // Gran Teatro de La Habana (Alicia Alonso), west of Parque Central.
  markLot(7,6,5,5);
  // Capitolio, an individual monumental structure rather than a normal house.
@@ -117,9 +124,9 @@ function makeScene(){
   const horizontal=rand()>.5,lane=pick([5.5,12.5,20.5,27.5,6.5,13.5,22.5,29.5]);
   people.push({x:horizontal?rand()*34:lane,y:horizontal?lane:rand()*32,phase:rand()*6,color:pick(['#c65a49','#d9bd91','#477c80','#e2d5bb','#66804e','#b77a51'])});
  }
- for(let i=0;i<10;i++){
-  const horizontal=rand()>.5,lane=pick([5.5,12.5,20.5,27.5]);
-  cars.push({x:horizontal?rand()*34:pick([6.5,13.5,22.5,29.5]),y:horizontal?lane:rand()*32,axis:horizontal?'x':'y',dir:rand()>.5?1:-1,speed:.003+rand()*.004,color:pick(['#c9a64e','#b84c3f','#467987','#dfd1ae','#62784d']),bus:i===0});
+ for(let i=0;i<14;i++){
+  const horizontal=rand()>.5,lane=pick([5.5,12.5,20.5,27.5,35.5,42.5]);
+  cars.push({x:horizontal?rand()*46:pick([6.5,13.5,22.5,29.5,37.5,44.5]),y:horizontal?lane:rand()*42,axis:horizontal?'x':'y',dir:rand()>.5?1:-1,speed:.003+rand()*.004,color:pick(['#c9a64e','#b84c3f','#467987','#dfd1ae','#62784d']),bus:i===0});
  }
 }
 makeScene();
@@ -166,8 +173,14 @@ function drawHouse(b){
  line(ta,tb,'#ead8b5',1.4);line(ta,td,'#c7b492',1);
  for(let i=0;i<w*2;i++){const p=P(x+w,y+(i+.5)*d/(w*2),h*.25+rand()*h*.45);box(p.x,p.y,1.4*zoom,2*zoom,i%2?'#8a7463':'#e5cba6')}
  const n=Math.max(2,Math.floor((w+d)*.65));
- for(let i=1;i<=Math.ceil(d*.85);i++){const p=P(x+w,y+d*i/(Math.ceil(d*.85)+1),h*.58);windowUnit(p,zoom,style%3!==1)}
- for(let i=1;i<=Math.ceil(w*.85);i++){const p=P(x+w*i/(Math.ceil(w*.85)+1),y+d,h*.58);windowUnit(p,zoom,style%4===0||style%4===2)}
+ for(let i=1;i<=Math.ceil(d*.85);i++){const p=P(x+w,y+d*i/(Math.ceil(d*.85)+1),h*.58);windowUnit(p,zoom,style%3!==1);if(i%2===0){box(p.x-5*zoom,p.y-7*zoom,1*zoom,8*zoom,'#80634d');box(p.x+4*zoom,p.y-7*zoom,1*zoom,8*zoom,'#80634d')}}
+ for(let i=1;i<=Math.ceil(w*.85);i++){const p=P(x+w*i/(Math.ceil(w*.85)+1),y+d,h*.58);windowUnit(p,zoom,style%4===0||style%4===2);if(i%2===1){box(p.x-5*zoom,p.y-7*zoom,1*zoom,8*zoom,'#80634d');box(p.x+4*zoom,p.y-7*zoom,1*zoom,8*zoom,'#80634d')}}
+ // Hand-placed pixel clusters: plaster chips, rain streaks, drainpipes and balcony shadows.
+ for(let k=0;k<Math.ceil((w+d)*1.8);k++){const sideFace=rand()>.5,px=sideFace?P(x+w,y+rand()*d,rand()*h*.72):P(x+rand()*w,y+d,rand()*h*.72);box(px.x,px.y,2*zoom,1*zoom,rand()>.5?'#f0d9b1':'#806c5b')}
+ for(let k=0;k<Math.max(2,Math.floor(w));k++){const px=P(x+.35+k*.8,y+d,h*.18);box(px.x,px.y,1*zoom,8*zoom,'#8d715a');box(px.x-1*zoom,px.y+7*zoom,3*zoom,1*zoom,'#dfc59e')}
+ // Roof parapet blocks and rooftop laundry lines.
+ for(let k=0;k<w*2;k++){const rp=P(x+k*.5,y,h+1);box(rp.x,rp.y,2*zoom,2*zoom,'#d9c8a7')}
+ const laundry=P(x+w*.28,y+d*.25,h+3);box(laundry.x-5*zoom,laundry.y,4*zoom,4*zoom,'#eee0c5');box(laundry.x,laundry.y+1*zoom,4*zoom,3*zoom,'#a9c0b5');box(laundry.x+5*zoom,laundry.y,3*zoom,4*zoom,'#d0a18a')
  // Entry doors and mouldings.
  const door=P(x+w*.52,y+d,h*.25);box(door.x-3*zoom,door.y-7*zoom,6*zoom,9*zoom,'#654835');box(door.x-2*zoom,door.y-6*zoom,4*zoom,7*zoom,'#bd986f');
  if(kind==='shop'||kind==='hotel'){
@@ -326,7 +339,7 @@ function screenToWorld(cx,cy){
 let pointers=new Map(),gesture=null;
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),middle=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
 function setZoom(next,anchor){
- const old=zoom;next=Math.max(.62,Math.min(1.85,next));if(next===old)return;
+ const old=zoom;next=Math.max(.55,Math.min(2.65,next));if(next===old)return;
  const ax=anchor?.x??W/2,ay=anchor?.y??H/2,wx=(ax-W/2-camX)/old,wy=(ay-H*.4-camY)/old;
  zoom=next;camX=ax-W/2-wx*zoom;camY=ay-H*.4-wy*zoom;status.textContent='ZOOM '+Math.round(zoom*100)+'%';
 }
@@ -348,14 +361,14 @@ function endPointer(e){
 canvas.addEventListener('pointerup',endPointer);canvas.addEventListener('pointercancel',endPointer);
 document.getElementById('plus').onclick=()=>setZoom(zoom*1.16);
 document.getElementById('minus').onclick=()=>setZoom(zoom/1.16);
-document.getElementById('home').onclick=()=>{zoom=1.03;camX=0;camY=0;player.path=[];status.textContent='ZOOM 103%'};
+document.getElementById('home').onclick=()=>{zoom=1.28;camX=0;camY=0;player.path=[];status.textContent='ZOOM 128%'};
 function update(){
  if(player.path.length){const t=player.path[0],dx=t.x-player.x,dy=t.y-player.y,d=Math.hypot(dx,dy),s=.035;if(d<s){player.x=t.x;player.y=t.y;player.path.shift()}else{player.x+=dx/d*s;player.y+=dy/d*s}}
- for(const c of cars){c[c.axis]+=c.speed*c.dir;if(c[c.axis]>36)c[c.axis]=-1;if(c[c.axis]<-1)c[c.axis]=36}
+ for(const c of cars){c[c.axis]+=c.speed*c.dir;if(c[c.axis]>48)c[c.axis]=-1;if(c[c.axis]<-1)c[c.axis]=48}
  for(const p of people){p.phase+=.02;if(p.x%10<8)p.x+=.00022;else p.y+=.00022}
  requestAnimationFrame(update);
 }
-status.textContent='ZOOM 103%';requestAnimationFrame(draw);requestAnimationFrame(update);
+status.textContent='ZOOM 128%';requestAnimationFrame(draw);requestAnimationFrame(update);
 })();
 </script>
 </body>
