@@ -69,6 +69,39 @@ test("settings exposes the real server-backed mobile charging action", () => {
   assert.ok(css.includes(".phone-settings-charge"));
 });
 
+test("electricity app shows fictional Cuba Drak simulation and no real-world reporting panels", () => {
+  assert.ok(html.includes("ENERGÍA · SIMULACIÓN DEL MUNDO"));
+  assert.ok(html.includes("circuito de tu barrio"));
+  assert.ok(!html.includes('class="national-power-reference"'));
+  assert.ok(!html.includes('class="provincial-power-report"'));
+  const powerStart = appJs.indexOf("async function loadPowerGrid()");
+  const powerEnd = appJs.indexOf('$("#refresh-power-grid")?.addEventListener', powerStart);
+  const renderer = appJs.slice(powerStart, powerEnd);
+  assert.ok(renderer.includes('api("/api/world/power")'));
+  assert.ok(!renderer.includes("nationalReference"));
+  assert.ok(!renderer.includes("provincialReference"));
+});
+
+test("home screen displays a persistent monthly electric meter reading in kWh", () => {
+  assert.ok(html.includes('id="housing-meter-consumption"'));
+  assert.ok(html.includes('id="housing-meter-cumulative"'));
+  assert.ok(appJs.includes("data.electricityMeter || {}"));
+  assert.ok(appJs.includes('"/api/housing"'));
+  assert.ok(css.includes(".housing-meter-reading"));
+});
+
+test("each phone app receives its own CD OS theme and matching visual skin", () => {
+  const start = appJs.indexOf("const PHONE_NATIVE_APP_DESIGNS = {");
+  const end = appJs.indexOf("};", start);
+  const registry = appJs.slice(start, end);
+  const themes = [...registry.matchAll(/theme: "([^"]+)"/g)].map((match) => match[1]);
+  assert.ok(themes.length >= 18, "all main phone apps need a native visual identity");
+  for (const theme of themes) {
+    assert.ok(css.includes(`.device-app-view[data-app-theme="${theme}"]`), `missing app theme skin: ${theme}`);
+  }
+  assert.ok(appJs.includes('dataset.appTheme = design.theme'));
+});
+
 test("Servicios has electricity, water and internet subviews inside the phone", () => {
   assert.ok(html.includes('data-service-focus="electricity"'));
   assert.ok(html.includes('data-service-focus="water"'));
