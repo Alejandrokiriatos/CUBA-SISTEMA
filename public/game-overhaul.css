@@ -1650,3 +1650,15 @@ body:has(#game-panel:not(.hidden)) .site-header{display:none!important}
 #game-panel .housing-meter-reading>span{color:#8b6b42;font-size:8px;font-weight:900;letter-spacing:.06em;text-transform:uppercase}
 #game-panel .housing-meter-reading>strong{color:#38564a;font-size:19px;font-variant-numeric:tabular-nums;letter-spacing:-.04em}
 #game-panel .housing-meter-reading>small{color:#88765e;font-size:8px;line-height:1.4}
+
+
+#game-panel .device-app-view[data-app-theme="housing"] .housing-facts-grid{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+#game-panel .device-app-view[data-app-theme="housing"] .housing-meter-reading{
+  grid-column:1/-1;
+  padding:14px;
+}
+#game-panel .device-app-view[data-app-theme="housing"] .housing-meter-reading>strong{
+  font-size:25px;
+}
