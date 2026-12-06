@@ -92,7 +92,7 @@ app.get("/api/health", async () => ({ ok: true, service: "cuba-drak-api", versio
 app.get("/api/ready", async (_request, reply) => {
   try {
     db.prepare("SELECT 1").get();
-    const requiredTables = ["accounts", "sessions", "characters", "player_wallets", "player_phones"];
+    const requiredTables = ["accounts", "sessions", "characters", "player_wallets", "player_phones", "housing_electricity_meters"];
     const placeholders = requiredTables.map(() => "?").join(", ");
     const rows = db.prepare(`SELECT name FROM sqlite_master
       WHERE type = 'table' AND name IN (${placeholders})`).all(...requiredTables) as { name: string }[];
@@ -684,7 +684,6 @@ app.get("/api/world/power", async (request, reply) => {
     },
     power: {
       ...power,
-      actualAvailability: Boolean(infrastructure.electricity_available),
       controlMode: power.mode === "manual" ? "Control manual" : power.mode === "rotational" ? "Cortes rotativos" : "Despacho por generación"
     },
     province: grid ? {
