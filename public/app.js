@@ -291,8 +291,10 @@ function renderPhoneNativeAppbar(appId) {
   if (!bar) return;
   if (!design) {
     bar.classList.add("hidden");
+    delete $("#phone-app-screen").dataset.appTheme;
     return;
   }
+  $("#phone-app-screen").dataset.appTheme = design.theme;
   bar.className = "phone-native-appbar app-theme-" + design.theme;
   $("#phone-native-app-icon").textContent = design.icon;
   $("#phone-native-app-name").textContent = design.title;
@@ -1509,7 +1511,15 @@ async function loadHousing() {
     $("#housing-location").textContent = home.neighborhood + " · " + home.localityName + " · " + home.provinceName;
     $("#housing-tenure").textContent = HOUSING_TENURE_LABELS[home.tenureType] || home.tenureType.toUpperCase();
     $("#housing-type").textContent = HOUSING_TYPE_LABELS[home.dwellingType] || home.dwellingType;
-    $("#housing-meter").textContent = home.powerMeterId;
+    $("#housing-meter").textContent = "Contador " + home.powerMeterId;
+    const electricityMeter = data.electricityMeter || {};
+    const periodKwh = Number(electricityMeter.periodConsumptionKwh || 0);
+    const cumulativeKwh = Number(electricityMeter.cumulativeConsumptionKwh || 0);
+    $("#housing-meter-consumption").textContent = periodKwh.toLocaleString("es-ES", {
+      minimumFractionDigits: 2, maximumFractionDigits: 2
+    }) + " kWh";
+    $("#housing-meter-cumulative").textContent = "Consumo acumulado: " +
+      cumulativeKwh.toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " kWh";
     $("#housing-neighborhood").textContent = home.neighborhood;
 
     const services = data.services || {};
