@@ -58,3 +58,24 @@ test("meter settlement ignores negative elapsed time and caps long inactive gaps
   assert.equal(longGap.elapsedHours, 12);
   assert.equal(longGap.consumedKwh, 2.16);
 });
+
+
+test("frequent short readings preserve the household meter's fractional kWh", () => {
+  let reading = {
+    billingPeriod: "2026-12",
+    periodConsumptionKwh: 0,
+    cumulativeConsumptionKwh: 0,
+    lastSettledAt: "2026-12-05T00:00:00.000Z"
+  };
+  for (let step = 1; step <= 120; step += 1) {
+    const nextTime = new Date(Date.parse(reading.lastSettledAt) + 30_000).toISOString();
+    const settled = settleHouseholdElectricityMeter(reading, true, nextTime);
+    reading = {
+      billingPeriod: settled.billingPeriod,
+      periodConsumptionKwh: settled.periodConsumptionKwh,
+      cumulativeConsumptionKwh: settled.cumulativeConsumptionKwh,
+      lastSettledAt: settled.lastSettledAt
+    };
+  }
+  assert.ok(Math.abs(reading.periodConsumptionKwh - HOUSEHOLD_BASE_LOAD_KW) < 0.00001);
+});
