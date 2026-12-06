@@ -1518,3 +1518,135 @@ body:has(#game-panel:not(.hidden)) .site-header{display:none!important}
 #game-panel .water-service-foot p strong{color:#285c53;font-size:10px}
 #game-panel .water-service-note{margin:0;padding:10px;border:1px dashed #b9d8cb;border-radius:10px;color:#617c73;font-size:8px;line-height:1.5}
 @media(max-width:380px){#game-panel .water-service-metrics{grid-template-columns:1fr}}
+
+
+/* Cada aplicación conserva el lenguaje visual de CD OS, pero tiene identidad propia. */
+#game-panel .device-app-view[data-app-theme] {
+  --app-accent:#4c8f80;
+  --app-deep:#244d46;
+  --app-tint:#e9f4ed;
+  --app-line:#cbded4;
+  background:var(--app-tint);
+  color:var(--app-deep);
+}
+#game-panel .device-app-view[data-app-theme] .phone-native-appbar {
+  margin:8px 0 12px;
+  padding:11px 12px;
+  border:1px solid color-mix(in srgb,var(--app-accent) 30%,white);
+  border-radius:15px;
+  background:linear-gradient(120deg,var(--app-accent),var(--app-deep));
+  box-shadow:0 8px 18px color-mix(in srgb,var(--app-accent) 22%,transparent);
+}
+#game-panel .device-app-view[data-app-theme] .phone-native-app-copy strong,
+#game-panel .device-app-view[data-app-theme] .phone-native-app-copy small,
+#game-panel .device-app-view[data-app-theme] .phone-native-app-chip{color:#fff}
+#game-panel .device-app-view[data-app-theme] .phone-native-app-chip {
+  border:1px solid #ffffff55;
+  border-radius:999px;
+  background:#ffffff20;
+}
+#game-panel .device-app-view[data-app-theme] #phone-app-title{color:var(--app-deep)}
+#game-panel .device-app-view[data-app-theme] #phone-app-description{color:color-mix(in srgb,var(--app-deep) 72%,white)}
+#game-panel .device-app-view[data-app-theme] .phone-system-screen-host{
+  border-color:var(--app-line);
+  border-radius:15px;
+  background:color-mix(in srgb,var(--app-tint) 70%,white);
+}
+#game-panel .device-app-view[data-app-theme] .phone-system-screen-host .section-heading.screen-title h2,
+#game-panel .device-app-view[data-app-theme] .phone-system-screen-host h3{
+  color:var(--app-deep);
+}
+#game-panel .device-app-view[data-app-theme] .phone-system-screen-host .detail-card,
+#game-panel .device-app-view[data-app-theme] .phone-system-screen-host .panel,
+#game-panel .device-app-view[data-app-theme] .phone-system-screen-host article{
+  border-color:var(--app-line);
+}
+#game-panel .device-app-view[data-app-theme] .phone-system-screen-host .primary-button,
+#game-panel .device-app-view[data-app-theme] .phone-system-screen-host .phone-system-action.success{
+  border-color:var(--app-accent);
+  background:var(--app-accent);
+  color:white;
+}
+#game-panel .device-app-view[data-app-theme] .phone-social-banner{
+  border-color:var(--app-line);
+  background:linear-gradient(115deg,var(--app-tint),color-mix(in srgb,var(--app-accent) 15%,white));
+}
+#game-panel .device-app-view[data-app-theme] .phone-social-badge{
+  background:linear-gradient(145deg,color-mix(in srgb,var(--app-accent) 72%,white),var(--app-accent));
+}
+
+/* Mapas: cartografía verde y superficies topográficas. */
+#game-panel .device-app-view[data-app-theme="maps"]{--app-accent:#39866f;--app-deep:#214f43;--app-tint:#e8f1df;--app-line:#c8d9bf}
+#game-panel .device-app-view[data-app-theme="maps"] .world-map-frame{border:2px solid #8ead85;border-radius:14px;overflow:hidden}
+#game-panel .device-app-view[data-app-theme="maps"] .map-card{background:#f2f5e9}
+
+/* Transporte: azul de terminal, horarios y rutas. */
+#game-panel .device-app-view[data-app-theme="transport"]{--app-accent:#287fae;--app-deep:#184d70;--app-tint:#e6f2f8;--app-line:#c6dce8}
+#game-panel .device-app-view[data-app-theme="transport"] .fleet-hero,
+#game-panel .device-app-view[data-app-theme="transport"] .fleet-panel{border-radius:15px;background:linear-gradient(145deg,#f4fbff,#dcecf5)}
+#game-panel .device-app-view[data-app-theme="transport"] .fleet-live{color:#247ba8}
+
+/* Empleo: bolsa laboral con acentos ciruela y dorado. */
+#game-panel .device-app-view[data-app-theme="jobs"]{--app-accent:#7556a4;--app-deep:#49366d;--app-tint:#f0ebf7;--app-line:#d9cce9}
+#game-panel .device-app-view[data-app-theme="jobs"] .employment-status-panel,
+#game-panel .device-app-view[data-app-theme="jobs"] .job-task-item{border-left:4px solid #9c7ac6}
+
+/* TropiChat y MiBarrio: dos expresiones sociales del mismo sistema. */
+#game-panel .device-app-view[data-app-theme="tropichat"]{--app-accent:#168f7b;--app-deep:#145e52;--app-tint:#e4f5ef;--app-line:#c2e5d8}
+#game-panel .device-app-view[data-app-theme="tropichat"] .phone-social-banner{background:linear-gradient(115deg,#d7f7e9,#e4f4f9)}
+#game-panel .device-app-view[data-app-theme="mibarrio"]{--app-accent:#c47b4d;--app-deep:#70452f;--app-tint:#fbefe3;--app-line:#edd3bd}
+#game-panel .device-app-view[data-app-theme="mibarrio"] .phone-social-banner{background:linear-gradient(115deg,#ffe2c5,#f6e9d8)}
+#game-panel .device-app-view[data-app-theme="mibarrio"] .phone-social-privacy{border-color:#dfb58b;background:#fff6e9}
+
+/* Mercado: escaparate cálido, productos en tarjetas y precios destacados. */
+#game-panel .device-app-view[data-app-theme="market"]{--app-accent:#c7792c;--app-deep:#74451f;--app-tint:#fbf0df;--app-line:#edd5b5}
+#game-panel .device-app-view[data-app-theme="market"] .market-item,
+#game-panel .device-app-view[data-app-theme="market"] .market-shop-card{background:#fffaf1;border-radius:13px;box-shadow:0 4px 12px #88552a12}
+#game-panel .device-app-view[data-app-theme="market"] .market-price{color:#a85e20;font-weight:900}
+
+/* Empresa: panel de negocio sobrio, con verde petróleo. */
+#game-panel .device-app-view[data-app-theme="business"]{--app-accent:#397866;--app-deep:#234c41;--app-tint:#e9f2ec;--app-line:#c9ddd0}
+#game-panel .device-app-view[data-app-theme="business"] .business-layout,
+#game-panel .device-app-view[data-app-theme="business"] .business-production-panel{border-radius:14px;background:#f6faf6}
+#game-panel .device-app-view[data-app-theme="business"] .business-item{border-left:3px solid #5b9b82}
+
+/* Banco: banca móvil azul; cifras y operaciones quedan visualmente separadas. */
+#game-panel .device-app-view[data-app-theme="bank"]{--app-accent:#236b91;--app-deep:#183f5b;--app-tint:#e8f1f7;--app-line:#c6dce8}
+#game-panel .device-app-view[data-app-theme="bank"] .balance-card{border:1px solid #bdd5e3;border-radius:14px;background:linear-gradient(145deg,#f9fdff,#dcecf5);color:#19445e}
+#game-panel .device-app-view[data-app-theme="bank"] .balance-card strong{color:#15577c}
+#game-panel .device-app-view[data-app-theme="bank"] .atm-panel,
+#game-panel .device-app-view[data-app-theme="bank"] .transfer-panel{border-color:#c3d9e7;border-radius:14px;background:#f8fcff}
+
+/* Perfil y vivienda: identidad y hogar con calidez diferenciada. */
+#game-panel .device-app-view[data-app-theme="profile"]{--app-accent:#775bb4;--app-deep:#493775;--app-tint:#f0ecfa;--app-line:#d9d0ed}
+#game-panel .device-app-view[data-app-theme="profile"] .profile-card{border-top:4px solid #9277ca;background:#fbf9ff}
+#game-panel .device-app-view[data-app-theme="housing"]{--app-accent:#b87943;--app-deep:#704a2e;--app-tint:#f8eee2;--app-line:#e8d2ba}
+#game-panel .device-app-view[data-app-theme="housing"] .housing-address-panel,
+#game-panel .device-app-view[data-app-theme="housing"] .housing-form-panel,
+#game-panel .device-app-view[data-app-theme="housing"] .housing-history-panel{border-radius:14px;background:#fffaf4}
+
+/* Servicios: energía, agua e Internet con lenguaje de centro de servicios. */
+#game-panel .device-app-view[data-app-theme="services"]{--app-accent:#218b99;--app-deep:#185968;--app-tint:#e5f3f4;--app-line:#c5e0e2}
+#game-panel .device-app-view[data-app-theme="services"] .phone-service-tile{border-radius:14px;border-color:var(--app-line);background:#f8ffff}
+#game-panel .device-app-view[data-app-theme="services"] .power-grid-panel{border-top:4px solid #3898a3;background:#f5fbfb}
+
+/* Avisos, navegador y herramientas del sistema. */
+#game-panel .device-app-view[data-app-theme="notifications"]{--app-accent:#c18432;--app-deep:#704c20;--app-tint:#fbf3e4;--app-line:#ead9b7}
+#game-panel .device-app-view[data-app-theme="notifications"] .notification-card{border-left:4px solid #d09a46;background:#fffaf0}
+#game-panel .device-app-view[data-app-theme="browser"]{--app-accent:#4778a4;--app-deep:#294c70;--app-tint:#eaf1f8;--app-line:#cfdeec}
+#game-panel .device-app-view[data-app-theme="browser"] .more-hero{border-radius:15px;background:linear-gradient(130deg,#e4effa,#f2f6fb)}
+#game-panel .device-app-view[data-app-theme="calls"]{--app-accent:#26866f;--app-deep:#175846;--app-tint:#e7f5ef;--app-line:#c9e5d9}
+#game-panel .device-app-view[data-app-theme="sms"]{--app-accent:#4b79ae;--app-deep:#284c76;--app-tint:#eaf1fa;--app-line:#ceddf0}
+#game-panel .device-app-view[data-app-theme="store"]{--app-accent:#7965ad;--app-deep:#4c3c79;--app-tint:#f0edfa;--app-line:#d9d2ec}
+#game-panel .device-app-view[data-app-theme="contacts"]{--app-accent:#667b88;--app-deep:#3b515e;--app-tint:#edf2f4;--app-line:#d5e0e4}
+#game-panel .device-app-view[data-app-theme="settings"]{--app-accent:#697784;--app-deep:#3e4a55;--app-tint:#eef1f3;--app-line:#d8dfe3}
+
+/* Contador eléctrico de la vivienda: lectura sencilla y destacada en kWh. */
+#game-panel .housing-meter-reading{
+  display:grid;gap:5px;align-content:center;padding:12px 13px;
+  border:1px solid #d9c6a7;border-radius:14px;
+  background:linear-gradient(135deg,#fff9ed,#f4ead8);
+}
+#game-panel .housing-meter-reading>span{color:#8b6b42;font-size:8px;font-weight:900;letter-spacing:.06em;text-transform:uppercase}
+#game-panel .housing-meter-reading>strong{color:#38564a;font-size:19px;font-variant-numeric:tabular-nums;letter-spacing:-.04em}
+#game-panel .housing-meter-reading>small{color:#88765e;font-size:8px;line-height:1.4}
