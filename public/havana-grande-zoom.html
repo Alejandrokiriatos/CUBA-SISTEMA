@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><meta name="theme-color" content="#14232a"><title>Cuba Drak · Habana viva isométrica</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;background:#101b20;color:#f1ead8;font-family:system-ui, sans-serif}body{padding:10px}.app{max-width:1120px;margin:auto}header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}.brand{display:flex;gap:10px;align-items:center}.logo{background:#d74b3e;padding:10px;font-weight:950;box-shadow:3px 3px #71332c}h1{font-size:14px;letter-spacing:.1em;margin:0}.sub{font-size:9px;color:#aebdb2;letter-spacing:.12em;margin-top:3px}.actions{display:flex;gap:5px}button{background:#20383a;color:#f5ecd8;border:1px solid #58716a;border-radius:6px;padding:8px 10px;font-weight:800}.frame{position:relative;width:100%;height:min(78vh,850px);min-height:440px;border:3px solid #36564d;overflow:hidden;background:#486c5c;touch-action:none;box-shadow:0 14px 45px #0009}canvas{width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none}.hud{position:absolute;top:9px;left:9px;right:9px;display:flex;justify-content:space-between;pointer-events:none;gap:8px}.pill,.legend{background:#102328eF;border:1px solid #b8c4a566;padding:7px 9px;border-radius:6px;font-size:10px;box-shadow:2px 2px #07131666}.pill b{color:#f2c477}.legend{position:absolute;bottom:9px;left:9px;pointer-events:none;font-size:9px}.help{font-size:11px;color:#b3c1b7;line-height:1.5;padding:9px 2px}.help b{color:#f1ce8b}@media(max-width:560px){body{padding:5px}.logo{padding:8px}h1{font-size:11px}.sub{font-size:7px}button{padding:7px 8px;font-size:10px}.frame{height:76vh;min-height:420px}.pill{font-size:8px;padding:6px}.legend{font-size:8px}.help{font-size:10px}}
+</style></head><body><main class="app">
+<header><div class="brand"><div class="logo">CD</div><div><h1>CUBA DRAK / LA HABANA</h1><div class="sub">BARRIOS DE LA HABANA · ISOMÉTRICO 2:1</div></div></div><div class="actions"><button id="minus">−</button><button id="plus">+</button><button id="home">CENTRAR</button></div></header>
+<div class="frame" id="frame"><canvas id="world" width="1200" height="900"></canvas><div class="hud"><div class="pill"><b>⌖</b> HABANA · DISTRITO URBANO</div><div class="pill" id="status">ZOOM 100%</div></div><div class="legend">PELLIZCA PARA ZOOM · ARRASTRA PARA EXPLORAR · TOCA UNA CALLE PARA CAMINAR</div></div>
+<div class="help"><b>Más ciudad, más cerca y con zoom táctil.</b> Esta versión amplía el sector, permite desplazar la cámara y acercar/alejar con dos dedos. Las manzanas, fachadas y detalles se generan localmente; no necesita conexión ni descargar imágenes.</div>
+</main>
+<script>
+(()=>{
+const canvas=document.getElementById('world'),ctx=canvas.getContext('2d'),frame=document.getElementById('frame'),status=document.getElementById('status');
+const W=canvas.width,H=canvas.height,N=64,TW=26,TH=13;
+let zoom=.82,camX=0,camY=0,labels=true,seed=92217,lastTap=0;
+const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296},pick=a=>a[Math.floor(rand()*a.length)];
+const ground=Array.from({length:N},()=>Array(N).fill('grass')),solid=Array.from({length:N},()=>Array(N).fill(false));
+const buildings=[],props=[],people=[],cars=[];
+const palette=[
+ ['#d9b991','#aa8068','#984f43'],['#c7d0b5','#899d91','#687d78'],['#e2c27f','#b3835e','#9c5143'],['#d8a48d','#a66d61','#547b78'],['#d7c9aa','#9b8d7a','#77746c'],['#d6c3a0','#a98a70','#a35a4b'],['#c5b5a0','#8d8178','#77766e'],['#e0c69a','#b28a62','#55736d']
+];
+function tile(x,y,t){if(x>=0&&y>=0&&x<N&&y<N)ground[y][x]=t}
+function P(x,y,z=0){return{x:W/2+(x-y)*TW*zoom/2+camX,y:H*.42+(x+y)*TH*zoom/2-z*zoom+camY}}
+function poly(a,c,stroke){ctx.beginPath();ctx.moveTo(a[0].x,a[0].y);for(let i=1;i<a.length;i++)ctx.lineTo(a[i].x,a[i].y);ctx.closePath();ctx.fillStyle=c;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=Math.max(.7,zoom);ctx.stroke()}}
+function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+function area(x,y,w,h,t){for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)tile(i,j,t)}
+function blockBuilding(x,y,w,d,style,name){
+ const pal=palette[style%palette.length],h=pick([30,35,40,45,50,55,62,70]),b={x,y,w,d,h,wall:pal[0],side:pal[1],roof:pal[2],name,style,depth:x+y+w+d};
+ buildings.push(b);
+ for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++)if(i>=0&&j>=0&&i<N&&j<N)solid[j][i]=true;
+}
+function makeCity(){
+ // Coastal strip and seawall: city grid continues inland rather than ending in a tiny diorama.
+ area(0,0,N,2,'sea');area(0,2,N,1,'wall');area(0,3,N,1,'malecon');
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  if(x>=8&&x<=9||x>=18&&x<=19||x>=28&&x<=29||x>=38&&x<=39||x>=48&&x<=49||x>=58&&x<=59)tile(x,y,'road');
+  if(y>=10&&y<=11||y>=20&&y<=21||y>=30&&y<=31||y>=40&&y<=41||y>=50&&y<=51||y>=60&&y<=61)tile(x,y,'road');
+ }
+ for(let y=0;y<N;y++)for(let x=0;x<N;x++){
+  if(ground[y][x]==='road')continue;
+  if([7,10,17,20,27,30,37,40,47,50,57,60].includes(x)||[9,12,19,22,29,32,39,42,49,52,59,62].includes(y))tile(x,y,'sidewalk');
+ }
+ // Parks and a broad plaza, surrounded by compact mixed-use blocks.
+ area(22,23,5,5,'plaza');area(3,23,4,5,'park');area(43,43,5,5,'park');area(52,13,4,5,'park');
+ for(let by=4;by<62;by+=10)for(let bx=1;bx<62;bx+=10){
+  if((bx===21&&by===22)||(bx===41&&by===42)||(bx===51&&by===12))continue;
+  const bx0=bx,by0=by;
+  const lots=[[0,0,3,3],[4,0,4,3],[0,4,3,4],[4,4,4,4]];
+  for(let k=0;k<lots.length;k++){
+   const [ox,oy,w,d]=lots[k],x=bx0+ox,y=by0+oy;
+   if(x+w>=N-1||y+d>=N-1)continue;
+   const style=(Math.floor(x/10)+Math.floor(y/10)+k)%8;
+   blockBuilding(x,y,w,d,style,pick(['VIVIENDA','BODEGA','CAFÉ','CASA','FARMACIA','TALLER','COMEDOR','EDIFICIO']));
+  }
+ }
+ // Recognisable Cuban street furniture, vegetation and small corner businesses.
+ for(let y=5;y<61;y+=5)for(let x=5;x<61;x+=7){
+  if(ground[y][x]==='sidewalk'||ground[y][x]==='park')props.push({kind:rand()>.3?'tree':'lamp',x:x+.5,y:y+.5,depth:x+y+1});
+ }
+ for(let y=8;y<60;y+=10)for(let x=2;x<60;x+=10)props.push({kind:'bench',x:x+.5,y:y+.5,depth:x+y+1});
+ for(let y=6;y<60;y+=10)for(let x=6;x<60;x+=10)if(rand()>.35)props.push({kind:'kiosk',x:x+.5,y:y+.5,depth:x+y+1});
+ for(let i=0;i<42;i++){
+  const horizontal=rand()>.5, lane=pick([8.5,9.5,18.5,19.5,28.5,29.5,38.5,39.5,48.5,49.5,58.5,59.5]);
+  people.push({x:horizontal?rand()*61+1:lane,y:horizontal?lane:rand()*61+1,color:pick(['#c65a47','#d8c18c','#497d83','#d7d0b7','#63804d','#b77b52','#e2b6a0']),phase:rand()*6,depth:0});
+ }
+ for(let i=0;i<24;i++){
+  const horizontal=rand()>.5,lane=pick([9.5,19.5,29.5,39.5,49.5,59.5]);
+  cars.push({x:horizontal?rand()*62:lane,y:horizontal?lane:rand()*62,axis:horizontal?'x':'y',dir:rand()>.5?1:-1,speed:.008+rand()*.008,color:pick(['#c7a34e','#b64b3d','#477987','#e0d1ad','#59734e','#ddd0bb']),bus:i===0});
+ }
+}
+makeCity();
+const player={x:15.5,y:16.5,path:[],color:'#397e76'};
+function drawGround(){
+ for(let s=0;s<2*N;s++)for(let x=Math.max(0,s-N+1);x<=Math.min(N-1,s);x++){
+  const y=s-x,t=ground[y][x],p=P(x,y);
+  const colors={grass:'#638451',road:'#42474a',sidewalk:'#c9b99b',sea:'#286e80',wall:'#a69a7c',malecon:'#89978a',park:'#4d7950',plaza:'#b8a984'};
+  poly([P(x,y),P(x+1,y),P(x+1,y+1),P(x,y+1)],colors[t]||colors.grass,'#17251e25');
+  if(t==='road'){
+   if((x*7+y*3)%17===0){rect(p.x-3*zoom,p.y+4*zoom,5*zoom,1.5*zoom,'#5b6060');rect(p.x+2*zoom,p.y+6*zoom,2*zoom,1*zoom,'#343a3b')}
+   if((x+y)%9===0){rect(p.x-1*zoom,p.y+7*zoom,3*zoom,1*zoom,'#d4c79e')}
+   if((x===8||x===18||x===28||x===38||x===48||x===58)&&y%5===0){rect(p.x-2*zoom,p.y+6*zoom,4*zoom,1*zoom,'#e2d7b8')}
+  }else if(t==='sidewalk'){
+   rect(p.x-4*zoom,p.y+5*zoom,2*zoom,1*zoom,'#a99a7f');
+   if((x+y)%3===0)rect(p.x+2*zoom,p.y+7*zoom,3*zoom,1*zoom,'#dfd1b2');
+  }else if(t==='sea'&&(x+y)%4===0)rect(p.x-4*zoom,p.y+4*zoom,8*zoom,1*zoom,'#4693a0');
+  else if(t==='malecon'){rect(p.x-5*zoom,p.y+4*zoom,10*zoom,1*zoom,'#d0c4a2');if(x%4===0)rect(p.x-1*zoom,p.y+2*zoom,2*zoom,3*zoom,'#c3b999')}
+  else if(t==='plaza'&&(x+y)%2===0)rect(p.x-3*zoom,p.y+5*zoom,6*zoom,1*zoom,'#d4c4a1');
+ }
+}
+function facadeWindow(p,z,balcony=true){
+ rect(p.x-3*z,p.y-5*z,6*z,8*z,'#354f55');rect(p.x-2*z,p.y-4*z,4*z,6*z,'#6e9a9b');
+ rect(p.x-.6*z,p.y-5*z,1.2*z,8*z,'#e7d1a8');rect(p.x-3.5*z,p.y+2*z,7*z,1*z,'#f0d7ad');
+ if(balcony){rect(p.x-4*z,p.y+3*z,8*z,1.5*z,'#353b37');for(let q=-3;q<=3;q+=2)rect(p.x+q*z,p.y+3*z,0.7*z,4*z,'#303b37')}
+}
+function drawBuilding(b){
+ const {x,y,w,d,h,wall,side,roof}=b;
+ const ground=[P(x+.1,y+.1),P(x+w+.2,y+.1),P(x+w+.2,y+d+.2),P(x+.1,y+d+.2)];
+ poly(ground,'#26352d66');
+ const frontA=P(x+w,y,h),frontB=P(x+w,y+d,h),frontC=P(x+w,y+d,0);
+ const sideA=P(x,y+d,h),sideB=P(x+w,y+d,h),sideC=P(x+w,y+d,0);
+ poly([P(x+w,y),P(x+w,y+d),frontB,frontA],side,'#59483e');
+ poly([P(x,y+d),P(x+w,y+d),sideB,sideA],wall,'#59483e');
+ // Roof with parapet and patches of weathering.
+ poly([P(x,y,h),P(x+w,y,h),P(x+w,y+d,h),P(x,y+d,h)],roof,'#51453a');
+ poly([P(x+.25,y+.25,h+1),P(x+w-.25,y+.25,h+1),P(x+w-.25,y+d-.25,h+1),P(x+.25,y+d-.25,h+1)],b.style%3===0?'#b6a27f':'#a99c83');
+ // Weathered plaster, cracks and exposed brick spots.
+ for(let q=0;q<Math.max(2,w*2);q++){
+  const a=P(x+w,y+(q+.5)*d/Math.max(2,w*2),h*.25+rand()*h*.55);
+  rect(a.x,a.y,1.5*zoom,2*zoom,q%2?'#8f7764':'#d9c19a');
+ }
+ // Tall doors, decorative mouldings and windows along both visible facades.
+ const n=Math.max(1,Math.floor((w+d)*.75));
+ for(let i=1;i<=n;i++){
+  const t=i/(n+1),a=P(x+w,y+d*t,h*.55);
+  facadeWindow(a,zoom,b.style%3!==1);
+  const c=P(x+w*(1-t),y+d,h*.55);
+  facadeWindow(c,zoom,b.style%4===0||b.style%4===2);
+ }
+ const door=P(x+w*.62,y+d,h*.25);
+ rect(door.x-3*zoom,door.y-7*zoom,6*zoom,9*zoom,'#684a38');
+ rect(door.x-2*zoom,door.y-6*zoom,4*zoom,7*zoom,'#bd956a');
+ rect(door.x+1*zoom,door.y-2*zoom,1*zoom,1*zoom,'#f0d18a');
+ // Havana balconies, wrought-iron railings, awnings and shop signs.
+ if(b.style%3!==1){
+  const balcony=P(x+w*.5,y+d,h*.78);
+  rect(balcony.x-8*zoom,balcony.y,16*zoom,1.5*zoom,'#383e38');
+  for(let q=-7;q<=7;q+=2)rect(balcony.x+q*zoom,balcony.y,0.8*zoom,5*zoom,'#303b36');
+  rect(balcony.x-9*zoom,balcony.y+4*zoom,18*zoom,1*zoom,'#343d37');
+ }
+ if(b.style%4===0||b.style%4===2){
+  const aw=P(x+w*.52,y+d,h*.88);rect(aw.x-11*zoom,aw.y-3*zoom,22*zoom,4*zoom,b.style%2?'#4b7772':'#a94e42');
+  for(let q=-9;q<10;q+=4)rect(aw.x+q*zoom,aw.y-2*zoom,2*zoom,3*zoom,'#e7d3ac');
+  rect(aw.x-12*zoom,aw.y+1*zoom,24*zoom,1*zoom,'#f0d5a8');
+  rect(aw.x-9*zoom,aw.y-9*zoom,18*zoom,4*zoom,'#593e33');
+  rect(aw.x-8*zoom,aw.y-8*zoom,16*zoom,2*zoom,'#e8d3aa');
+ }
+ // Rooftop water tanks, laundry, antennas and satellite dishes.
+ const tank=P(x+w*.72,y+d*.3,h+8);
+ rect(tank.x-4*zoom,tank.y-7*zoom,8*zoom,7*zoom,'#526b69');rect(tank.x-4*zoom,tank.y-8*zoom,8*zoom,2*zoom,'#a4b0a0');
+ rect(tank.x-3*zoom,tank.y-4*zoom,6*zoom,1*zoom,'#334b49');
+ const antenna=P(x+w*.22,y+d*.45,h+8);rect(antenna.x,antenna.y-10*zoom,1*zoom,11*zoom,'#343c39');rect(antenna.x-4*zoom,antenna.y-8*zoom,9*zoom,1*zoom,'#343c39');
+ if(b.style%2===0){rect(antenna.x+5*zoom,antenna.y-4*zoom,4*zoom,2*zoom,'#e5d2ad');rect(antenna.x+5*zoom,antenna.y-2*zoom,1*zoom,3*zoom,'#e5d2ad')}
+ // Air conditioners and drainpipes on the street-facing wall.
+ const ac=P(x+w*.22,y+d,h*.37);rect(ac.x-3*zoom,ac.y-3*zoom,6*zoom,5*zoom,'#6a7b75');rect(ac.x-2*zoom,ac.y-2*zoom,4*zoom,1*zoom,'#d2d0b8');
+ const pipe=P(x+w*.92,y+d,h*.8);rect(pipe.x,pipe.y,1.2*zoom,16*zoom,'#806e58');
+}
+function drawProp(o){
+ const p=P(o.x,o.y),z=zoom;
+ if(o.kind==='tree'){
+  rect(p.x-7*z,p.y+2*z,15*z,4*z,'#26362c88');rect(p.x-2*z,p.y-12*z,4*z,14*z,'#684a35');
+  rect(p.x-9*z,p.y-25*z,18*z,13*z,'#2e6947');rect(p.x-7*z,p.y-30*z,14*z,10*z,'#43824f');rect(p.x-4*z,p.y-27*z,5*z,4*z,'#82a961');rect(p.x+3*z,p.y-20*z,5*z,4*z,'#659b56');
+ }else if(o.kind==='lamp'){
+  rect(p.x-z,p.y-29*z,2*z,30*z,'#38433d');rect(p.x-5*z,p.y-31*z,10*z,4*z,'#283c3b');rect(p.x-2*z,p.y-30*z,4*z,2*z,'#f4d58b');
+ }else if(o.kind==='bench'){
+  rect(p.x-8*z,p.y-6*z,16*z,3*z,'#a77b50');rect(p.x-8*z,p.y-3*z,16*z,2*z,'#5a4533');rect(p.x-6*z,p.y-1*z,2*z,4*z,'#594733');rect(p.x+4*z,p.y-1*z,2*z,4*z,'#594733');
+ }else{
+  rect(p.x-9*z,p.y-13*z,18*z,13*z,'#d1b27b');rect(p.x-11*z,p.y-17*z,22*z,4*z,'#a7483c');rect(p.x-5*z,p.y-10*z,10*z,6*z,'#3c5754');rect(p.x-4*z,p.y-9*z,8*z,3*z,'#e6d6b5');
+ }
+}
+function drawPerson(p,time){
+ const a=P(p.x,p.y),z=zoom,bob=Math.sin(time/150+p.phase)*z;
+ rect(a.x-5*z,a.y+1*z,10*z,3*z,'#27312c88');rect(a.x-3*z,a.y-1*z+bob,2*z,5*z,'#282d2d');rect(a.x+1*z,a.y-1*z+bob,2*z,5*z,'#282d2d');
+ rect(a.x-4*z,a.y-10*z+bob,8*z,9*z,p.color);rect(a.x-3*z,a.y-16*z+bob,6*z,6*z,'#d7aa83');rect(a.x-3*z,a.y-17*z+bob,6*z,2*z,'#49352c');
+}
+function drawCar(c){
+ const z=zoom,w=c.bus?1.3:.72,d=c.bus?1.9:1.1,h=c.bus?14:8;
+ const base=[P(c.x-w/2,c.y-d/2),P(c.x+w/2,c.y-d/2),P(c.x+w/2,c.y+d/2),P(c.x-w/2,c.y+d/2)];
+ const top=[P(c.x-w/2,c.y-d/2,h),P(c.x+w/2,c.y-d/2,h),P(c.x+w/2,c.y+d/2,h),P(c.x-w/2,c.y+d/2,h)];
+ poly(base,'#222d2b88');poly([base[1],base[2],top[2],top[1]],'#343a37');poly([base[2],base[3],top[3],top[2]],'#4b5550');poly(top,c.color,'#303936');
+ poly([P(c.x-w*.25,c.y-d*.2,h+1),P(c.x+w*.22,c.y-d*.2,h+1),P(c.x+w*.22,c.y+d*.15,h+1),P(c.x-w*.25,c.y+d*.15,h+1)],'#719294');
+ const light=P(c.x+w*.4,c.y+d*.18,h*.55);rect(light.x-2*z,light.y-1*z,2*z,2*z,'#f6dfa7');
+}
+function drawWires(){
+ // Thin overhead electrical cables cross Cuban streets; drawn above props, below HUD.
+ ctx.strokeStyle='#263a35aa';ctx.lineWidth=Math.max(.7,zoom*.65);
+ for(let y=9;y<64;y+=10){
+  const a=P(0,y,18),b=P(64,y,18);
+  ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.quadraticCurveTo((a.x+b.x)/2,(a.y+b.y)/2+8*zoom,b.x,b.y);ctx.stroke();
+ }
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);ctx.fillStyle='#426b5d';ctx.fillRect(0,0,W,H);drawGround();
+ const objects=[];
+ for(const b of buildings)objects.push({d:b.x+b.y+b.w+b.d,fn:()=>drawBuilding(b)});
+ for(const p of props)objects.push({d:p.depth,fn:()=>drawProp(p)});
+ for(const c of cars)objects.push({d:c.x+c.y,fn:()=>drawCar(c)});
+ for(const p of people)objects.push({d:p.x+p.y,fn:()=>drawPerson(p,performance.now())});
+ objects.push({d:player.x+player.y,fn:()=>drawPerson({...player,color:'#398276',phase:1},performance.now())});
+ objects.sort((a,b)=>a.d-b.d);for(const o of objects)o.fn();drawWires();
+ const v=ctx.createRadialGradient(W/2,H/2,230,W/2,H/2,690);v.addColorStop(0,'#07121400');v.addColorStop(1,'#07121466');ctx.fillStyle=v;ctx.fillRect(0,0,W,H);
+ requestAnimationFrame(draw);
+}
+function walkable(x,y){return x>=0&&y>=0&&x<N&&y<N&&!solid[y][x]&&!['sea','wall'].includes(ground[y][x])}
+function pathfind(start,end){
+ const k=(x,y)=>x+','+y,open=[{x:start.x,y:start.y,g:0,f:0,p:null}],best=new Map([[k(start.x,start.y),0]]),closed=new Set();
+ while(open.length){open.sort((a,b)=>a.f-b.f);const c=open.shift(),id=k(c.x,c.y);if(closed.has(id))continue;closed.add(id);if(c.x===end.x&&c.y===end.y){const path=[];let n=c;while(n.p){path.push({x:n.x+.5,y:n.y+.5});n=n.p}return path.reverse()}
+ for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){const x=c.x+dx,y=c.y+dy;if(!walkable(x,y))continue;if(dx&&dy&&(!walkable(c.x+dx,c.y)||!walkable(c.x,c.y+dy)))continue;const g=c.g+(dx&&dy?1.414:1),id2=k(x,y);if(g>=(best.get(id2)??Infinity))continue;best.set(id2,g);open.push({x,y,g,f:g+Math.hypot(end.x-x,end.y-y),p:c})}}
+ return [];
+}
+function screenToWorld(clientX,clientY){
+ const r=canvas.getBoundingClientRect(),sx=(clientX-r.left)/r.width*W,sy=(clientY-r.top)/r.height*H;
+ const dx=(sx-W/2-camX)/(TW*zoom/2),dy=(sy-H*.42-camY)/(TH*zoom/2);
+ return{x:Math.floor((dx+dy)/2),y:Math.floor((dy-dx)/2)};
+}
+let pointers=new Map(),gesture=null;
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
+function mid(a,b){return{x:(a.x+b.x)/2,y:(a.y+b.y)/2}}
+function setZoom(next,anchor){
+ const old=zoom;next=Math.max(.55,Math.min(2.15,next));if(next===old)return;
+ const ax=anchor?.x??W/2,ay=anchor?.y??H/2,wx=(ax-W/2-camX)/old,wy=(ay-H*.42-camY)/old;
+ zoom=next;camX=ax-W/2-wx*zoom;camY=ay-H*.42-wy*zoom;status.textContent='ZOOM '+Math.round(zoom*100)+'%';
+}
+canvas.addEventListener('pointerdown',e=>{
+ canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pointers.size===1)gesture={type:'pan',start:{x:e.clientX,y:e.clientY},cam:{x:camX,y:camY},moved:false};
+ if(pointers.size===2){const a=[...pointers.values()];gesture={type:'pinch',distance:dist(a[0],a[1]),zoom,mid:mid(a[0],a[1]),cam:{x:camX,y:camY}}}
+});
+canvas.addEventListener('pointermove',e=>{
+ if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pointers.size===2){const a=[...pointers.values()],m=mid(a[0],a[1]);if(gesture?.type==='pinch'){const r=canvas.getBoundingClientRect(),anchor={x:m.x-r.left,y:m.y-r.top};setZoom(gesture.zoom*dist(a[0],a[1])/gesture.distance,{x:anchor.x/r.width*W,y:anchor.y/r.height*H});camX+=((m.x-gesture.mid.x)/r.width*W);camY+=((m.y-gesture.mid.y)/r.height*H)}}
+ else if(pointers.size===1&&gesture?.type==='pan'){const r=canvas.getBoundingClientRect(),p=[...pointers.values()][0],dx=(p.x-gesture.start.x)/r.width*W,dy=(p.y-gesture.start.y)/r.height*H;if(Math.abs(dx)+Math.abs(dy)>4)gesture.moved=true;camX=gesture.cam.x+dx;camY=gesture.cam.y+dy}
+});
+function pointerEnd(e){
+ const start=gesture?.start,wasMoved=gesture?.moved;pointers.delete(e.pointerId);
+ if(pointers.size===0){
+  if(start&&!wasMoved){const r=canvas.getBoundingClientRect(),dx=(e.clientX-start.x)/r.width*W,dy=(e.clientY-start.y)/r.height*H;if(Math.hypot(dx,dy)<12){const t=screenToWorld(e.clientX,e.clientY);if(walkable(t.x,t.y))player.path=pathfind({x:Math.floor(player.x),y:Math.floor(player.y)},t)}}
+  gesture=null;
+ }else if(pointers.size===1){const p=[...pointers.values()][0];gesture={type:'pan',start:{x:p.x,y:p.y},cam:{x:camX,y:camY},moved:true}}
+}
+canvas.addEventListener('pointerup',pointerEnd);canvas.addEventListener('pointercancel',pointerEnd);
+document.getElementById('plus').onclick=()=>setZoom(zoom*1.18);document.getElementById('minus').onclick=()=>setZoom(zoom/1.18);
+document.getElementById('home').onclick=()=>{zoom=.82;camX=0;camY=0;player.path=[];status.textContent='ZOOM 82%'};
+function update(){
+ if(player.path.length){const t=player.path[0],dx=t.x-player.x,dy=t.y-player.y,d=Math.hypot(dx,dy),s=.045;if(d<s){player.x=t.x;player.y=t.y;player.path.shift()}else{player.x+=dx/d*s;player.y+=dy/d*s}}
+ for(const c of cars){c[c.axis]+=c.speed*c.dir;if(c[c.axis]>64)c[c.axis]=-1;if(c[c.axis]<-1)c[c.axis]=64}
+ for(const p of people){p.phase+=.02;if(p.x%10<8)p.x+=.0007;else p.y+=.0007}
+ requestAnimationFrame(update);
+}
+status.textContent='ZOOM 82%';requestAnimationFrame(draw);requestAnimationFrame(update);
+})();
+</script></body></html>
