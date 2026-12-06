@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#14272a">
+<title>Cuba Drak · Capitolio y Habana Vieja</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;background:#101c20;color:#f3ead5;font-family:system-ui,-apple-system,sans-serif}
+body{padding:10px}.app{max-width:1180px;margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.brand{display:flex;align-items:center;gap:11px}.logo{background:#cf493e;padding:10px 12px;font-weight:950;font-size:19px;box-shadow:3px 3px #70372f}
+h1{font-size:14px;letter-spacing:.13em;margin:0}.sub{font-size:9px;color:#a8b8ac;letter-spacing:.13em;margin-top:4px}
+.actions{display:flex;gap:5px}button{background:#20383a;color:#f7ecd7;border:1px solid #61776b;border-radius:7px;padding:9px 12px;font-weight:800}
+.frame{position:relative;width:100%;height:min(78vh,900px);min-height:490px;border:3px solid #3a5c53;overflow:hidden;background:#59765f;touch-action:none;box-shadow:0 14px 45px #0009}
+canvas{display:block;width:100%;height:100%;image-rendering:pixelated;touch-action:none}
+.hud{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+.pill,.legend{background:#11252aeb;border:1px solid #bac3a577;padding:8px 10px;border-radius:7px;font-size:10px;box-shadow:2px 2px #07131666}
+.pill b{color:#f0c77f}.legend{position:absolute;left:10px;right:10px;bottom:10px;max-width:680px;font-size:10px;line-height:1.35;pointer-events:none}
+.help{font-size:11px;color:#b4c2b8;line-height:1.55;padding:10px 3px}.help b{color:#efca88}
+@media(max-width:600px){body{padding:5px}.logo{padding:8px 9px;font-size:15px}h1{font-size:10px}.sub{font-size:7px}button{padding:7px 8px;font-size:10px}.frame{height:76vh;min-height:440px}.pill{font-size:8px;padding:6px 8px}.legend{font-size:8px}.help{font-size:10px}}
+</style>
+</head>
+<body>
+<main class="app">
+<header>
+ <div class="brand"><div class="logo">CD</div><div><h1>CUBA DRAK / HABANA VIEJA</h1><div class="sub">CAPITOLIO · PARQUE CENTRAL · PRADO · ISOMÉTRICO 2:1</div></div></div>
+ <div class="actions"><button id="minus">−</button><button id="plus">+</button><button id="home">CENTRAR</button></div>
+</header>
+<div class="frame" id="frame">
+ <canvas id="world" width="1280" height="900"></canvas>
+ <div class="hud"><div class="pill"><b>⌖</b> DISTRITO CAPITOLIO · LA HABANA</div><div class="pill" id="status">ZOOM 100%</div></div>
+ <div class="legend">PELLIZCA PARA ZOOM · ARRASTRA PARA EXPLORAR · TOCA LA CALLE PARA MOVERTE</div>
+</div>
+<div class="help"><b>Una muestra urbana basada en el entorno real del Capitolio.</b> Se distinguen el Capitolio, Parque Central, Gran Teatro, Partagás y las manzanas próximas. El trazado y las proporciones son una reconstrucción de referencia para validar el estilo, no un levantamiento cartográfico exacto.</div>
+</main>
+<script>
+(()=>{'use strict';
+const canvas=document.getElementById('world'),ctx=canvas.getContext('2d'),frame=document.getElementById('frame'),status=document.getElementById('status');
+const W=canvas.width,H=canvas.height,C=36,R=34,TW=36,TH=18;
+let zoom=1.03,camX=0,camY=0,seed=81273;
+const rand=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296};
+const pick=a=>a[Math.floor(rand()*a.length)];
+const floor=Array.from({length:R},()=>Array(C).fill('block'));
+const solid=Array.from({length:R},()=>Array(C).fill(false));
+const buildings=[],props=[],people=[],cars=[],labels=[];
+const colors={
+ road:'#44494b',side:'#cbbda1',sideLight:'#dfd1b5',pavement:'#b8ad93',
+ park:'#557c4c',grass:'#6b8b54',plaza:'#c6b58e',path:'#d8c9a6',
+ water:'#3a7b83',lot:'#988c77'
+};
+const palettes=[
+ ['#dfc8a2','#b68b70','#8d7564'],['#d8a38b','#a56f63','#9b554b'],
+ ['#d7d0b7','#9d9d8a','#647f79'],['#e4cf9d','#b88b62','#a24e43'],
+ ['#d2bda1','#9d826b','#596e69'],['#c5d1b8','#8ba094','#58766e'],
+ ['#dec0a5','#ae7e69','#536f70'],['#e3d3b3','#b9a27e','#81776a']
+];
+const P=(x,y,z=0)=>({x:W*.5+(x-y)*TW*zoom*.5+camX,y:H*.40+(x+y)*TH*zoom*.5-z*zoom+camY});
+function poly(points,fill,stroke='#2c39342b',line=1){
+ ctx.beginPath();ctx.moveTo(points[0].x,points[0].y);for(let i=1;i<points.length;i++)ctx.lineTo(points[i].x,points[i].y);ctx.closePath();ctx.fillStyle=fill;ctx.fill();
+ if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=Math.max(.65,line*zoom);ctx.stroke()}
+}
+function line(a,b,color,width=1){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=color;ctx.lineWidth=Math.max(.7,width*zoom);ctx.stroke()}
+function box(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h)}
+function tile(x,y,type){if(x>=0&&x<C&&y>=0&&y<R)floor[y][x]=type}
+function area(x,y,w,h,type){for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)tile(i,j,type)}
+function roadX(x,name){for(let y=0;y<R;y++){tile(x,y,'road');if(x>0)tile(x-1,y,'side');if(x+1<C)tile(x+1,y,'side')}labels.push({x:x+.5,y:4.1,text:name,axis:'v'})}
+function roadY(y,name){for(let x=0;x<C;x++){tile(x,y,'road');if(y>0)tile(x,y-1,'side');if(y+1<R)tile(x,y+1,'side')}labels.push({x:3.3,y:y+.5,text:name,axis:'h'})}
+function lot(x,y,w,d,kind='home',height=null){
+ const pal=palettes[Math.floor(rand()*palettes.length)];
+ const b={x,y,w,d,kind,h:height||pick([25,29,34,39,44,48,54]),wall:pal[0],side:pal[1],roof:pal[2],style:Math.floor(rand()*8),depth:x+y+w+d};
+ buildings.push(b);
+ for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++)if(i>=0&&i<C&&j>=0&&j<R)solid[j][i]=true;
+}
+function markLot(x,y,w,d){for(let j=y;j<y+d;j++)for(let i=x;i<x+w;i++)if(i>=0&&i<C&&j>=0&&j<R)solid[j][i]=true}
+function makeScene(){
+ // Real-world-inspired street skeleton: Neptuno, Prado, San Jose, Dragones and cross streets.
+ roadX(6,'NEPTUNO');roadX(13,'PRADO');roadX(22,'SAN JOSÉ');roadX(29,'DRAGONES');
+ roadY(5,'ZULUETA');roadY(12,'SAN MARTÍN');roadY(20,'INDUSTRIA');roadY(27,'BARCELONA');
+ // Specific public spaces and landmark plots.
+ area(14,6,7,5,'park');area(14,6,7,5,'park');
+ area(13,21,10,5,'park');
+ area(7,6,5,5,'plaza');area(7,13,5,6,'pavement');
+ // Park Central paths and green beds.
+ area(15,7,5,3,'grass');area(14,8,7,1,'path');area(17,6,1,5,'path');
+ // Parque de la Fraternidad garden / circular centre.
+ area(14,21,9,5,'grass');area(14,23,9,1,'path');area(18,21,1,5,'path');
+ // Capitolio stone forecourt and the Partagas factory block.
+ area(14,13,8,7,'plaza');area(7,13,5,6,'lot');
+ // Smaller streetside blocks: irregular footprints, mixed heights and courtyards.
+ const homes=[
+ [0,0,4,4,'home',35],[7,0,5,4,'shop',42],[15,0,5,4,'hotel',58],[23,0,5,4,'home',34],[30,0,5,4,'home',31],
+ [0,7,4,4,'home',30],[1,14,4,5,'shop',38],[0,22,4,4,'home',34],[7,22,5,4,'home',42],
+ [23,7,5,4,'hotel',57],[30,7,5,4,'home',33],[23,13,5,5,'home',39],[30,14,5,4,'shop',35],
+ [23,21,5,5,'home',36],[30,22,5,4,'home',31],[0,29,4,4,'home',30],[7,29,5,4,'shop',38],
+ [15,29,5,4,'home',35],[23,29,5,4,'home',33],[30,29,5,4,'home',37],
+ [0,14,4,5,'home',32],[1,7,4,4,'home',35],[7,7,5,4,'home',37],[30,13,5,5,'home',35]
+ ];
+ for(const b of homes)lot(...b);
+ // Gran Teatro de La Habana (Alicia Alonso), west of Parque Central.
+ markLot(7,6,5,5);
+ // Capitolio, an individual monumental structure rather than a normal house.
+ markLot(14,13,8,7);
+ // Real Fabrica de Tabacos Partagas: broad industrial/civic building west of the Capitolio.
+ markLot(7,13,5,6);
+ // Park trees, benches, lamps and a Martí monument.
+ for(const [x,y] of [[14.7,6.7],[20.3,6.7],[14.7,10.3],[20.3,10.3],[15.2,7.2],[19.8,7.2],[15.2,10],[19.8,10],[16,6.5],[18.8,10.5]])props.push({kind:'tree',x,y,depth:x+y});
+ for(const [x,y] of [[15,8],[20,8],[15,10.5],[20,10.5],[17.5,6.7]])props.push({kind:'lamp',x,y,depth:x+y});
+ props.push({kind:'statue',x:17.5,y:8.8,depth:26.3});
+ for(const [x,y] of [[14.5,21.7],[22.3,21.7],[14.5,25.3],[22.3,25.3],[15.4,25.2],[21.4,25.2],[17,21.5],[20,25.2]])props.push({kind:'tree',x,y,depth:x+y});
+ for(const [x,y] of [[15,22],[22,22],[15,25],[22,25]])props.push({kind:'lamp',x,y,depth:x+y});
+ // Sidewalk furniture and a few corner stands.
+ for(const [x,y] of [[5.3,8],[5.3,15],[5.3,23],[12.5,8],[12.5,16],[21.5,8],[21.5,24],[28.5,14],[28.5,24]])props.push({kind:'lamp',x,y,depth:x+y});
+ props.push({kind:'kiosk',x:11.1,y:11.2,depth:22.3},{kind:'bench',x:16,y:10.6,depth:26.6},{kind:'bench',x:19.5,y:10.6,depth:30.1});
+ // People remain sparse enough to let the architecture read.
+ for(let i=0;i<18;i++){
+  const horizontal=rand()>.5,lane=pick([5.5,12.5,20.5,27.5,6.5,13.5,22.5,29.5]);
+  people.push({x:horizontal?rand()*34:lane,y:horizontal?lane:rand()*32,phase:rand()*6,color:pick(['#c65a49','#d9bd91','#477c80','#e2d5bb','#66804e','#b77a51'])});
+ }
+ for(let i=0;i<10;i++){
+  const horizontal=rand()>.5,lane=pick([5.5,12.5,20.5,27.5]);
+  cars.push({x:horizontal?rand()*34:pick([6.5,13.5,22.5,29.5]),y:horizontal?lane:rand()*32,axis:horizontal?'x':'y',dir:rand()>.5?1:-1,speed:.003+rand()*.004,color:pick(['#c9a64e','#b84c3f','#467987','#dfd1ae','#62784d']),bus:i===0});
+ }
+}
+makeScene();
+const player={x:10.5,y:11.5,path:[]};
+function drawTile(x,y,type){
+ const p=P(x,y),q=[P(x,y),P(x+1,y),P(x+1,y+1),P(x,y+1)];
+ const c={road:colors.road,side:colors.side,park:colors.park,grass:colors.grass,plaza:colors.plaza,path:colors.path,water:colors.water,lot:colors.lot,pavement:colors.pavement,block:'#948a77'}[type]||'#948a77';
+ poly(q,c,'#26352d25',.5);
+ if(type==='road'){
+  if((x+y)%7===0)box(p.x-2*zoom,p.y+7*zoom,5*zoom,1*zoom,'#b9ad91');
+  if((x===13||x===22)&&y%4===0)box(p.x-1*zoom,p.y+6*zoom,2*zoom,2*zoom,'#d5c6a3');
+  if(y===12||y===20){if(x%3===0)box(p.x+2*zoom,p.y+6*zoom,2*zoom,1*zoom,'#e7d6ad')}
+  if((x===6||x===13||x===22||x===29)&&y%9===2){box(p.x-3*zoom,p.y+7*zoom,6*zoom,1*zoom,'#d6c8a7')}
+ }else if(type==='side'){
+  if((x+y)%3===0)box(p.x-3*zoom,p.y+6*zoom,5*zoom,1*zoom,'#a89b82');
+  if((x+y)%5===0)box(p.x+2*zoom,p.y+7*zoom,2*zoom,1*zoom,'#e6d6b7');
+ }else if(type==='grass'){
+  if((x*3+y)%3===0){box(p.x-4*zoom,p.y+5*zoom,2*zoom,1*zoom,'#83a563');box(p.x+2*zoom,p.y+7*zoom,2*zoom,1*zoom,'#426d45')}
+ }else if(type==='path'){
+  if((x+y)%2===0)box(p.x-4*zoom,p.y+6*zoom,8*zoom,1*zoom,'#eee0bd');
+ }else if(type==='plaza'){
+  if((x+y)%2===0)box(p.x-4*zoom,p.y+6*zoom,8*zoom,1*zoom,'#d9c9a6');
+ }
+}
+function drawGround(){
+ for(let s=0;s<C+R;s++)for(let x=Math.max(0,s-R+1);x<=Math.min(C-1,s);x++){const y=s-x;drawTile(x,y,floor[y][x])}
+}
+function windowUnit(p,z,balcony,shade){
+ box(p.x-3*z,p.y-7*z,6*z,8*z,'#6a6254');box(p.x-2*z,p.y-6*z,4*z,6*z,shade||'#62858a');
+ box(p.x-.6*z,p.y-7*z,1.2*z,8*z,'#e8d6b5');box(p.x-3*z,p.y+1*z,6*z,1.3*z,'#e3cfaa');
+ if(balcony){box(p.x-4*z,p.y+2*z,8*z,1.2*z,'#343e39');for(let k=-3;k<=3;k+=2)box(p.x+k*z,p.y+2*z,.7*z,5*z,'#35413b')}
+}
+function wallFace(a,b,bottomA,bottomB,color,edge){
+ poly([bottomA,bottomB,b,a],color,edge||'#544538',.8);
+}
+function drawHouse(b){
+ const {x,y,w,d,h,wall,side,roof,kind,style}=b;
+ const ba=P(x,y,0),bb=P(x+w,y,0),bc=P(x+w,y+d,0),bd=P(x,y+d,0);
+ const ta=P(x,y,h),tb=P(x+w,y,h),tc=P(x+w,y+d,h),td=P(x,y+d,h);
+ poly([P(x+.1,y+.1),P(x+w+.15,y+.1),P(x+w+.15,y+d+.15),P(x+.1,y+d+.15)],'#25352d55',null);
+ wallFace(tb,tc,bb,bc,side);wallFace(td,tc,bd,bc,wall);
+ poly([ta,tb,tc,td],roof,'#5d4b3c',.9);
+ // Rooftop parapet and weather marks.
+ line(ta,tb,'#ead8b5',1.4);line(ta,td,'#c7b492',1);
+ for(let i=0;i<w*2;i++){const p=P(x+w,y+(i+.5)*d/(w*2),h*.25+rand()*h*.45);box(p.x,p.y,1.4*zoom,2*zoom,i%2?'#8a7463':'#e5cba6')}
+ const n=Math.max(2,Math.floor((w+d)*.65));
+ for(let i=1;i<=Math.ceil(d*.85);i++){const p=P(x+w,y+d*i/(Math.ceil(d*.85)+1),h*.58);windowUnit(p,zoom,style%3!==1)}
+ for(let i=1;i<=Math.ceil(w*.85);i++){const p=P(x+w*i/(Math.ceil(w*.85)+1),y+d,h*.58);windowUnit(p,zoom,style%4===0||style%4===2)}
+ // Entry doors and mouldings.
+ const door=P(x+w*.52,y+d,h*.25);box(door.x-3*zoom,door.y-7*zoom,6*zoom,9*zoom,'#654835');box(door.x-2*zoom,door.y-6*zoom,4*zoom,7*zoom,'#bd986f');
+ if(kind==='shop'||kind==='hotel'){
+  const sign=P(x+w*.5,y+d,h*.8);box(sign.x-11*zoom,sign.y-9*zoom,22*zoom,4*zoom,'#603e31');box(sign.x-10*zoom,sign.y-8*zoom,20*zoom,2*zoom,kind==='hotel'?'#e0c991':'#d6bc87');
+  box(sign.x-9*zoom,sign.y-3*zoom,18*zoom,2*zoom,style%2?'#477a76':'#a84f43');
+ }
+ if(style%2===0){const aw=P(x+w*.55,y+d,h*.88);box(aw.x-10*zoom,aw.y-3*zoom,20*zoom,4*zoom,style%4===0?'#a34e42':'#4a7772');for(let i=-8;i<=8;i+=4)box(aw.x+i*zoom,aw.y-2*zoom,2*zoom,3*zoom,'#ecd7b2')}
+ // Water tank, antenna, laundry, AC.
+ const tank=P(x+w*.72,y+d*.25,h+6);box(tank.x-4*zoom,tank.y-6*zoom,8*zoom,6*zoom,'#526b68');box(tank.x-5*zoom,tank.y-7*zoom,10*zoom,2*zoom,'#b1ad96');
+ const antenna=P(x+w*.2,y+d*.45,h+7);box(antenna.x,antenna.y-10*zoom,1*zoom,10*zoom,'#3c4941');box(antenna.x-3*zoom,antenna.y-8*zoom,7*zoom,1*zoom,'#3c4941');
+ if(style%3===0){const ac=P(x+w*.9,y+d,h*.4);box(ac.x-3*zoom,ac.y-3*zoom,6*zoom,5*zoom,'#72817a');box(ac.x-2*zoom,ac.y-2*zoom,4*zoom,1*zoom,'#ded8c1')}
+}
+function drawColumns(x,y,w,h,count){
+ for(let i=0;i<count;i++){
+  const p=P(x+(i+.5)*w/count,y,h*.57);
+  box(p.x-2.2*zoom,p.y-2*zoom,4.4*zoom,3*zoom,'#ded0b0');
+  box(p.x-1.25*zoom,p.y-30*zoom,2.5*zoom,29*zoom,'#f0e4c9');
+  for(let k=-1;k<=1;k++)box(p.x+k*.8*zoom,p.y-28*zoom,.45*zoom,26*zoom,'#c7b99c');
+  box(p.x-2.5*zoom,p.y-31*zoom,5*zoom,2.4*zoom,'#f4e8ce');
+ }
+}
+function drawCapitolio(){
+ const x=14,y=13,w=8,d=7,h=70;
+ const a=P(x,y),b=P(x+w,y),c=P(x+w,y+d),e=P(x,y+d),A=P(x,y,h),B=P(x+w,y,h),C1=P(x+w,y+d,h),D=P(x,y+d,h);
+ // Raised stone platform, broad stairs facing Parque Central.
+ poly([P(x-.35,y-.28,0),P(x+w+.35,y-.28,0),P(x+w+.35,y+d+.35,0),P(x-.35,y+d+.35,0)],'#91856f','#60594b',1);
+ for(let i=0;i<5;i++){const yy=y-.28-i*.16;poly([P(x+1.05,yy,4+i*1.4),P(x+w-1.05,yy,4+i*1.4),P(x+w-1.05,yy-.12,4+i*1.4),P(x+1.05,yy-.12,4+i*1.4)],'#e3d5b8','#a99b7f',.5)}
+ wallFace(B,C1,b,c,'#b3a78e');wallFace(D,C1,e,c,'#e0d3b4');
+ poly([A,B,C1,D],'#d6c8aa','#95886e',1);
+ // Central roof wings and end pavilions.
+ poly([P(x+.35,y+.55,h+2),P(x+w-.35,y+.55,h+2),P(x+w-.35,y+d-.45,h+2),P(x+.35,y+d-.45,h+2)],'#b6aa91','#81755f',.8);
+ // Main north-facing portico, entablature and pediment.
+ drawColumns(x+.9,y+.18,w-1.8,h,16);
+ poly([P(x+.55,y+.12,h+9),P(x+w-.55,y+.12,h+9),P(x+w/2,y+.12,h+27)],'#e8dcc0','#84775f',1);
+ line(P(x+.48,y+.1,h+8),P(x+w-.48,y+.1,h+8),'#f4e7c9',4);
+ // Outer side pilasters, window bays and relief details.
+ for(let i=0;i<6;i++){const px=x+.55+i*1.35;const q=P(px,y+d,h*.52);box(q.x-2*zoom,q.y-10*zoom,4*zoom,13*zoom,'#9c8d73');box(q.x-1*zoom,q.y-8*zoom,2*zoom,8*zoom,'#e6d7b8')}
+ // Rotunda and great dome.
+ const center=P(x+w*.52,y+d*.50,h+24),rx=43*zoom,ry=20*zoom;
+ ctx.fillStyle='#a99c80';ctx.beginPath();ctx.ellipse(center.x,center.y+12*zoom,rx+7*zoom,ry+5*zoom,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#e1d4b6';ctx.beginPath();ctx.ellipse(center.x,center.y+7*zoom,rx,ry,0,0,Math.PI*2);ctx.fill();
+ ctx.beginPath();ctx.moveTo(center.x-rx,center.y+7*zoom);ctx.bezierCurveTo(center.x-rx*.92,center.y-36*zoom,center.x-rx*.48,center.y-61*zoom,center.x,center.y-66*zoom);ctx.bezierCurveTo(center.x+rx*.48,center.y-61*zoom,center.x+rx*.92,center.y-36*zoom,center.x+rx,center.y+7*zoom);ctx.closePath();ctx.fillStyle='#b9ad8e';ctx.fill();ctx.strokeStyle='#756c5a';ctx.lineWidth=1.4*zoom;ctx.stroke();
+ for(let i=-3;i<=3;i++){const px=center.x+i*10*zoom;line({x:px,y:center.y-9*zoom-Math.sqrt(Math.max(0,1-(i/4)**2))*42*zoom},{x:px,y:center.y+5*zoom},'#8d846e',.65)}
+ ctx.fillStyle='#d8c9a8';ctx.beginPath();ctx.ellipse(center.x,center.y-3*zoom,rx*.72,ry*.7,0,Math.PI,Math.PI*2);ctx.fill();
+ // Lantern, cupola and finial.
+ box(center.x-10*zoom,center.y-73*zoom,20*zoom,8*zoom,'#ded1b2');box(center.x-7*zoom,center.y-84*zoom,14*zoom,12*zoom,'#bdb096');
+ for(let i=-2;i<=2;i++)box(center.x+i*3*zoom,center.y-83*zoom,1.2*zoom,9*zoom,'#786e5c');
+ box(center.x-3*zoom,center.y-91*zoom,6*zoom,8*zoom,'#e2d6b9');box(center.x-.8*zoom,center.y-104*zoom,1.6*zoom,14*zoom,'#554e40');
+ // Small rooftop wings, railings and stone balustrade.
+ for(let i=0;i<9;i++){const p=P(x+.45+i*.9,y+d-.35,h+3);box(p.x-1*zoom,p.y-4*zoom,2*zoom,3*zoom,'#e4d7b8')}
+ const front=P(x+w*.5,y-.1,0);box(front.x-3*zoom,front.y-8*zoom,6*zoom,5*zoom,'#d1c3a5');
+}
+function drawGranTeatro(){
+ const x=7,y=6,w=5,d=5,h=47;
+ const a=P(x,y),b=P(x+w,y),c=P(x+w,y+d),e=P(x,y+d),A=P(x,y,h),B=P(x+w,y,h),C1=P(x+w,y+d,h),D=P(x,y+d,h);
+ poly([P(x-.15,y-.1),P(x+w+.15,y-.1),P(x+w+.15,y+d+.15),P(x-.15,y+d+.15)],'#897e68',null);
+ wallFace(B,C1,b,c,'#b68c72');wallFace(D,C1,e,c,'#e0c6a4');poly([A,B,C1,D],'#a88b6f','#655849',1);
+ poly([P(x+.3,y+.4,h+2),P(x+w-.3,y+.4,h+2),P(x+w-.3,y+d-.35,h+2),P(x+.3,y+d-.35,h+2)],'#8d7766');
+ // Central ceremonial façade.
+ drawColumns(x+.5,y+.15,w-1,h,8);
+ poly([P(x+.35,y+.05,h+8),P(x+w-.35,y+.05,h+8),P(x+w/2,y+.05,h+19)],'#ead8b7','#806d58',1);
+ // Sculpted upper windows and corner towers.
+ for(let i=0;i<5;i++){const p=P(x+.55+i*.95,y+d,h*.72);windowUnit(p,zoom,true,'#617b7c')}
+ for(const xx of [x+.25,x+w-.55]){const p=P(xx,y+.2,h+5);box(p.x-3*zoom,p.y-9*zoom,6*zoom,10*zoom,'#d9c39e');box(p.x-4*zoom,p.y-11*zoom,8*zoom,2*zoom,'#f0dfbf')}
+ for(let i=0;i<4;i++){const p=P(x+.65+i*1.15,y+d,h*.3);box(p.x-2.5*zoom,p.y-7*zoom,5*zoom,8*zoom,'#765743')}
+}
+function drawPartagas(){
+ const x=7,y=13,w=5,d=6,h=37;
+ const a=P(x,y),b=P(x+w,y),c=P(x+w,y+d),e=P(x,y+d),A=P(x,y,h),B=P(x+w,y,h),C1=P(x+w,y+d,h),D=P(x,y+d,h);
+ wallFace(B,C1,b,c,'#a66e54');wallFace(D,C1,e,c,'#d0a17b');poly([A,B,C1,D],'#9b7961','#554c42',1);
+ // Taller factory windows, repetitive industrial rhythm.
+ for(let i=1;i<6;i++){const p=P(x+w,y+d*i/7,h*.55);windowUnit(p,zoom,false,'#55777a')}
+ for(let i=1;i<5;i++){const p=P(x+w*i/6,y+d,h*.55);windowUnit(p,zoom,false,'#53777a')}
+ const sign=P(x+w*.5,y+d,h*.88);box(sign.x-14*zoom,sign.y-7*zoom,28*zoom,5*zoom,'#5a4031');box(sign.x-12*zoom,sign.y-6*zoom,24*zoom,2*zoom,'#e2c28d');
+ // Factory chimney and roof machinery.
+ const chimney=P(x+w*.78,y+d*.25,h+5);box(chimney.x-4*zoom,chimney.y-18*zoom,8*zoom,20*zoom,'#a75c49');box(chimney.x-5*zoom,chimney.y-19*zoom,10*zoom,3*zoom,'#d1b28a');
+}
+function drawProp(o){
+ const p=P(o.x,o.y),z=zoom;
+ if(o.kind==='tree'){
+  box(p.x-7*z,p.y+2*z,14*z,3*z,'#26382d77');box(p.x-2*z,p.y-15*z,4*z,17*z,'#6d4b32');
+  box(p.x-10*z,p.y-29*z,20*z,15*z,'#286442');box(p.x-8*z,p.y-35*z,16*z,12*z,'#3d8050');box(p.x-5*z,p.y-31*z,6*z,5*z,'#7c9d59');box(p.x+3*z,p.y-24*z,5*z,4*z,'#609650');
+ }else if(o.kind==='lamp'){
+  box(p.x-1*z,p.y-28*z,2*z,29*z,'#39443d');box(p.x-5*z,p.y-31*z,10*z,4*z,'#33443e');box(p.x-2*z,p.y-30*z,4*z,2*z,'#f2d69a');
+ }else if(o.kind==='bench'){
+  box(p.x-8*z,p.y-5*z,16*z,3*z,'#a67d50');box(p.x-8*z,p.y-2*z,16*z,2*z,'#574532');box(p.x-6*z,p.y,2*z,4*z,'#594733');box(p.x+4*z,p.y,2*z,4*z,'#594733');
+ }else if(o.kind==='statue'){
+  box(p.x-8*z,p.y+1*z,16*z,3*z,'#8b806b');box(p.x-5*z,p.y-9*z,10*z,10*z,'#a89b80');box(p.x-2*z,p.y-19*z,4*z,10*z,'#4c5750');box(p.x-3*z,p.y-24*z,6*z,6*z,'#b49e7c');
+ }else{
+  box(p.x-9*z,p.y-13*z,18*z,13*z,'#d0b37d');box(p.x-11*z,p.y-17*z,22*z,4*z,'#a64e3d');box(p.x-5*z,p.y-10*z,10*z,6*z,'#3d5958');box(p.x-4*z,p.y-9*z,8*z,3*z,'#e7d6b4');
+ }
+}
+function drawPerson(p,time){
+ const a=P(p.x,p.y),z=zoom,bob=Math.sin(time/170+p.phase)*z;
+ box(a.x-4*z,a.y+1*z,8*z,2*z,'#26342d88');box(a.x-3*z,a.y-1*z+bob,2*z,5*z,'#2f3330');box(a.x+1*z,a.y-1*z+bob,2*z,5*z,'#2f3330');
+ box(a.x-4*z,a.y-10*z+bob,8*z,9*z,p.color);box(a.x-3*z,a.y-16*z+bob,6*z,6*z,'#d7a982');box(a.x-3*z,a.y-17*z+bob,6*z,2*z,'#514033');
+}
+function drawCar(c){
+ const z=zoom,w=c.bus?1.3:.75,d=c.bus?1.8:1.05,h=c.bus?12:8;
+ const base=[P(c.x-w/2,c.y-d/2),P(c.x+w/2,c.y-d/2),P(c.x+w/2,c.y+d/2),P(c.x-w/2,c.y+d/2)];
+ const top=[P(c.x-w/2,c.y-d/2,h),P(c.x+w/2,c.y-d/2,h),P(c.x+w/2,c.y+d/2,h),P(c.x-w/2,c.y+d/2,h)];
+ poly(base,'#222e2a88',null);poly([base[1],base[2],top[2],top[1]],'#343b38');poly([base[2],base[3],top[3],top[2]],'#4c5550');poly(top,c.color,'#35413c',.8);
+ poly([P(c.x-w*.25,c.y-d*.2,h+1),P(c.x+w*.2,c.y-d*.2,h+1),P(c.x+w*.2,c.y+d*.15,h+1),P(c.x-w*.25,c.y+d*.15,h+1)],'#789596');
+ const light=P(c.x+w*.4,c.y+d*.18,h*.5);box(light.x-2*z,light.y-1*z,2*z,2*z,'#f5dda0');
+}
+function drawLabels(){
+ ctx.save();ctx.font='bold '+Math.max(8,10*zoom)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';
+ for(const l of labels){const p=P(l.x,l.y,1);ctx.save();ctx.translate(p.x,p.y);if(l.axis==='v')ctx.rotate(-Math.PI/4);else ctx.rotate(Math.PI/5);const ww=ctx.measureText(l.text).width+12*zoom;ctx.fillStyle='#18282acc';ctx.fillRect(-ww/2,-7*zoom,ww,14*zoom);ctx.fillStyle='#efe0bd';ctx.fillText(l.text,0,0);ctx.restore()}
+ const tags=[
+  {x:18,y:16.3,z:96,t:'CAPITOLIO NACIONAL'},
+  {x:17.5,y:8.2,z:14,t:'PARQUE CENTRAL'},
+  {x:9.5,y:7.1,z:63,t:'GRAN TEATRO'},
+  {x:9.5,y:15.5,z:45,t:'PARTAGÁS'},
+  {x:18.2,y:23.2,z:12,t:'PARQUE DE LA FRATERNIDAD'}
+ ];
+ ctx.font='bold '+Math.max(9,11*zoom)+'px system-ui';
+ for(const t of tags){const p=P(t.x,t.y,t.z);const ww=ctx.measureText(t.t).width+14*zoom;ctx.fillStyle='#14272de8';ctx.fillRect(p.x-ww/2,p.y-10*zoom,ww,18*zoom);ctx.strokeStyle='#d4bd8c88';ctx.strokeRect(p.x-ww/2,p.y-10*zoom,ww,18*zoom);ctx.fillStyle='#f4dfb7';ctx.fillText(t.t,p.x,p.y+2*zoom)}
+ ctx.restore();
+}
+function drawWires(){
+ // Discreet overhead cables across ordinary streets, not across the main monument.
+ ctx.strokeStyle='#263a36a8';ctx.lineWidth=Math.max(.6,.75*zoom);
+ for(const y of [5.5,20.5,27.5]){const a=P(0,y,20),b=P(C,y,20);ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.quadraticCurveTo((a.x+b.x)/2,(a.y+b.y)/2+9*zoom,b.x,b.y);ctx.stroke()}
+}
+function draw(){
+ ctx.clearRect(0,0,W,H);const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#547765');g.addColorStop(1,'#294d46');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ drawGround();
+ const objects=[];
+ for(const b of buildings)objects.push({d:b.depth,fn:()=>drawHouse(b)});
+ objects.push({d:13+13+8+7,fn:drawCapitolio});
+ objects.push({d:7+6+5+5,fn:drawGranTeatro});
+ objects.push({d:7+13+5+6,fn:drawPartagas});
+ for(const p of props)objects.push({d:p.depth,fn:()=>drawProp(p)});
+ for(const c of cars)objects.push({d:c.x+c.y,fn:()=>drawCar(c)});
+ for(const p of people)objects.push({d:p.x+p.y,fn:()=>drawPerson(p,performance.now())});
+ objects.push({d:player.x+player.y,fn:()=>drawPerson({...player,phase:1,color:'#347b79'},performance.now())});
+ objects.sort((a,b)=>a.d-b.d);for(const o of objects)o.fn();
+ drawWires();drawLabels();
+ const v=ctx.createRadialGradient(W*.5,H*.47,230,W*.5,H*.47,700);v.addColorStop(0,'#06171900');v.addColorStop(1,'#06171962');ctx.fillStyle=v;ctx.fillRect(0,0,W,H);
+ requestAnimationFrame(draw);
+}
+function walkable(x,y){return x>=0&&y>=0&&x<C&&y<R&&!solid[y][x]&&!['roadside','water'].includes(floor[y][x])}
+function findPath(s,e){
+ const key=(x,y)=>x+','+y,open=[{x:s.x,y:s.y,g:0,f:0,p:null}],best=new Map([[key(s.x,s.y),0]]),closed=new Set();
+ while(open.length){open.sort((a,b)=>a.f-b.f);const c=open.shift(),id=key(c.x,c.y);if(closed.has(id))continue;closed.add(id);
+  if(c.x===e.x&&c.y===e.y){const path=[];let n=c;while(n.p){path.push({x:n.x+.5,y:n.y+.5});n=n.p}return path.reverse()}
+  for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]]){const x=c.x+dx,y=c.y+dy;if(!walkable(x,y))continue;if(dx&&dy&&(!walkable(c.x+dx,c.y)||!walkable(c.x,c.y+dy)))continue;const ng=c.g+(dx&&dy?1.414:1),k=key(x,y);if(ng>=(best.get(k)??Infinity))continue;best.set(k,ng);open.push({x,y,g:ng,f:ng+Math.hypot(e.x-x,e.y-y),p:c})}
+ }
+ return [];
+}
+function screenToWorld(cx,cy){
+ const r=canvas.getBoundingClientRect(),sx=(cx-r.left)/r.width*W,sy=(cy-r.top)/r.height*H;
+ const dx=(sx-W*.5-camX)/(TW*zoom*.5),dy=(sy-H*.4-camY)/(TH*zoom*.5);
+ return{x:Math.floor((dx+dy)/2),y:Math.floor((dy-dx)/2)};
+}
+let pointers=new Map(),gesture=null;
+const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),middle=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2});
+function setZoom(next,anchor){
+ const old=zoom;next=Math.max(.62,Math.min(1.85,next));if(next===old)return;
+ const ax=anchor?.x??W/2,ay=anchor?.y??H/2,wx=(ax-W/2-camX)/old,wy=(ay-H*.4-camY)/old;
+ zoom=next;camX=ax-W/2-wx*zoom;camY=ay-H*.4-wy*zoom;status.textContent='ZOOM '+Math.round(zoom*100)+'%';
+}
+canvas.addEventListener('pointerdown',e=>{
+ canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pointers.size===1)gesture={type:'pan',start:{x:e.clientX,y:e.clientY},cam:{x:camX,y:camY},moved:false};
+ if(pointers.size===2){const a=[...pointers.values()];gesture={type:'pinch',distance:distance(a[0],a[1]),zoom,mid:middle(a[0],a[1])}}
+});
+canvas.addEventListener('pointermove',e=>{
+ if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(pointers.size===2){const a=[...pointers.values()],m=middle(a[0],a[1]),r=canvas.getBoundingClientRect();if(gesture?.type==='pinch'){const anchor={x:(m.x-r.left)/r.width*W,y:(m.y-r.top)/r.height*H};setZoom(gesture.zoom*distance(a[0],a[1])/gesture.distance,anchor);camX+=(m.x-gesture.mid.x)/r.width*W;camY+=(m.y-gesture.mid.y)/r.height*H;gesture.mid=m}}
+ else if(pointers.size===1&&gesture?.type==='pan'){const r=canvas.getBoundingClientRect(),p=[...pointers.values()][0],dx=(p.x-gesture.start.x)/r.width*W,dy=(p.y-gesture.start.y)/r.height*H;if(Math.abs(dx)+Math.abs(dy)>4)gesture.moved=true;camX=gesture.cam.x+dx;camY=gesture.cam.y+dy}
+});
+function endPointer(e){
+ const st=gesture?.start,moved=gesture?.moved;pointers.delete(e.pointerId);
+ if(pointers.size===0){if(st&&!moved){const r=canvas.getBoundingClientRect(),dx=(e.clientX-st.x)/r.width*W,dy=(e.clientY-st.y)/r.height*H;if(Math.hypot(dx,dy)<12){const t=screenToWorld(e.clientX,e.clientY);if(walkable(t.x,t.y))player.path=findPath({x:Math.floor(player.x),y:Math.floor(player.y)},t)}}gesture=null}
+ else if(pointers.size===1){const p=[...pointers.values()][0];gesture={type:'pan',start:{x:p.x,y:p.y},cam:{x:camX,y:camY},moved:true}}
+}
+canvas.addEventListener('pointerup',endPointer);canvas.addEventListener('pointercancel',endPointer);
+document.getElementById('plus').onclick=()=>setZoom(zoom*1.16);
+document.getElementById('minus').onclick=()=>setZoom(zoom/1.16);
+document.getElementById('home').onclick=()=>{zoom=1.03;camX=0;camY=0;player.path=[];status.textContent='ZOOM 103%'};
+function update(){
+ if(player.path.length){const t=player.path[0],dx=t.x-player.x,dy=t.y-player.y,d=Math.hypot(dx,dy),s=.035;if(d<s){player.x=t.x;player.y=t.y;player.path.shift()}else{player.x+=dx/d*s;player.y+=dy/d*s}}
+ for(const c of cars){c[c.axis]+=c.speed*c.dir;if(c[c.axis]>36)c[c.axis]=-1;if(c[c.axis]<-1)c[c.axis]=36}
+ for(const p of people){p.phase+=.02;if(p.x%10<8)p.x+=.00022;else p.y+=.00022}
+ requestAnimationFrame(update);
+}
+status.textContent='ZOOM 103%';requestAnimationFrame(draw);requestAnimationFrame(update);
+})();
+</script>
+</body>
+</html>
