@@ -984,8 +984,8 @@ n>
 
         <section class="game-screen hidden" id="screen-services">
           <div class="section-heading screen-title">
-            <div><p class="eyebrow">EMPRESA ESTATAL · INFRAESTRUCTURA</p><h2>Empresa Eléctrica</h2><p class="muted">Consulta el estado de los circuitos, la generación disponible, los reportes provinciales y la operación de las redes públicas.</p></div>
-            <span class="stage-tag">REDES PÚBLICAS</span>
+            <div><p class="eyebrow">ENERGÍA · SIMULACIÓN DEL MUNDO</p><h2>Red eléctrica</h2><p class="muted">Consulta cómo se genera y distribuye la electricidad dentro de Cuba Drak. Los circuitos, cortes y capacidades pertenecen al mundo del juego.</p></div>
+            <span class="stage-tag">CUBA DRAK · ENERGÍA</span>
           </div>
           <section class="phone-service-overview" aria-label="Resumen de servicios de la localidad">
             <button type="button" class="phone-service-tile electricity" data-service-focus="electricity"><span class="phone-service-symbol">⚡</span><div><small>ELECTRICIDAD</small><strong id="services-electric-summary">Consultando...</strong><span id="services-electric-note">Circuito local</span></div></button>
@@ -994,7 +994,7 @@ n>
           </section>
           <section class="power-grid-panel" id="phone-utility-electricity" aria-label="Estado de la red eléctrica">
             <div class="power-grid-heading">
-              <div><p class="eyebrow">RED ELÉCTRICA</p><h3>Estado del circuito local</h3><p class="muted" id="power-grid-location">Consultando circuito...</p></div>
+              <div><p class="eyebrow">SIMULACIÓN LOCAL</p><h3>Estado del circuito de tu barrio</h3><p class="muted" id="power-grid-location">Consultando circuito...</p></div>
               <button class="chat-refresh" id="refresh-power-grid" type="button" aria-label="Actualizar red eléctrica">↻</button>
             </div>
             <div class="power-grid-metrics">
@@ -1012,38 +1012,6 @@ n>
               <span id="power-grid-next-change">Próximo cambio: —</span>
             </div>
             <p class="power-grid-reason" id="power-grid-reason"></p>
-            <section class="national-power-reference">
-              <div class="national-power-heading">
-                <div><p class="eyebrow">SISTEMA ELÉCTRICO NACIONAL</p><h4>Previsión oficial de demanda máxima</h4></div>
-                <span class="national-power-date" id="national-power-date">—</span>
-              </div>
-              <div class="national-power-metrics">
-                <article><span>Generación disponible</span><strong id="national-power-available">—</strong></article>
-                <article><span>Demanda prevista</span><strong id="national-power-demand">—</strong></article>
-                <article><span>Déficit</span><strong id="national-power-deficit">—</strong></article>
-                <article><span>Afectación prevista</span><strong id="national-power-affected">—</strong></article>
-              </div>
-              <div class="national-power-history" id="national-power-history"></div>
-              <p class="national-power-source" id="national-power-source">Cargando fuente y límites de los datos...</p>
-            </section>
-            <section class="provincial-power-report">
-              <div class="provincial-power-heading">
-                <div><p class="eyebrow">PARTE DE TU EMPRESA ELÉCTRICA</p><h4 id="provincial-power-title">Reporte de tu provincia</h4></div>
-                <span id="provincial-power-date">Consultando...</span>
-              </div>
-              <div class="provincial-power-metrics">
-                <article><span>Máxima afectación del día previo</span><strong id="provincial-power-max-outage">—</strong><small id="provincial-power-max-time"></small></article>
-                <article><span id="provincial-power-latest-label">Último dato publicado</span><strong id="provincial-power-latest">—</strong><small id="provincial-power-latest-time"></small></article>
-                <article><span>Horas con servicio</span><strong id="provincial-power-service-hours">—</strong><small>Según el reporte provincial</small></article>
-                <article><span>Circuitos afectados</span><strong id="provincial-power-circuits">—</strong><small>Cuando la empresa los informa</small></article>
-              </div>
-              <div class="provincial-power-highlights" id="provincial-power-highlights">
-                <p class="presence-empty">Consultando incidencias provinciales...</p>
-              </div>
-              <div class="provincial-power-history" id="provincial-power-history"></div>
-              <div class="provincial-power-links" id="provincial-power-links"></div>
-              <p class="provincial-power-source" id="provincial-power-source">Cargando fuente y limitaciones del parte...</p>
-            </section>
             <details class="power-admin-shell">
               <summary>Administración de la red eléctrica</summary>
               <p class="power-admin-intro">Herramientas protegidas para configurar generación, circuitos, prioridades y cortes rotativos. Estos parámetros en kW son de simulación y no representan telemetría oficial.</p>
@@ -1340,7 +1308,12 @@ n>
             </div>
             <div class="housing-facts-grid">
               <article><span>Tipo de vivienda</span><strong id="housing-type">—</strong></article>
-              <article><span>Contador eléctrico</span><strong id="housing-meter">—</strong></article>
+              <article class="housing-meter-reading">
+                <span>Consumo eléctrico · este mes</span>
+                <strong id="housing-meter-consumption">0,00 kWh</strong>
+                <small id="housing-meter">Contador —</small>
+                <small id="housing-meter-cumulative">Consumo acumulado: 0,00 kWh</small>
+              </article>
               <article><span>Barrio</span><strong id="housing-neighborhood">—</strong></article>
             </div>
             <div class="housing-services-grid" id="housing-services-grid">
@@ -1394,7 +1367,7 @@ n>
             <div class="section-heading"><div><p class="eyebrow">HISTORIAL</p><h3>Mis cambios de residencia</h3></div></div>
             <div class="housing-history-list" id="housing-history-list"><p class="presence-empty">Consultando historial...</p></div>
           </section>
-          <p class="system-note"><span class="note-dot"></span> Esta primera versión guarda tu domicilio y el historial de mudanzas. Los contratos de alquiler, compra de casas, pagos de renta, agua y consumo eléctrico detallado se incorporarán como sistemas conectados al país.</p>
+          <p class="system-note"><span class="note-dot"></span> Tu contador eléctrico registra el consumo simulado de la vivienda en kWh. La lectura mensual y el acumulado se guardan con tu residencia; el agua mantiene su propio contador.</p>
         </section>
 
         <section class="game-screen hidden" id="screen-notifications">
