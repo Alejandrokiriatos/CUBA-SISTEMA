@@ -101,7 +101,8 @@ function makeScene(){
  // Extra urban blocks extend the playable sample beyond the first postcard-sized cluster.
  // Each parcel is separated by street/sidewalk bands and receives a varied low-rise Havana facade.
  for(let yy=1;yy<R-3;yy+=5){for(let xx=1;xx<C-3;xx+=5){
-  let free=true;for(let j=yy;j<yy+3;j++)for(let i=xx;i<xx+3;i++)if(floor[j][i]!=='block'||solid[j][i])free=false;
+  const overlaps=(xx<12&&xx+3>7&&yy<11&&yy+3>6)||(xx<22&&xx+3>14&&yy<20&&yy+3>13)||(xx<12&&xx+3>7&&yy<19&&yy+3>13);
+  let free=!overlaps;for(let j=yy;j<yy+3;j++)for(let i=xx;i<xx+3;i++)if(floor[j][i]!=='block'||solid[j][i])free=false;
   if(free){const ww=2+(rand()>.55?1:0),dd=2+(rand()>.55?1:0);lot(xx,yy,ww,dd,pick(['home','home','shop']),pick([25,29,33,38,42]));}
  }}
  // Gran Teatro de La Habana (Alicia Alonso), west of Parque Central.
